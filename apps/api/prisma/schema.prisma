@@ -160,6 +160,13 @@ enum OAuthProvider {
   GOOGLE
 }
 
+enum TeamJoinRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  WITHDRAWN
+}
+
 model User {
   id    String @id @default(uuid()) @db.Uuid
   email String @unique
@@ -180,18 +187,20 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  profile            Profile?
-  refreshTokens      RefreshToken[]
-  verificationTokens VerificationToken[]
-  teamMemberships    TeamMember[]
-  captainOf          Team[]                   @relation("TeamCaptain")
-  participations     CompetitionParticipant[]
-  submissions        Submission[]
-  mcqAttempts        MCQAttempt[]
-  scoreEvents        ScoreEvent[]
-  auditLogs          AuditLog[]
-  notifications      Notification[]
-  oauthAccounts      OAuthAccount[]
+  profile              Profile?
+  refreshTokens        RefreshToken[]
+  verificationTokens   VerificationToken[]
+  teamMemberships      TeamMember[]
+  captainOf            Team[]                   @relation("TeamCaptain")
+  participations       CompetitionParticipant[]
+  submissions          Submission[]
+  mcqAttempts          MCQAttempt[]
+  scoreEvents          ScoreEvent[]
+  auditLogs            AuditLog[]
+  notifications        Notification[]
+  oauthAccounts        OAuthAccount[]
+  teamJoinRequests     TeamJoinRequest[]        @relation("TeamJoinRequester")
+  joinRequestsAnswered TeamJoinRequest[]        @relation("TeamJoinRequestResponder")
 
   @@index([role])
   @@map("users")
@@ -313,10 +322,11 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  competition Competition  @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-  captain     User         @relation("TeamCaptain", fields: [captainId], references: [id])
-  members     TeamMember[]
-  scoreEvents ScoreEvent[]
+  competition  Competition       @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  captain      User              @relation("TeamCaptain", fields: [captainId], references: [id])
+  members      TeamMember[]
+  scoreEvents  ScoreEvent[]
+  joinRequests TeamJoinRequest[]
 
   @@unique([competitionId, name])
   @@index([competitionId])
@@ -774,4 +784,41 @@ model OAuthAccount {
   /// One identity per provider per account.
   @@unique([userId, provider])
   @@map("oauth_accounts")
+}
+
+/// A request to join a team, answered by its captain.
+///
+/// Replaces handing the join code around: the code still works, but it is a
+/// bearer credential, so a team that wants to control who joins had no way to
+/// without one.
+model TeamJoinRequest {
+  id     String @id @default(uuid()) @db.Uuid
+  teamId String @db.Uuid
+  userId String @db.Uuid
+
+  /// Denormalised from the team so a participant's pending requests across one
+  /// competition can be found without joining through teams.
+  competitionId String @db.Uuid
+
+  status TeamJoinRequestStatus @default(PENDING)
+
+  message String?
+
+  createdAt     DateTime  @default(now())
+  respondedAt   DateTime?
+  respondedById String?   @db.Uuid
+
+  team        Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user        User  @relation("TeamJoinRequester", fields: [userId], references: [id], onDelete: Cascade)
+  respondedBy User? @relation("TeamJoinRequestResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  /// One standing request per person per team, rather than a partial unique on
+  /// PENDING only: Prisma cannot express a partial index, and adding one by
+  /// hand would show as permanent drift. Re-asking after a decline updates this
+  /// row back to PENDING instead of inserting a second one, so the table holds
+  /// current state and the audit log holds the history.
+  @@unique([teamId, userId])
+  @@index([teamId, status])
+  @@index([competitionId, userId, status])
+  @@map("team_join_requests")
 }
