@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { roundEnded, roundStarted } from '../notifications/notification-templates'
 import { seededShuffle } from '../common/shuffle'
-import { canTransition, scoresAreLocked } from './round-state'
+import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
 
@@ -37,7 +37,6 @@ export class RoundsService {
         })
         if (!competition) throw new NotFoundException('Competition not found')
 
-        this.assertWindow(dto.startsAt, dto.endsAt)
         await this.assertWeightBudget(competitionId, null, dto.weight)
 
         return this.prisma.round.create({
@@ -48,8 +47,8 @@ export class RoundsService {
                 type: dto.type,
                 orderIndex: dto.orderIndex,
                 weight: new Prisma.Decimal(dto.weight),
-                startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
-                endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
+                durationSeconds: dto.durationSeconds ?? null,
+                difficulty: dto.difficulty ?? null,
                 allowedLanguages: dto.type === RoundType.MCQ ? [] : (dto.allowedLanguages ?? []),
                 revealMode: dto.revealMode,
                 participationMode: dto.participationMode,
@@ -65,11 +64,6 @@ export class RoundsService {
             throw new ForbiddenException('A round can only be edited before it goes live')
         }
 
-        this.assertWindow(
-            dto.startsAt ?? round.startsAt?.toISOString(),
-            dto.endsAt ?? round.endsAt?.toISOString()
-        )
-
         if (dto.weight !== undefined) {
             await this.assertWeightBudget(round.competitionId, roundId, dto.weight)
         }
@@ -80,8 +74,8 @@ export class RoundsService {
                 name: dto.name,
                 description: dto.description,
                 weight: dto.weight !== undefined ? new Prisma.Decimal(dto.weight) : undefined,
-                startsAt: dto.startsAt ? new Date(dto.startsAt) : undefined,
-                endsAt: dto.endsAt ? new Date(dto.endsAt) : undefined,
+                durationSeconds: dto.durationSeconds,
+                difficulty: dto.difficulty,
                 allowedLanguages:
                     dto.allowedLanguages !== undefined && round.type !== RoundType.MCQ
                         ? dto.allowedLanguages
@@ -126,7 +120,7 @@ export class RoundsService {
                 // unlock: without it, unlocking a round to correct its scores
                 // would stamp a fresh end time over the moment it actually
                 // ended, and the recorded timeline would be a lie.
-                endsAt: to === RoundState.COMPLETED && !round.endsAt ? now : undefined,
+                endsAt: this.nextEndsAt(round, to, now),
             },
         })
 
@@ -145,6 +139,107 @@ export class RoundsService {
         }
 
         return updated
+    }
+
+    /// What a participant would get if they started right now, without
+    /// starting them. The round page shows this before the Start button, so
+    /// nobody commits to a clock without being told how long it is.
+    async attemptPreview(roundId: string, userId: string) {
+        const round = await this.requireRound(roundId)
+        const existing = await this.prisma.roundAttempt.findUnique({
+            where: { roundId_userId: { roundId, userId } },
+        })
+
+        return {
+            durationSeconds: round.durationSeconds,
+            /// Null for an untimed round, or once they have already started.
+            wouldExpireAt: existing ? null : this.deadlineFor(round, new Date()),
+            attempt: existing,
+            serverNow: new Date(),
+        }
+    }
+
+    /// Starts this participant's clock, or hands back the one already running.
+    ///
+    /// Idempotent on purpose. A double click, a refresh, or a reconnect must
+    /// never mint a second attempt — that would hand out a fresh deadline and
+    /// make the time limit worthless. The unique index on (roundId, userId) is
+    /// the backstop if two requests race.
+    async startAttempt(roundId: string, userId: string) {
+        const round = await this.requireLiveRound(roundId)
+
+        const existing = await this.prisma.roundAttempt.findUnique({
+            where: { roundId_userId: { roundId, userId } },
+        })
+        if (existing) return existing
+
+        const now = new Date()
+        const expiresAt = this.deadlineFor(round, now)
+
+        if (!expiresAt) {
+            throw new BadRequestException('This round is untimed and does not need to be started')
+        }
+
+        if (expiresAt <= now) {
+            throw new ForbiddenException('There is no time left in this round')
+        }
+
+        return this.prisma.roundAttempt.create({
+            data: { roundId, userId, startedAt: now, expiresAt },
+        })
+    }
+
+    /// When a participant starting at `from` would run out.
+    ///
+    /// Nothing caps it but the allowance itself. Rounds have no scheduled close
+    /// — an organizer ends a round by pressing End, which stops everyone at
+    /// once regardless of what their personal clock said.
+    private deadlineFor(
+        round: { durationSeconds: number | null },
+        from: Date
+    ): Date | null {
+        if (!round.durationSeconds) return null
+        return new Date(from.getTime() + round.durationSeconds * 1000)
+    }
+
+    /// The round and this participant's clock, both judged, in one pass.
+    ///
+    /// Returns the round as well as the attempt so callers do not look it up a
+    /// second time. They did at first, and on a database 200ms away that
+    /// duplicate round-trip was pure waste on the hottest path in the product.
+    async requireRunningAttempt(roundId: string, userId: string) {
+        const round = await this.requireLiveRound(roundId)
+
+        // An untimed round has no attempts and needs none.
+        if (!round.durationSeconds) return { round, attempt: null }
+
+        const attempt = await this.prisma.roundAttempt.findUnique({
+            where: { roundId_userId: { roundId, userId } },
+        })
+
+        if (!attempt) {
+            throw new ForbiddenException('Start the round before submitting to it')
+        }
+
+        if (Date.now() > attempt.expiresAt.getTime() + SUBMIT_GRACE_MS) {
+            throw new ForbiddenException('Your time for this round has run out')
+        }
+
+        return { round, attempt }
+    }
+
+    /// `endsAt` is a record of when the round ended, not a deadline.
+    ///
+    /// Nothing schedules a close: the duration belongs to each participant and
+    /// is measured from their own Start. This stamps the moment an organizer
+    /// actually ended the round, and only if it is not already set — unlocking
+    /// a FINALIZED round to correct its scores must not rewrite the timeline.
+    private nextEndsAt(
+        round: { endsAt: Date | null },
+        to: RoundState,
+        now: Date
+    ): Date | undefined {
+        return to === RoundState.COMPLETED && !round.endsAt ? now : undefined
     }
 
     /// Best effort, including the lookup.
@@ -369,6 +464,8 @@ export class RoundsService {
                 state: true,
                 startsAt: true,
                 endsAt: true,
+                durationSeconds: true,
+                difficulty: true,
                 allowedLanguages: true,
                 attemptLimit: true,
                 negativeMarking: true,
@@ -385,7 +482,11 @@ export class RoundsService {
             select: { id: true },
         })
 
-        return { ...round, enrolled: enrolled !== null }
+        // The client counts down against this, not against its own clock. A
+        // laptop five minutes fast would otherwise show five minutes less than
+        // the participant actually has — and the device clock is the one input
+        // here that nobody controls.
+        return { ...round, enrolled: enrolled !== null, serverNow: new Date() }
     }
 
     /// The ordered challenge ids in a round, without any challenge content. A
@@ -433,6 +534,7 @@ export class RoundsService {
                 state: true,
                 startsAt: true,
                 endsAt: true,
+                durationSeconds: true,
                 weight: true,
                 allowedLanguages: true,
                 revealMode: true,
@@ -454,16 +556,9 @@ export class RoundsService {
             throw new ForbiddenException('This round is not currently accepting entries')
         }
 
-        const now = new Date()
-
-        if (round.startsAt && now < round.startsAt) {
-            throw new ForbiddenException('This round has not started yet')
-        }
-
-        if (round.endsAt && now > round.endsAt) {
-            throw new ForbiddenException('This round has closed')
-        }
-
+        // No time check here on purpose. A round is open or closed by its
+        // state, which an organizer controls; the clock belongs to each
+        // participant and is enforced in `requireRunningAttempt`.
         return round
     }
 
@@ -473,11 +568,6 @@ export class RoundsService {
         return round
     }
 
-    private assertWindow(startsAt?: string | null, endsAt?: string | null): void {
-        if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
-            throw new BadRequestException('A round must end after it starts')
-        }
-    }
 
     /// Round weights are fractions of the final score, so they cannot sum past 1.
     private async assertWeightBudget(

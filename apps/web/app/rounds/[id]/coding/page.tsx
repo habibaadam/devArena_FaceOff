@@ -5,14 +5,16 @@ import { use, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
+import { RoundStartGate } from '@/components/round-start-gate';
 import { CodeEditor } from '@/components/code-editor';
 import { Button } from '@/components/ui/button';
 import { Badge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
-import { useCountdown, useCurrentUser, useRound, useSubmission } from '@/lib/hooks';
+import { useCurrentUser, useRound, useSubmission } from '@/lib/hooks';
 import { useDraft } from '@/lib/use-draft';
+import { useAutoSubmit, useRoundClock } from '@/lib/use-round-clock';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
 import { GradingFailed } from '@/components/grading-failed';
@@ -258,6 +260,22 @@ function Problem({
     },
   });
 
+  // The clock, read here rather than passed down: the round is already in the
+  // query cache, so this costs nothing, and the component that holds the code
+  // is the only one that can submit it.
+  const { remainingMs } = useRoundClock(roundId);
+
+  const autoSubmitted = useAutoSubmit({
+    remainingMs,
+    // Nothing to send if they have not written anything, or if this challenge
+    // has already been submitted and is sitting with the judge.
+    enabled: Boolean(code.trim()) && !submit.isPending && !submissionId,
+    onFire: () => {
+      toast.success('Time is up — submitting for you', 'We sent what you had.');
+      submit.mutate();
+    },
+  });
+
   if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
   if (!challenge?.codingChallenge) return null;
 
@@ -353,6 +371,16 @@ function Problem({
           </div>
         </div>
 
+        {/* Stays on the page, where a toast does not. Someone who looked away
+            at the buzzer needs to be able to come back and find out what
+            happened to their work. */}
+        {autoSubmitted && (
+          <p className="rounded-lg border border-brand/30 bg-brand/10 px-3.5 py-2.5 text-[13px] text-brand">
+            Time ran out, so we submitted what you had written. You do not need to do anything
+            else.
+          </p>
+        )}
+
         <CodeEditor value={code} language={language} onChange={setCode} readOnly={busy} />
 
         {error && (
@@ -381,7 +409,10 @@ function Problem({
 
 function CodingRound({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
-  const { label, remainingMs } = useCountdown(round?.state === 'LIVE' ? round.endsAt : null);
+  // This participant's clock, not the round's. `round.endsAt` is only ever an
+  // organizer's scheduled close; the time that bounds THIS person started when
+  // they pressed Start.
+  const { label, remainingMs } = useRoundClock(roundId);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const { data: ids } = useQuery({
@@ -475,7 +506,12 @@ export default function CodingRoundPage({ params }: { params: Promise<{ id: stri
   return (
     <AuthGate>
       <Shell>
-        <CodingRound roundId={id} />
+        {/* The clock is personal and starts on a button, so the round itself
+            does not render until this participant has chosen to begin. Untimed
+            rounds pass straight through. */}
+        <RoundStartGate roundId={id}>
+          <CodingRound roundId={id} />
+        </RoundStartGate>
       </Shell>
     </AuthGate>
   );

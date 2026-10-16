@@ -124,6 +124,8 @@ function NewRoundForm({ competitionId, onDone }: { competitionId: string; onDone
   const [scoring, setScoring] = useState<RoundScoringValues>({
     attemptLimit: '',
     negativeMarking: '',
+    durationMinutes: '',
+    difficulty: '',
   });
 
   const create = useMutation({
@@ -448,6 +450,10 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
   const [scoring, setScoring] = useState<RoundScoringValues>({
     // A null attemptLimit means unlimited, which is an empty box — not a "0".
     attemptLimit: round.attemptLimit == null ? '' : String(round.attemptLimit),
+    // Stored in seconds, shown in minutes. Untimed stays an empty box so that
+    // saving an untimed round does not quietly give it a duration.
+    durationMinutes: round.durationSeconds ? String(Math.round(round.durationSeconds / 60)) : '',
+    difficulty: round.difficulty ?? '',
     negativeMarking:
       round.negativeMarking == null || Number(round.negativeMarking) === 0
         ? ''

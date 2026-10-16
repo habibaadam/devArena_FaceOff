@@ -11,7 +11,9 @@ import type {
   CurrentUser,
   Leaderboard,
   CodeSubmissionSummary,
+  AttemptPreview,
   McqProgress,
+  RoundAttempt,
   MyTeam,
   NotificationPage,
   Profile,
@@ -57,8 +59,51 @@ export function useCompetition(id: string) {
 export function useRound(id: string) {
   return useQuery({
     queryKey: ['round', id],
-    queryFn: () => api<RoundSummary & { competitionId: string; enrolled: boolean }>(`/rounds/${id}`),
+    queryFn: () =>
+      api<RoundSummary & { competitionId: string; enrolled: boolean; serverNow: string }>(
+        `/rounds/${id}`,
+      ),
     enabled: Boolean(id),
+    // Polled only while there is something to notice. A round ends on a
+    // schedule now rather than when an organizer presses a button, so without
+    // this a participant sits on a page that went stale minutes ago and only
+    // discovers it when a submission is refused.
+    //
+    // Stops once the round is no longer running: a COMPLETED round will not
+    // change again, and a closed page polling forever is how a projector in a
+    // corner quietly burns a rate limit all afternoon.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === 'LIVE' || state === 'PAUSED' ? 15_000 : false;
+    },
+  });
+}
+
+/// This participant's clock for a round: how long they would get, or how long
+/// they have left if it is already running.
+///
+/// Polled, because the deadline can move: an organizer resuming a paused round
+/// pushes every live attempt out, and the page should notice without a refresh.
+export function useRoundAttempt(roundId: string) {
+  return useQuery({
+    queryKey: ['round-attempt', roundId],
+    queryFn: () => api<AttemptPreview>(`/rounds/${roundId}/attempt`),
+    enabled: Boolean(roundId),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/// Starts the clock. The API is idempotent, so a double click or a retry after
+/// a dropped connection returns the attempt already running.
+export function useStartAttempt(roundId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api<RoundAttempt>(`/rounds/${roundId}/attempt`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['round-attempt', roundId] });
+    },
   });
 }
 

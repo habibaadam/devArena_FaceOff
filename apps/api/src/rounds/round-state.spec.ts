@@ -121,4 +121,5 @@ describe('round state machine', () => {
       expect(canTransition(state, state)).toBe(false);
     }
   });
+
 });

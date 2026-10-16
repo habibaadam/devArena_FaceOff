@@ -1,3 +1,7 @@
+// Imported rather than redeclared: a second copy of the difficulty list is how
+// EXPERT came to exist in the database and nowhere else.
+import type { Difficulty } from './taxonomy';
+
 export type Role = 'PARTICIPANT' | 'ORGANIZER' | 'SUPER_ADMIN';
 export type RoundState =
   | 'DRAFT'
@@ -62,6 +66,13 @@ export interface RoundSummary {
   orderIndex: number;
   startsAt: string | null;
   endsAt: string | null;
+  /// How long the round runs once started. `endsAt` is derived from it at the
+  /// moment the round goes live, so before that this is the only thing that
+  /// says how long participants will get. Null means untimed.
+  durationSeconds?: number | null;
+  /// Advisory tier. Prefills a suggested duration in the organizer form and is
+  /// not enforced anywhere.
+  difficulty?: Difficulty | null;
   allowedLanguages: Language[];
   revealMode?: RevealMode;
   participationMode?: ParticipationMode;
@@ -175,6 +186,28 @@ export interface CodeSubmissionSummary {
   rawScore: string | number | null;
   submittedAt: string;
   gradedAt: string | null;
+}
+
+/// One participant's run at one timed round. The only clock that matters.
+export interface RoundAttempt {
+  id: string;
+  roundId: string;
+  userId: string;
+  startedAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+}
+
+/// What starting would cost, asked before committing to it.
+export interface AttemptPreview {
+  /// Null on an untimed round, where there is nothing to start.
+  durationSeconds: number | null;
+  /// When they would run out if they started now — already capped by the
+  /// round's own close time. Null once they have started, or if untimed.
+  wouldExpireAt: string | null;
+  /// Their attempt, if the clock is already running.
+  attempt: RoundAttempt | null;
+  serverNow: string;
 }
 
 export interface McqProgress {

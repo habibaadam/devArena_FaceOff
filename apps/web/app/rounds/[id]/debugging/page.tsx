@@ -5,14 +5,16 @@ import { use, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
+import { RoundStartGate } from '@/components/round-start-gate';
 import { CodeEditor } from '@/components/code-editor';
 import { Button } from '@/components/ui/button';
 import { Badge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
-import { useCountdown, useCurrentUser, useRound, useSubmission } from '@/lib/hooks';
+import { useCurrentUser, useRound, useSubmission } from '@/lib/hooks';
 import { useDraft } from '@/lib/use-draft';
+import { useAutoSubmit, useRoundClock } from '@/lib/use-round-clock';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
 import { GradingFailed } from '@/components/grading-failed';
@@ -206,6 +208,19 @@ function DebuggingWorkspace({
       ),
   });
 
+  // Same contract as the coding round: the component holding the code is the
+  // only one that can send it, and the round is already in the query cache.
+  const { remainingMs } = useRoundClock(roundId);
+
+  const autoSubmitted = useAutoSubmit({
+    remainingMs,
+    enabled: Boolean(code.trim()) && !submit.isPending && !submissionId,
+    onFire: () => {
+      toast.success('Time is up — submitting for you', 'We sent what you had.');
+      submit.mutate();
+    },
+  });
+
   if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
   if (!bug) return null;
 
@@ -321,6 +336,13 @@ function DebuggingWorkspace({
           </div>
         </div>
 
+        {autoSubmitted && (
+          <p className="rounded-lg border border-brand/30 bg-brand/10 px-3.5 py-2.5 text-[13px] text-brand">
+            Time ran out, so we submitted the fix you had written. You do not need to do
+            anything else.
+          </p>
+        )}
+
         <CodeEditor value={code} language={language} onChange={setCode} readOnly={busy} />
 
         {error && (
@@ -386,7 +408,10 @@ function DebuggingWorkspace({
 
 function DebuggingRound({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
-  const { label, remainingMs } = useCountdown(round?.state === 'LIVE' ? round.endsAt : null);
+  // This participant's clock, not the round's. `round.endsAt` is only ever an
+  // organizer's scheduled close; the time that bounds THIS person started when
+  // they pressed Start.
+  const { label, remainingMs } = useRoundClock(roundId);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const { data: ids } = useQuery({
@@ -481,7 +506,12 @@ export default function DebuggingRoundPage({ params }: { params: Promise<{ id: s
   return (
     <AuthGate>
       <Shell>
-        <DebuggingRound roundId={id} />
+        {/* The clock is personal and starts on a button, so the round itself
+            does not render until this participant has chosen to begin. Untimed
+            rounds pass straight through. */}
+        <RoundStartGate roundId={id}>
+          <DebuggingRound roundId={id} />
+        </RoundStartGate>
       </Shell>
     </AuthGate>
   );

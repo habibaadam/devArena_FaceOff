@@ -28,7 +28,7 @@ export class McqService {
   ) {}
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
-    const round = await this.rounds.requireLiveRound(dto.roundId);
+    const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
 
     if (round.type !== RoundType.MCQ) {
       throw new ForbiddenException('This round does not accept MCQ answers');

@@ -41,6 +41,17 @@ export function hasClosed(state: RoundState): boolean {
   );
 }
 
+/// How long after a participant's own deadline a submission is still taken.
+///
+/// The round page fires its automatic submission a few seconds BEFORE the
+/// deadline; this only has to cover the request in flight. It is the same for
+/// everyone, so it moves the deadline rather than favouring anyone — and
+/// without it a submission sent at the buzzer is lost to its own latency.
+///
+/// Rounds themselves have no deadline. The clock belongs to each participant
+/// and lives on their RoundAttempt, so this is the only time constant here.
+export const SUBMIT_GRACE_MS = 10_000;
+
 export function canTransition(from: RoundState, to: RoundState): boolean {
   return ALLOWED[from].includes(to);
 }

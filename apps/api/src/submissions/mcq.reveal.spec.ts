@@ -57,7 +57,11 @@ function buildService(revealMode: RevealMode, roundState: RoundState = RoundStat
     round: { findUnique: jest.fn().mockResolvedValue({ ...round, name: 'Round 1' }) },
   } as unknown as PrismaService;
 
-  const rounds = { requireLiveRound: jest.fn().mockResolvedValue(round) } as unknown as RoundsService;
+  const rounds = {
+    requireLiveRound: jest.fn().mockResolvedValue(round),
+    // Untimed round: no attempt, no clock. Null is the real return value here.
+    requireRunningAttempt: jest.fn().mockResolvedValue({ round, attempt: null }),
+  } as unknown as RoundsService;
 
   const scoring = {
     record: jest.fn().mockResolvedValue({}),

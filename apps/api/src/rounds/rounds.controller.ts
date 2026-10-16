@@ -46,6 +46,30 @@ export class RoundsController {
       : this.rounds.findOneForParticipant(id, user.id);
   }
 
+  /// What starting would cost, without starting. The round page needs to show
+  /// "you will have 30 minutes" BEFORE the button is pressed.
+  @Get('rounds/:id/attempt')
+  @UseGuards(VerifiedEmailGuard)
+  attempt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.rounds.attemptPreview(id, user.id);
+  }
+
+  /// Starts this participant's clock. Idempotent: pressing it twice, or
+  /// refreshing mid-round, returns the attempt already running rather than
+  /// handing out a second deadline.
+  @Post('rounds/:id/attempt')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(VerifiedEmailGuard)
+  startAttempt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.rounds.startAttempt(id, user.id);
+  }
+
   @Get('rounds/:id/challenge-ids')
   @UseGuards(VerifiedEmailGuard)
   challengeIds(

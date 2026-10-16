@@ -197,6 +197,10 @@ export class CompetitionsService {
             orderIndex: true,
             startsAt: true,
             endsAt: true,
+            // So the dashboard can say "45 minutes" about a round that has not
+            // started yet, and count down once it has.
+            durationSeconds: true,
+            difficulty: true,
             allowedLanguages: true,
             // A participant needs to know a round scores through their team
             // before it starts, not when their submission is refused.

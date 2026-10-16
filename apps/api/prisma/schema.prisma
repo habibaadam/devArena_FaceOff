@@ -189,6 +189,7 @@ model User {
   participations       CompetitionParticipant[]
   submissions          Submission[]
   mcqAttempts          MCQAttempt[]
+  roundAttempts        RoundAttempt[]
   scoreEvents          ScoreEvent[]
   auditLogs            AuditLog[]
   notifications        Notification[]
@@ -357,8 +358,25 @@ model Round {
   state         RoundState @default(DRAFT)
   orderIndex    Int
 
+  /// When the round actually went live and when it actually ended. A record,
+  /// not a schedule: nothing closes a round on a timer, because the clock
+  /// belongs to each participant (see RoundAttempt).
   startsAt DateTime?
   endsAt   DateTime?
+
+  /// How long EACH PARTICIPANT gets, not how long the round lasts.
+  ///
+  /// The clock is personal: it starts when that participant presses Start, so
+  /// two people entering ten minutes apart each get the full allowance. A round
+  /// -wide deadline would punish anyone who happened to arrive late, which is
+  /// not what a time limit is for. Null means untimed.
+  durationSeconds Int?
+
+  /// Advisory tier. It prefills a suggested duration in the organizer UI and
+  /// does nothing else — a round holds challenges of mixed difficulty, so this
+  /// cannot be derived from them, and it must not become policy the API
+  /// enforces.
+  difficulty Difficulty?
 
   /// Fraction of the final score this round contributes, e.g. 0.4 for 40%.
   weight Decimal @default(0) @db.Decimal(5, 4)
@@ -386,6 +404,7 @@ model Round {
   submissions Submission[]
   mcqAttempts MCQAttempt[]
   scoreEvents ScoreEvent[]
+  attempts    RoundAttempt[]
 
   @@unique([competitionId, orderIndex])
   @@index([competitionId, state])
@@ -615,6 +634,39 @@ model SubmissionResult {
   @@unique([submissionId, testCaseId])
   @@index([submissionId])
   @@map("submission_results")
+}
+
+/// One participant's run at one round, and the only clock that matters.
+///
+/// The round says how LONG someone gets; this says WHEN their time started and
+/// when it runs out. Created the moment they press Start and never recreated —
+/// closing the tab and coming back resumes the same attempt with the same
+/// deadline, because wall-clock time is the thing being measured.
+model RoundAttempt {
+  id      String @id @default(uuid()) @db.Uuid
+  roundId String @db.Uuid
+  userId  String @db.Uuid
+
+  startedAt DateTime @default(now())
+
+  /// `startedAt` plus the round's allowance — but never past the round's own
+  /// close time, so an organizer can still end a round on schedule. Someone
+  /// starting with eight minutes left in the round gets eight, and is told so
+  /// before they commit to starting.
+  expiresAt DateTime
+
+  /// Set when the attempt is finished: by the clock running out, or by the
+  /// participant finishing early. Null while it is still running.
+  endedAt DateTime?
+
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// One attempt per person per round. Re-entering must never hand out a fresh
+  /// clock — that would make the time limit meaningless.
+  @@unique([roundId, userId])
+  @@index([expiresAt])
+  @@map("round_attempts")
 }
 
 model MCQAttempt {

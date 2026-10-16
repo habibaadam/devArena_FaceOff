@@ -3,7 +3,6 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
-  IsDateString,
   IsEnum,
   IsInt,
   IsNumber,
@@ -15,7 +14,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { Language, ParticipationMode, RevealMode, RoundType } from '@prisma/client';
+import { Difficulty, Language, ParticipationMode, RevealMode, RoundType } from '@prisma/client';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -46,13 +45,21 @@ export class CreateRoundDto {
   @Max(1)
   weight!: number;
 
-  @IsOptional()
-  @IsDateString()
-  startsAt?: string;
 
+  /// Minimum one minute, maximum eight hours. A round of thirty seconds is a
+  /// misconfiguration rather than a format, and one over a day is not a round.
   @IsOptional()
-  @IsDateString()
-  endsAt?: string;
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  durationSeconds?: number;
+
+  /// Advisory. It prefills a suggested duration in the organizer UI and is not
+  /// enforced anywhere — a round can hold challenges of mixed difficulty, so
+  /// making this policy would be a lie about what the round contains.
+  @IsOptional()
+  @IsEnum(Difficulty)
+  difficulty?: Difficulty;
 
   @IsOptional()
   @IsArray()
@@ -105,13 +112,21 @@ export class UpdateRoundDto {
   @Max(1)
   weight?: number;
 
-  @IsOptional()
-  @IsDateString()
-  startsAt?: string;
 
+  /// Minimum one minute, maximum eight hours. A round of thirty seconds is a
+  /// misconfiguration rather than a format, and one over a day is not a round.
   @IsOptional()
-  @IsDateString()
-  endsAt?: string;
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  durationSeconds?: number;
+
+  /// Advisory. It prefills a suggested duration in the organizer UI and is not
+  /// enforced anywhere — a round can hold challenges of mixed difficulty, so
+  /// making this policy would be a lie about what the round contains.
+  @IsOptional()
+  @IsEnum(Difficulty)
+  difficulty?: Difficulty;
 
   @IsOptional()
   @IsArray()
