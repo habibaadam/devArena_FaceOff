@@ -12,7 +12,15 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
-export const DIFFICULTIES = ['BEGINNER', 'EASY', 'MEDIUM', 'HARD'] as const;
+/// Must match the Prisma `Difficulty` enum exactly.
+///
+/// EXPERT was added to the database in the Phase C taxonomy migration but never
+/// here, so for a while the organizer selects could not offer it and
+/// `matchDifficulty('Expert')` returned null — a bulk import of Expert
+/// questions was silently downgraded to whatever the bulk default happened to
+/// be. Adding a value in one place and not the other fails quietly, which is
+/// why they are worth checking together.
+export const DIFFICULTIES = ['BEGINNER', 'EASY', 'MEDIUM', 'HARD', 'EXPERT'] as const;
 
 export type Difficulty = (typeof DIFFICULTIES)[number];
 

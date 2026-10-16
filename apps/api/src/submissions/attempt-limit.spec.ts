@@ -66,6 +66,7 @@ function buildService(attemptLimit: number | null, submissionsUsed: number) {
 
   const rounds = {
     requireLiveRound: jest.fn().mockResolvedValue(round),
+    requireRunningAttempt: jest.fn().mockResolvedValue({ round, attempt: null }),
   } as unknown as RoundsService;
 
   const queue = { enqueue: jest.fn().mockResolvedValue(undefined) } as unknown as ExecutionQueue;

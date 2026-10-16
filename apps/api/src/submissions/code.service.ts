@@ -46,7 +46,7 @@ export class CodeService {
           title: challenge.title,
           points: challenge.points,
           // A coding challenge has a statement; a debugging one has a bug report.
-          // Both are the "what was I asked to do" half of the snapshot.
+        
           statement: 'statement' in coding ? coding.statement : coding.bugReport,
           limits: {
             cpuTimeLimit: coding.cpuTimeLimit.toNumber(),
@@ -227,7 +227,11 @@ export class CodeService {
   }
 
   private async validate(userId: string, dto: SubmitCodeDto) {
-    const round = await this.rounds.requireLiveRound(dto.roundId);
+    // Per participant, not per round: on a timed round this is the submitter's
+    // own clock, which started when they pressed Start rather than when the
+    // organizer opened the round. It returns the round too, so this path does
+    // not look the same row up twice.
+    const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
 
     // Debugging rounds submit through this same path: identical execution,
     // identical scoring — the difference is what the participant was shown.

@@ -7,11 +7,13 @@ import { use, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
+import { RoundStartGate } from '@/components/round-start-gate';
+import { useRoundClock } from '@/lib/use-round-clock';
 import { Button } from '@/components/ui/button';
 import { Badge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
-import { useCountdown, useMcqProgress, useRound } from '@/lib/hooks';
+import { useMcqProgress, useRound } from '@/lib/hooks';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, isRoundClosed } from '@/components/round-exit';
 import type { Challenge, McqSubmitResponse } from '@/lib/types';
@@ -198,7 +200,10 @@ function Question({
 function McqRound({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
   const { data: progress } = useMcqProgress(roundId);
-  const { label, remainingMs } = useCountdown(round?.state === 'LIVE' ? round.endsAt : null);
+  // This participant's clock, not the round's. `round.endsAt` is only ever an
+  // organizer's scheduled close; the time that bounds THIS person started when
+  // they pressed Start.
+  const { label, remainingMs } = useRoundClock(roundId);
 
   const results = useSearchParams().get('view') === 'results';
 
@@ -544,7 +549,12 @@ export default function McqRoundPage({ params }: { params: Promise<{ id: string 
   return (
     <AuthGate>
       <Shell>
-        <McqRound roundId={id} />
+        {/* The clock is personal and starts on a button, so the round itself
+            does not render until this participant has chosen to begin. Untimed
+            rounds pass straight through. */}
+        <RoundStartGate roundId={id}>
+          <McqRound roundId={id} />
+        </RoundStartGate>
       </Shell>
     </AuthGate>
   );
