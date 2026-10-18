@@ -1,0 +1,87 @@
+/// A fetch for the audience display, deliberately separate from `api()`.
+///
+/// `api()` sends credentials on every request and, on a 401, retries through
+/// `/auth/refresh` before giving up. On a page nobody is signed into that is a
+/// wasted round trip every few seconds, forever. These endpoints are public, so
+/// this sends no cookies and retries nothing.
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
+
+export async function publicApi<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${BASE}/api/public${path}`, {
+    credentials: 'omit',
+    cache: 'no-store',
+    signal,
+  });
+
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export interface PublicRound {
+  id: string;
+  name: string;
+  type: 'MCQ' | 'CODING' | 'DEBUGGING';
+  state: string;
+  orderIndex: number;
+  durationSeconds: number | null;
+  _count: { challenges: number };
+}
+
+export interface FieldStatus {
+  enrolled: number;
+  started: number;
+  working: number;
+  finished: number;
+  notStarted: number;
+  /// Null when nobody is still working. The closest thing to "time left" that a
+  /// per-participant clock can honestly report.
+  longestRemainingMs: number | null;
+}
+
+export interface LivePayload {
+  competition: { id: string; slug: string; name: string; description: string | null; state: string };
+  rounds: PublicRound[];
+  currentRound: PublicRound | null;
+  field: FieldStatus | null;
+  serverNow: string;
+}
+
+export interface StandingRow {
+  rank: number;
+  userId: string;
+  displayName: string;
+  country: string | null;
+  finalScore: number;
+  completedChallenges: number;
+}
+
+export interface TeamRow {
+  rank: number;
+  teamId: string;
+  name: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  finalScore: number;
+  completedChallenges: number;
+}
+
+export interface StandingsPayload {
+  individual: StandingRow[];
+  teams: TeamRow[];
+  generatedAt: string;
+}
+
+export interface TickerEvent {
+  id: string;
+  at: string;
+  who: string;
+  team: { name: string; avatarUrl: string | null } | null;
+  challenge: string;
+  round: string;
+  points: number;
+}
+
+export interface EventsPayload {
+  events: TickerEvent[];
+  cursor: string | null;
+}

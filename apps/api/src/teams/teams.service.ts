@@ -41,6 +41,14 @@ const TEAM_SELECT = {
     },
 } satisfies Prisma.TeamSelect
 
+/// Competitions that no longer count towards the one-team-at-a-time rule.
+///
+/// Captaining last season's team must not lock someone out of this season.
+const FINISHED_COMPETITION_STATES: CompetitionState[] = [
+    CompetitionState.COMPLETED,
+    CompetitionState.ARCHIVED,
+]
+
 @Injectable()
 export class TeamsService {
     private readonly logger = new Logger(TeamsService.name)
@@ -621,9 +629,32 @@ export class TeamsService {
                 where: { competitionId_userId: { competitionId, userId } },
                 select: { id: true },
             }),
-            this.prisma.teamMember.findUnique({
-                where: { competitionId_userId: { competitionId, userId } },
-                select: { teamId: true },
+            // Deliberately NOT scoped to this competition.
+            //
+            // The database guarantees one team per competition; the rule people
+            // actually expect is one team at a time. With four competitions
+            // taking registrations at once, the narrower rule let somebody
+            // captain two teams simultaneously, which nobody reading "your
+            // team" on the dashboard would guess.
+            //
+            // Finished competitions are excluded by `notIn` rather than active
+            // ones by `in`: a state added later then counts as active, which
+            // errs towards refusing a join rather than silently allowing a
+            // second team.
+            this.prisma.teamMember.findFirst({
+                where: {
+                    userId,
+                    team: {
+                        competition: { state: { notIn: FINISHED_COMPETITION_STATES } },
+                    },
+                },
+                select: {
+                    teamId: true,
+                    competitionId: true,
+                    team: {
+                        select: { name: true, competition: { select: { name: true } } },
+                    },
+                },
             }),
             teamId ? this.prisma.teamMember.count({ where: { teamId } }) : Promise.resolve(0),
         ])
@@ -654,7 +685,18 @@ export class TeamsService {
         }
 
         if (ctx.existing) {
-            throw new ConflictException('You are already in a team for this competition')
+            // Naming the team and the competition matters here: the whole
+            // reason this rule was missed is that somebody in three teams
+            // across three competitions could not tell which one was blocking
+            // them.
+            const sameCompetition = ctx.existing.competitionId === competition.id
+
+            throw new ConflictException(
+                sameCompetition
+                    ? `You are already in ${ctx.existing.team.name} for this competition`
+                    : `You are in ${ctx.existing.team.name} for ${ctx.existing.team.competition.name}. ` +
+                      `Leave that team before joining another.`
+            )
         }
 
         if (checkCapacity && competition.maxTeamSize && ctx.memberCount >= competition.maxTeamSize) {

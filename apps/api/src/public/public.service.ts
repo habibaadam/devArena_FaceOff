@@ -1,0 +1,218 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { CompetitionState, RoundState } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { LeaderboardService } from '../leaderboard/leaderboard.service';
+
+/// How many scoring events the ticker asks for when it has no cursor.
+const EVENT_PAGE = 20;
+
+@Injectable()
+export class PublicService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly leaderboard: LeaderboardService,
+  ) {}
+
+  /// Resolves a slug to a competition, but only one that has been opened to the
+  /// public.
+  ///
+  /// A competition with `publicStandings` off is reported as **not found**
+  /// rather than forbidden. Saying "this exists but you may not see it" to an
+  /// unauthenticated caller confirms which slugs are real, which is the one
+  /// thing an anonymous endpoint should not do.
+  private async requirePublic(slug: string) {
+    const competition = await this.prisma.competition.findFirst({
+      where: {
+        slug,
+        publicStandings: true,
+        state: { not: CompetitionState.DRAFT },
+      },
+      select: { id: true, slug: true, name: true, description: true, state: true },
+    });
+
+    if (!competition) throw new NotFoundException('No public competition with that name');
+    return competition;
+  }
+
+  /// Everything a passer-by could watch right now.
+  ///
+  /// Only LIVE competitions: standings for one still taking registrations are a
+  /// list of zeros, and inviting someone to watch that is worse than offering
+  /// nothing. Finished competitions have final standings worth reading, but
+  /// they belong under a different heading than "watch live".
+  async watchable() {
+    const competitions = await this.prisma.competition.findMany({
+      where: { publicStandings: true, state: CompetitionState.LIVE },
+      orderBy: { name: 'asc' },
+      select: {
+        slug: true,
+        name: true,
+        description: true,
+        _count: { select: { participants: true } },
+        rounds: {
+          where: { state: RoundState.LIVE },
+          orderBy: { orderIndex: 'asc' },
+          take: 1,
+          select: { name: true, type: true },
+        },
+      },
+    });
+
+    return {
+      competitions: competitions.map((c) => ({
+        slug: c.slug,
+        name: c.name,
+        description: c.description,
+        competitors: c._count.participants,
+        currentRound: c.rounds[0]?.name ?? null,
+      })),
+    };
+  }
+
+  /// The headline: what is happening, and how the field is doing.
+  async live(slug: string) {
+    const competition = await this.requirePublic(slug);
+
+    const rounds = await this.prisma.round.findMany({
+      where: {
+        competitionId: competition.id,
+        state: { notIn: [RoundState.DRAFT] },
+      },
+      orderBy: { orderIndex: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        state: true,
+        orderIndex: true,
+        durationSeconds: true,
+        _count: { select: { challenges: true } },
+      },
+    });
+
+    const current =
+      rounds.find((r) => r.state === RoundState.LIVE) ??
+      rounds.find((r) => r.state === RoundState.PAUSED) ??
+      null;
+
+    return {
+      competition,
+      rounds,
+      currentRound: current,
+      field: current ? await this.field(competition.id, current.id) : null,
+      serverNow: new Date(),
+    };
+  }
+
+  /// How far through the round the field is.
+  ///
+  /// This replaces the single countdown the original design assumed. Every
+  /// participant now runs their own clock, so there is no shared number to
+  /// show — but "fourteen still working, six finished" is a better thing to put
+  /// on a screen anyway, because it visibly thins out as the round goes on.
+  private async field(competitionId: string, roundId: string) {
+    const now = new Date();
+
+    const [enrolled, attempts] = await Promise.all([
+      this.prisma.competitionParticipant.count({ where: { competitionId } }),
+      this.prisma.roundAttempt.findMany({
+        where: { roundId },
+        select: { expiresAt: true, endedAt: true },
+      }),
+    ]);
+
+    const working = attempts.filter((a) => !a.endedAt && a.expiresAt > now);
+    const finished = attempts.length - working.length;
+
+    // The longest clock still running, which is the closest thing to "time left
+    // in this round" that a per-participant model can honestly report.
+    const longestRemainingMs = working.reduce(
+      (most, a) => Math.max(most, a.expiresAt.getTime() - now.getTime()),
+      0,
+    );
+
+    return {
+      enrolled,
+      started: attempts.length,
+      working: working.length,
+      finished,
+      notStarted: Math.max(0, enrolled - attempts.length),
+      longestRemainingMs: working.length > 0 ? longestRemainingMs : null,
+    };
+  }
+
+  /// Standings, reusing the same ranking the signed-in board uses so the two
+  /// can never disagree in front of an audience.
+  async standings(slug: string) {
+    const competition = await this.requirePublic(slug);
+
+    const [individual, teams] = await Promise.all([
+      this.leaderboard.forCompetition(competition.id),
+      this.leaderboard.teamsForCompetition(competition.id),
+    ]);
+
+    return {
+      competition,
+      individual: individual.rows,
+      teams: teams.rows,
+      generatedAt: individual.generatedAt,
+    };
+  }
+
+  /// Recent scoring, newest first — the ticker's source.
+  ///
+  /// Ordered by `updatedAt`, not `createdAt`: a score event is upserted when a
+  /// better attempt lands, so `createdAt` is when that challenge was FIRST
+  /// scored. Ordering by it would bury the thing that just happened.
+  async events(slug: string, since?: string) {
+    const competition = await this.requirePublic(slug);
+
+    const rows = await this.prisma.scoreEvent.findMany({
+      where: {
+        competitionId: competition.id,
+        // Only scores worth announcing. A zero is a graded attempt that did not
+        // land, and "Ama scored 0 on Two Sum" is not a moment.
+        rawScore: { gt: 0 },
+        ...(since ? { updatedAt: { gt: new Date(since) } } : {}),
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: EVENT_PAGE,
+      select: {
+        id: true,
+        updatedAt: true,
+        rawScore: true,
+        challengeId: true,
+        user: { select: { profile: { select: { displayName: true } } } },
+        team: { select: { name: true, avatarUrl: true } },
+        round: { select: { name: true } },
+      },
+    });
+
+    // `ScoreEvent.challengeId` carries no foreign key, so there is no relation
+    // to include — the titles come back in one extra query rather than one per
+    // row.
+    const titles = new Map(
+      (
+        await this.prisma.challenge.findMany({
+          where: { id: { in: [...new Set(rows.map((r) => r.challengeId))] } },
+          select: { id: true, title: true },
+        })
+      ).map((c) => [c.id, c.title]),
+    );
+
+    return {
+      events: rows.map((row) => ({
+        id: row.id,
+        at: row.updatedAt,
+        who: row.user.profile?.displayName ?? 'A competitor',
+        team: row.team ? { name: row.team.name, avatarUrl: row.team.avatarUrl } : null,
+        challenge: titles.get(row.challengeId) ?? 'a challenge',
+        round: row.round.name,
+        points: Number(row.rawScore),
+      })),
+      // Handed back so the client can poll from where it left off rather than
+      // re-reading the same twenty rows every few seconds.
+      cursor: rows[0]?.updatedAt ?? null,
+    };
+  }
+}

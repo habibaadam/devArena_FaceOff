@@ -7,6 +7,7 @@ import { Trash2 } from 'lucide-react';
 import { api, describeError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/input';
+import { ToggleField } from '@/components/ui/toggle';
 import { TextAreaField } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import type { Competition } from '@/lib/types';
@@ -34,6 +35,19 @@ export function CompetitionSettings({ competition }: { competition: Competition 
   const [opensAt, setOpensAt] = useState(toLocalInput(competition.registrationOpensAt));
   const [closesAt, setClosesAt] = useState(toLocalInput(competition.registrationClosesAt));
   const [maxTeamSize, setMaxTeamSize] = useState(String(competition.maxTeamSize ?? ''));
+  const [publicStandings, setPublicStandings] = useState(Boolean(competition.publicStandings));
+
+  /// Built from the browser's own origin rather than a configured base URL, so
+  /// it is right on localhost, on a preview deploy and in production without
+  /// anything to keep in step.
+  const audienceUrl =
+    typeof window === 'undefined'
+      ? ''
+      : `${window.location.origin}/competitions/${competition.slug}/live`;
+
+  // Toggling is local state until the form is submitted; the link would 404
+  // until then, and silently handing someone a dead URL is worse than saying so.
+  const saved = Boolean(competition.publicStandings) === publicStandings;
   const [confirmName, setConfirmName] = useState('');
 
   const invalidate = () => {
@@ -52,6 +66,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           registrationOpensAt: toIso(opensAt),
           registrationClosesAt: toIso(closesAt),
           maxTeamSize: maxTeamSize ? Number(maxTeamSize) : undefined,
+          publicStandings,
         },
       }),
     onSuccess: () => {
@@ -139,6 +154,55 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           value={maxTeamSize}
           onChange={(e) => setMaxTeamSize(e.target.value)}
         />
+
+        {/* Set apart from the fields above: this one is not about how the
+            competition runs, it decides who can see it. */}
+        <div className="rounded-xl border border-line bg-surface-2/40 p-4">
+          <ToggleField
+            label="Public audience display"
+            hint="Lets anyone with the link watch the standings on a big screen, without an account. Participants' names and scores become publicly readable."
+            checked={publicStandings}
+            onChange={setPublicStandings}
+          />
+
+          {publicStandings && (
+            // The link is the point of the toggle. An organizer about to put
+            // this on a projector should not have to work out the URL.
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+                Audience link
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-lg border border-line bg-surface-1 px-3 py-2 font-mono text-[12px] text-ink-dim">
+                  {audienceUrl}
+                </code>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(audienceUrl)
+                      .then(() => toast.success('Link copied'))
+                      .catch(() => toast.error('Could not copy', 'Select the link and copy it.'));
+                  }}
+                >
+                  Copy
+                </Button>
+                <a href={audienceUrl} target="_blank" rel="noreferrer">
+                  <Button type="button" variant="secondary" size="sm">
+                    Open
+                  </Button>
+                </a>
+              </div>
+              {!saved && (
+                <p className="mt-2 text-[12px] text-warn">
+                  Save first — the link only works once the change is stored.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
 
         <Button type="submit" loading={save.isPending}>
           Save changes

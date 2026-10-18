@@ -68,6 +68,7 @@ export class CompetitionsService {
         name: dto.name,
         description: dto.description,
         state: dto.state,
+        publicStandings: dto.publicStandings,
         registrationOpensAt: dto.registrationOpensAt
           ? new Date(dto.registrationOpensAt)
           : undefined,
@@ -180,6 +181,9 @@ export class CompetitionsService {
         name: true,
         description: true,
         state: true,
+        // So the dashboard can offer the audience link, and only when there is
+        // actually something at the other end of it.
+        publicStandings: true,
         registrationOpensAt: true,
         registrationClosesAt: true,
         // Not sensitive, and the team panel needs it to show "n of N members"

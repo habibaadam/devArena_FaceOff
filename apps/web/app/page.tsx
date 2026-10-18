@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Arena } from '@/components/arena';
 import { Sky } from '@/components/sky';
+import { LiveChip } from '@/components/live-chip';
+import { LiveCompetitionProvider } from '@/components/live-competition-provider';
 import { Reveal } from '@/components/reveal';
 import {
   ArrowRight,
@@ -76,101 +78,108 @@ export default function LandingPage() {
       <Sky />
 
       {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden">
-        {/*
-          The arena is the backdrop now, not a panel beside the copy. It stands
-          on the horizon the sky draws, scaled past the viewport so the outer
-          orbits run off both edges — the page is inside the arena rather than
-          looking at a picture of one.
-
-          Offset right so the bowl clears the headline: the copy is
-          left-aligned, and legibility beats symmetry.
-        */}
-        <div
-          aria-hidden
-          className="arena-backdrop pointer-events-none absolute bottom-0 left-1/2 z-0 w-[200%] max-w-none -translate-x-1/2 translate-y-[22%] sm:w-[150%] lg:w-[112%]"
-        >
-          <Arena backdrop />
-        </div>
-
-        <div aria-hidden className="hero-scrim pointer-events-none absolute inset-0 z-0" />
-
-        {/* The landing header carried no brand at all — just the theme toggle
-            floating alone. The lockup now anchors the left so the bar reads as a
-            header rather than a stray control. */}
-        <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 pt-5">
-          <BrandMark size={30} priority />
-          <ThemeToggle />
-        </div>
-
-        <div className="relative z-10 mx-auto flex min-h-[86vh] max-w-6xl flex-col justify-center px-5 pt-8 pb-28 sm:pt-12 lg:pb-36">
+      {/* The provider is what opts the arena into live data. Outside it — the
+          auth pages render the same illustration — nothing is fetched. */}
+      <LiveCompetitionProvider>
+        <section className="relative overflow-hidden">
           {/*
-            Centred on the stage. The arena is radially symmetric, so copy
-            pushed to one side fought it — Parlo and mantality both centre over
-            their backdrop for the same reason. The eyebrow loses its left rule
-            and becomes a pill, since a left border has nothing to sit against
-            once the block is centred.
+            The arena is the backdrop now, not a panel beside the copy. It stands
+            on the horizon the sky draws, scaled past the viewport so the outer
+            orbits run off both edges — the page is inside the arena rather than
+            looking at a picture of one.
+
+            Offset right so the bowl clears the headline: the copy is
+            left-aligned, and legibility beats symmetry.
           */}
-          <div className="mx-auto max-w-3xl text-center">
-            <div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-1/60 px-3.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-ink-dim backdrop-blur-sm">
+          <div
+            aria-hidden
+            className="arena-backdrop pointer-events-none absolute bottom-0 left-1/2 z-0 w-[200%] max-w-none -translate-x-1/2 translate-y-[22%] sm:w-[150%] lg:w-[112%]"
+          >
+            <Arena backdrop />
+          </div>
+
+          <div aria-hidden className="hero-scrim pointer-events-none absolute inset-0 z-0" />
+
+          {/* The landing header carried no brand at all — just the theme toggle
+              floating alone. The lockup now anchors the left so the bar reads as a
+              header rather than a stray control. */}
+          <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 pt-5">
+            <BrandMark size={30} priority />
+            <div className="flex items-center gap-2.5">
+              <LiveChip />
+              <ThemeToggle />
+            </div>
+          </div>
+
+          <div className="relative z-10 mx-auto flex min-h-[86vh] max-w-6xl flex-col justify-center px-5 pt-8 pb-28 sm:pt-12 lg:pb-36">
+            {/*
+              Centred on the stage. The arena is radially symmetric, so copy
+              pushed to one side fought it — Parlo and mantality both centre over
+              their backdrop for the same reason. The eyebrow loses its left rule
+              and becomes a pill, since a left border has nothing to sit against
+              once the block is centred.
+            */}
+            <div className="mx-auto max-w-3xl text-center">
+              <div>
+                <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-1/60 px-3.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-ink-dim backdrop-blur-sm">
                 <span aria-hidden className="size-1.5 rounded-full bg-live" />
                 Season 1 · Akwannya Hub
               </span>
 
-              {/* Three beats, stacked. The accent lands on one word, on the last
-                  line — a tricolour gradient across the whole headline is the
-                  single most recognisable stock-template move. */}
-              {/*
-                One wide line rather than three stacked words. Stacked, each
-                line held a single short word — a tall, narrow column, which is
-                what actually left the flanks of a centred hero empty. Set
-                across, the block spans the stage, and the second line carries
-                the extra length without a separate section crowding the arena.
-              */}
-              <h1 className="mt-7 font-display text-[clamp(2rem,5.6vw,3.9rem)] font-bold leading-[1.06] tracking-[-0.035em]">
-                <span className="text-ink-dim">Learn.</span>{' '}
-                <span className="text-ink">Build.</span>{' '}
-                <span className="relative inline-block text-brand-bright">
-                  Compete.
-                  <span
-                    aria-hidden
-                    className="absolute -bottom-1 left-0 h-[3px] w-full rounded-full bg-live"
-                  />
-                </span>
-                {/* ink-dim, not ink-faint: this is the headline continuing,
-                    not a caption, and it sits over the busiest part of the
-                    backdrop. */}
-                <span className="mt-4 block font-medium text-ink-dim">
-                  Then do it again, faster.
-                </span>
-              </h1>
+                {/* Three beats, stacked. The accent lands on one word, on the last
+                    line — a tricolour gradient across the whole headline is the
+                    single most recognisable stock-template move. */}
+                {/*
+                  One wide line rather than three stacked words. Stacked, each
+                  line held a single short word — a tall, narrow column, which is
+                  what actually left the flanks of a centred hero empty. Set
+                  across, the block spans the stage, and the second line carries
+                  the extra length without a separate section crowding the arena.
+                */}
+                <h1 className="mt-7 font-display text-[clamp(2rem,5.6vw,3.9rem)] font-bold leading-[1.06] tracking-[-0.035em]">
+                  <span className="text-ink-dim">Learn.</span>{' '}
+                  <span className="text-ink">Build.</span>{' '}
+                  <span className="relative inline-block text-brand-bright">
+                    Compete.
+                    <span
+                      aria-hidden
+                      className="absolute -bottom-1 left-0 h-[3px] w-full rounded-full bg-live"
+                    />
+                  </span>
+                  {/* ink-dim, not ink-faint: this is the headline continuing,
+                      not a caption, and it sits over the busiest part of the
+                      backdrop. */}
+                  <span className="mt-4 block font-medium text-ink-dim">
+                    Then do it again, faster.
+                  </span>
+                </h1>
 
-              <p className="mx-auto mt-8 max-w-lg text-[17px] leading-relaxed text-ink-dim">
-                A live competition for software engineers, not a practice site. Real rounds on a
-                real schedule, teams head to head, and a leaderboard the whole room watches move.
-              </p>
+                <p className="mx-auto mt-8 max-w-lg text-[17px] leading-relaxed text-ink-dim">
+                  A live competition for software engineers, not a practice site. Real rounds on a
+                  real schedule, teams head to head, and a leaderboard the whole room watches move.
+                </p>
 
-              <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-                <Link
-                  href="/register"
-                  className="glow-brand inline-flex h-12 items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-medium text-white transition-colors hover:bg-brand-bright"
-                >
-                  Enter the arena
-                  <ArrowRight aria-hidden size={16} strokeWidth={1.75} />
-                </Link>
-                <Link
-                  href="/login"
-                  className="inline-flex h-12 items-center rounded-full border border-line px-6 text-[15px] font-medium text-ink transition-colors hover:border-line-bright hover:bg-surface-2/60"
-                >
-                  Sign in
-                </Link>
+                <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+                  <Link
+                    href="/register"
+                    className="glow-brand inline-flex h-12 items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-medium text-white transition-colors hover:bg-brand-bright"
+                  >
+                    Enter the arena
+                    <ArrowRight aria-hidden size={16} strokeWidth={1.75} />
+                  </Link>
+                  <Link
+                    href="/login"
+                    className="inline-flex h-12 items-center rounded-full border border-line px-6 text-[15px] font-medium text-ink transition-colors hover:border-line-bright hover:bg-surface-2/60"
+                  >
+                    Sign in
+                  </Link>
+                </div>
+
               </div>
-
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </LiveCompetitionProvider>
 
       {/* ── A look inside ────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-5xl px-5 pt-4 pb-6 sm:pt-8">

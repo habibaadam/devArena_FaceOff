@@ -19,6 +19,7 @@ import { ExecutionModule } from './execution/execution.module';
 import { SubmissionsModule } from './submissions/submissions.module';
 import { AdminModule } from './admin/admin.module';
 import { HealthModule } from './health/health.module';
+import { PublicModule } from './public/public.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { OriginGuard } from './auth/guards/origin.guard';
@@ -59,6 +60,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     SubmissionsModule,
     AdminModule,
     HealthModule,
+    PublicModule,
   ],
   providers: [
     // Origin is checked first, then identity, then role, and the

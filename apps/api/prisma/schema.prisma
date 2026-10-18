@@ -273,6 +273,12 @@ model Competition {
   /// fair; null means uncapped.
   maxTeamSize Int?
 
+  /// Whether the audience display at /competitions/<slug>/live is readable
+  /// without signing in. Off by default: turning it on publishes participants'
+  /// names and scores to anyone with the link, which is the organizer's call to
+  /// make per competition rather than a platform default.
+  publicStandings Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -730,6 +736,14 @@ model ScoreEvent {
   timeToSolveMs Int?
 
   createdAt DateTime @default(now())
+
+  /// When this score last CHANGED.
+  ///
+  /// A score event is upserted — a better attempt overwrites the row in place —
+  /// and `createdAt` therefore records the FIRST time that challenge was
+  /// scored, not the latest. Anything asking "what just happened" has to read
+  /// this instead, and so does the leaderboard's last-scored tie-break.
+  updatedAt DateTime @updatedAt
 
   competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
   round       Round       @relation(fields: [roundId], references: [id], onDelete: Cascade)
