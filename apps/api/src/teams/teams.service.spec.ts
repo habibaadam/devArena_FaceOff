@@ -54,6 +54,18 @@ function build(over: Overrides = {}) {
       findUnique: jest
         .fn()
         .mockResolvedValue('membership' in over ? over.membership : over.existingMembership ?? null),
+      // The one-team rule looks across competitions now, so the join check uses
+      // findFirst and needs the team and competition names for its message.
+      findFirst: jest.fn().mockResolvedValue(
+        over.existingMembership
+          ? {
+              teamId: 'other-team',
+              competitionId: 'comp-1',
+              team: { name: 'Team Elsewhere', competition: { name: 'Another Season' } },
+              ...over.existingMembership,
+            }
+          : null,
+      ),
       create: memberCreate,
       delete: memberDelete,
       count: jest.fn().mockResolvedValue(over.memberCount ?? 1),
@@ -127,11 +139,57 @@ describe('TeamsService.create', () => {
   });
 
   it('refuses a second team in the same competition', async () => {
-    const { service } = build({ existingMembership: { teamId: 'team-9' } });
+    const { service } = build({
+      existingMembership: { teamId: 'team-9', competitionId: 'comp-1' },
+    });
 
     await expect(service.create('comp-1', 'user-1', { name: 'X' })).rejects.toThrow(
       ConflictException,
     );
+  });
+
+  /// One team at a time, not one team per competition.
+  ///
+  /// The database only guarantees the narrower rule, and with several
+  /// competitions taking registrations at once that let somebody captain two
+  /// teams simultaneously — which is what prompted this.
+  it('refuses a team in a DIFFERENT competition that is still running', async () => {
+    const { service } = build({
+      existingMembership: {
+        teamId: 'team-9',
+        competitionId: 'other-comp',
+        team: { name: 'Team Cloud', competition: { name: 'Season 1' } },
+      },
+    });
+
+    await expect(service.create('comp-1', 'user-1', { name: 'X' })).rejects.toThrow(
+      ConflictException,
+    );
+  });
+
+  it('names the team and competition that is blocking the join', async () => {
+    const { service } = build({
+      existingMembership: {
+        teamId: 'team-9',
+        competitionId: 'other-comp',
+        team: { name: 'Team Cloud', competition: { name: 'Season 1' } },
+      },
+    });
+
+    // Being told "you are already in a team" while looking at a competition you
+    // have never joined is what made this hard to diagnose in the first place.
+    await expect(service.create('comp-1', 'user-1', { name: 'X' })).rejects.toThrow(
+      /Team Cloud.*Season 1/,
+    );
+  });
+
+  it('ignores a team from a competition that has finished', async () => {
+    // Captaining last season's team must not lock anyone out of this one. The
+    // query filters finished competitions out, so nothing is found here.
+    const { service, teamCreate } = build({ existingMembership: null });
+
+    await expect(service.create('comp-1', 'user-1', { name: 'X' })).resolves.toBeTruthy();
+    expect(teamCreate).toHaveBeenCalled();
   });
 
   it('refuses once the competition has finished', async () => {

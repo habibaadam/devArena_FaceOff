@@ -93,6 +93,9 @@ export interface Competition {
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
   maxTeamSize?: number | null;
+  /// Whether the audience display at /competitions/<slug>/live is readable
+  /// without an account.
+  publicStandings?: boolean;
   rounds: RoundSummary[];
   joined?: boolean;
 }

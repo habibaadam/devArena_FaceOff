@@ -113,6 +113,8 @@
   --arena-tier: #101829;
   --arena-tier-deep: #070c1a;
   --arena-wall-shadow: #03050c;
+  /* No cast shadow in the dark: there is nothing for the bowl to fall on. */
+  --arena-ground: transparent;
   --arena-backdrop-opacity: 0.55;
   --hero-scrim: 7, 11, 22;
   --hero-scrim-a1: 0.94;
@@ -173,15 +175,22 @@
   --arena-tier: #ccd8e9;
   --arena-tier-deep: #aebfd6;
   --arena-wall-shadow: #a9b6cb;
+  /* Where the stands meet the field. Without it they float, and the whole
+     illustration reads as a drawing laid on the page. */
+  --arena-ground: #64748b;
   --arena-backdrop-opacity: 0.62;
   /*
-    Held higher than dark. A pale backdrop showing through pale text costs more
-    legibility than a dark one does — the arena's rings and text are closer in
-    value here, so the copy needs more of the page's own surface under it.
+    Was 0.97/0.92, which is near-opaque: it wiped out the middle of the bowl and
+    left the edge of the wash showing as a pale disc behind the headline. Thin
+    enough now to soften the rings instead of cutting a hole in them.
+
+    The hero copy is `ink` and `ink-dim` only. Measured where it crosses the
+    darkest tier at the outer stop, `ink-dim` still reads 5.81:1 — `ink-faint`
+    would not, so keep it out of the hero.
   */
   --hero-scrim: 247, 249, 253;
-  --hero-scrim-a1: 0.97;
-  --hero-scrim-a2: 0.92;
+  --hero-scrim-a1: 0.84;
+  --hero-scrim-a2: 0.64;
   --arena-ring: rgba(10, 124, 120, 0.42);
   --arena-dust: rgba(15, 23, 42, 0.55);
 }

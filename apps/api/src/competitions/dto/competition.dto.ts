@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsInt,
   Max,
   Min,
@@ -53,6 +54,13 @@ export class CreateCompetitionDto {
 }
 
 export class UpdateCompetitionDto {
+  /// Opens the audience display at /competitions/<slug>/live to anyone with the
+  /// link. Off by default, and the organizer's call: it publishes participants'
+  /// names and scores to people with no account.
+  @IsOptional()
+  @IsBoolean()
+  publicStandings?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(3)

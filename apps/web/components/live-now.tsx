@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, CalendarClock, Check, Radio } from 'lucide-react';
+import { ArrowRight, CalendarClock, Check, Radio, Tv } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCompetition, useCountdown } from '@/lib/hooks';
@@ -185,7 +185,25 @@ export function LiveNow({ competitionId }: { competitionId: string }) {
         </div>
       </div>
 
-      {isLive && data.joined && <Entry round={round} />}
+      <div className="flex flex-wrap items-center gap-3">
+        {isLive && data.joined && <Entry round={round} />}
+
+        {/* Only when there is something at the other end. The audience view is
+            a public page, so this is as much "share this" as "watch this" —
+            an organizer putting it on a projector needs the link from
+            wherever they happen to be standing. */}
+        {isLive && data.publicStandings && (
+          <a
+            href={`/competitions/${data.slug}/live`}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3.5 inline-flex items-center gap-1.5 rounded-control border border-line bg-surface-2 px-3 py-1.5 text-[13px] text-ink-dim transition-colors hover:text-ink"
+          >
+            <Tv aria-hidden size={14} strokeWidth={1.5} />
+            Big screen
+          </a>
+        )}
+      </div>
 
       {isLive && data.joined && <Progress round={round} />}
     </section>

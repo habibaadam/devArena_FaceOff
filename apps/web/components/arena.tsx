@@ -1,15 +1,16 @@
 'use client';
 
 import { motion, useAnimationFrame, useMotionValue, useSpring } from 'framer-motion';
-import { useEffect, useMemo } from 'react';
-import { useMockStandings, type MockTeam } from '@/lib/use-mock-standings';
+import { useEffect, useMemo, useRef } from 'react';
+import { useArenaStandings } from '@/lib/use-arena-standings';
+import { type MockTeam } from '@/lib/use-mock-standings';
 import { dustField } from '@/lib/dust';
 
 /// The arena: an isometric stadium bowl with the field's teams orbiting it.
 ///
-/// Built as geometry rather than an image so it follows the theme toggle,
-/// stays crisp at any size, and can be handed real standings later — the
-/// audience page will want exactly this with live data.
+/// Built as geometry rather than an image so it follows the theme toggle and
+/// stays crisp at any size. Inside a `LiveCompetitionProvider` the nodes are
+/// the real field; everywhere else they are a simulation.
 ///
 /// Composition rules borrowed from the reference illustration: one light
 /// source (the column from above), one accent colour (the orange LIVE mark),
@@ -36,17 +37,17 @@ const FLOOR = { rx: 66, dy: 12 };
 // Height of each step's vertical face, visible on the far side only.
 const RISER = 9;
 
+// Wider than the rim and flatter than the tiers: a shadow spreads, and this one
+// is cast by a light source high above.
+const GROUND = { rx: Math.round(RIM.rx * 1.22), ry: Math.round(RIM.rx * 1.22 * K * 0.62) };
+
 // Orbit radii by rank: the leader circles closest to the floor.
 const ORBITS = [222, 268, 316, 366, 418];
 
-// Where each team starts on its ring, spread so labels never overlap.
-const BASE_ANGLE: Record<string, number> = {
-  phoenix: 0.35,
-  akwaba: 1.7,
-  horizon: 2.9,
-  builders: 4.1,
-  sankofa: 5.3,
-};
+// Where the first node sits, and how far apart the rest are spread so labels
+// never overlap.
+const FIRST_ANGLE = 0.35;
+const SPREAD = (Math.PI * 2) / ORBITS.length;
 
 // Radians per second along a ring. A full lap takes over two minutes; the
 // motion is felt, not watched.
@@ -68,7 +69,20 @@ function drumPath(cx: number, cy: number, rx: number, ry: number, h: number): st
 }
 
 export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
-  const { teams, clock, reduceMotion } = useMockStandings();
+  const { teams, clock, label, reduceMotion } = useArenaStandings();
+
+  // A node keeps the spot on its ring where it first appeared, so an overtake
+  // glides inward instead of teleporting around the bowl. Real teams arrive
+  // with UUIDs, so the slot cannot be looked up from a fixed table.
+  const slots = useRef(new Map<string, number>());
+  const angleFor = (id: string) => {
+    let slot = slots.current.get(id);
+    if (slot === undefined) {
+      slot = slots.current.size % ORBITS.length;
+      slots.current.set(id, slot);
+    }
+    return FIRST_ANGLE + slot * SPREAD;
+  };
 
   return (
     <div className="relative">
@@ -110,6 +124,14 @@ export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
             <stop offset="1" stopColor="var(--arena-sky-bottom)" />
           </linearGradient>
 
+          {/* The shadow the bowl casts on the field. Transparent in the dark
+              theme, where there is nothing for it to fall on. */}
+          <radialGradient id="arena-ground" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stopColor="var(--arena-ground)" stopOpacity="0.55" />
+            <stop offset="0.65" stopColor="var(--arena-ground)" stopOpacity="0.22" />
+            <stop offset="1" stopColor="var(--arena-ground)" stopOpacity="0" />
+          </radialGradient>
+
           {/* The only filter on the page. Blur is expensive; one glow is enough. */}
           <filter id="arena-glow" x="-60%" y="-120%" width="220%" height="340%">
             <feGaussianBlur stdDeviation="14" />
@@ -133,6 +155,16 @@ export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
           ))}
         </g>
         <ellipse cx={CX} cy={CY} rx={420} ry={260} fill="url(#arena-key)" />
+
+        {/* Ground contact, under the base of the outer wall. Drawn before the
+            orbits so the rings still cross it. */}
+        <ellipse
+          cx={CX}
+          cy={CY + RIM.dy + RIM.wall}
+          rx={GROUND.rx}
+          ry={GROUND.ry}
+          fill="url(#arena-ground)"
+        />
 
         {/* ── Orbits ──────────────────────────────────────────────────── */}
         <g fill="none" stroke="var(--arena-ring)">
@@ -239,18 +271,29 @@ export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
         {/* ── Teams ───────────────────────────────────────────────────── */}
         <g>
           {teams.map((team, rank) => (
-            <TeamNode key={team.id} team={team} rank={rank} reduce={reduceMotion} hideLabel={backdrop} />
+            <TeamNode
+              key={team.id}
+              team={team}
+              rank={rank}
+              angle={angleFor(team.id)}
+              reduce={reduceMotion}
+              hideLabel={backdrop}
+            />
           ))}
         </g>
 
         {/* Round clock, bottom-left, in the same register as the console strip. */}
         <g fontFamily="var(--font-mono)" fontSize="12" letterSpacing="0.14em" className={backdrop ? 'hidden' : undefined}>
           <text x={28} y={H - 26} fill="var(--color-live)" fontWeight="600">
-            LIVE · ROUND 2
+            {label}
           </text>
-          <text x={W - 28} y={H - 26} fill="var(--color-ink-dim)" textAnchor="end">
-            {clock}
-          </text>
+          {/* Omitted on a live board: every participant runs their own clock,
+              so there is no shared number to put here. */}
+          {clock && (
+            <text x={W - 28} y={H - 26} fill="var(--color-ink-dim)" textAnchor="end">
+              {clock}
+            </text>
+          )}
         </g>
       </svg>
 
@@ -310,15 +353,16 @@ function LivePulse({ cx, cy, reduce }: { cx: number; cy: number; reduce: boolean
 function TeamNode({
   team,
   rank,
+  angle: base,
   reduce,
   hideLabel,
 }: {
   team: MockTeam;
   rank: number;
+  angle: number;
   reduce: boolean | null;
   hideLabel?: boolean;
 }) {
-  const base = BASE_ANGLE[team.id] ?? 0;
   const targetRx = ORBITS[Math.min(rank, ORBITS.length - 1)];
 
   // The radius eases between rings when a team overtakes; the angle keeps

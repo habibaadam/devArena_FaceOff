@@ -6,6 +6,7 @@ export interface TeamLeaderboardRow {
   rank: number;
   teamId: string;
   name: string;
+  avatarUrl: string | null;
   memberCount: number;
   finalScore: number;
   completedChallenges: number;
@@ -120,7 +121,7 @@ export class LeaderboardService {
           COALESCE(SUM(se."weightedScore"), 0)                   AS final_score,
           COUNT(se.id) FILTER (WHERE se."rawScore" > 0)          AS completed,
           COALESCE(SUM(se."timeToSolveMs"), 0)                   AS total_time_ms,
-          MAX(se."createdAt")                                    AS last_scored_at
+          MAX(se."updatedAt")                                    AS last_scored_at
         FROM competition_participants cp
         LEFT JOIN score_events se
           ON se."userId" = cp."userId"
@@ -185,6 +186,7 @@ export class LeaderboardService {
         rank: bigint;
         team_id: string;
         name: string;
+        avatar_url: string | null;
         member_count: bigint;
         final_score: string;
         completed: bigint;
@@ -196,17 +198,18 @@ export class LeaderboardService {
         SELECT
           t.id                                                   AS team_id,
           t.name                                                 AS name,
+          t."avatarUrl"                                          AS avatar_url,
           (SELECT count(*) FROM team_members m WHERE m."teamId" = t.id) AS member_count,
           COALESCE(SUM(se."weightedScore"), 0)                   AS final_score,
           COUNT(se.id) FILTER (WHERE se."rawScore" > 0)          AS completed,
           COALESCE(SUM(se."timeToSolveMs"), 0)                   AS total_time_ms,
-          MAX(se."createdAt")                                    AS last_scored_at
+          MAX(se."updatedAt")                                    AS last_scored_at
         FROM teams t
         LEFT JOIN score_events se
           ON se."teamId" = t.id
          AND se."competitionId" = t."competitionId"
         WHERE t."competitionId" = ${competitionId}::uuid
-        GROUP BY t.id, t.name
+        GROUP BY t.id, t.name, t."avatarUrl"
       )
       SELECT
         RANK() OVER (
@@ -218,6 +221,7 @@ export class LeaderboardService {
         ) AS rank,
         a.team_id,
         a.name,
+        a.avatar_url,
         a.member_count,
         a.final_score,
         a.completed,
@@ -231,6 +235,9 @@ export class LeaderboardService {
       rank: Number(row.rank),
       teamId: row.team_id,
       name: row.name,
+      // A team logo is the one thing on an audience screen that reads from the
+      // back of a room; the query had it joined and then threw it away.
+      avatarUrl: row.avatar_url,
       memberCount: Number(row.member_count),
       finalScore: Number(row.final_score),
       completedChallenges: Number(row.completed),
