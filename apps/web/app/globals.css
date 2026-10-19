@@ -518,7 +518,39 @@
   --ground-b: #120a05;
   --seam-a: var(--color-brand);
   --seam-b: var(--color-live);
-  font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+
+  /*
+    Re-points the display face rather than setting font-family outright, which
+    put Archivo on body copy and form labels too. `h1`–`h4` and every
+    `font-display` utility follow this token, so headings and figures change
+    and prose stays on Inter — which is the pairing this was supposed to be.
+  */
+  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Square, on a system whose whole argument is hard edges. */
+.split-page .panel,
+.split-page .rounded-panel,
+.split-page .rounded-control {
+  border-radius: 0;
+}
+
+/*
+  The form, standing on the seam. Opaque enough that 13px helper text never has
+  a diagonal running behind it, which is the one thing the old scrim existed to
+  prevent.
+*/
+.split-page .auth-card {
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-surface-0) 90%, transparent);
+  backdrop-filter: blur(14px);
+  padding: 28px;
+}
+
+@media (min-width: 640px) {
+  .split-page .auth-card {
+    padding: 36px;
+  }
 }
 
 /*
