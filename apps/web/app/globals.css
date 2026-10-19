@@ -502,6 +502,121 @@
   );
 }
 
+/* ─────────────────────────────────────────────────────────────────────────
+   Split screen — the landing page's own system.
+
+   A face-off is two sides and a hard division between them, so the two halves
+   get their own ground and their own accent, and the seam between them is the
+   contest. Teal side, orange side, everything structural derived from where
+   they meet.
+
+   Scoped to `.split-page` rather than applied globally: the signed-in app is a
+   different kind of surface and keeps the obsidian panels.
+   ───────────────────────────────────────────────────────────────────────── */
+.split-page {
+  --ground-a: #06100f;
+  --ground-b: #120a05;
+  --seam-a: var(--color-brand);
+  --seam-b: var(--color-live);
+  font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+  The grounds were dark literals, so in daylight they painted a dark page over
+  a light one — the whole design read as dimmed.
+
+  Daylight separates the two territories by value rather than by hue: a tinted
+  warm half on a light page goes straight to tan, which is the thing that made
+  the earlier orange experiment look dirty. The seam still carries both colours,
+  so which side is which is never in doubt.
+*/
+[data-theme='light'] .split-page {
+  --ground-a: #f6f9f8;
+  --ground-b: #e9eeee;
+}
+
+/* Container queries, not media queries: a pane can then be narrow on a wide
+   screen and still lay out as one. */
+.split-stage {
+  container-type: inline-size;
+  position: relative;
+  overflow: clip;
+}
+
+/* The grounds, cut on a diagonal so the two territories interlock rather than
+   sitting side by side. 12% of travel across the height — enough to read as
+   tension, short of the 2014 angled-section look. */
+.split-ground-a,
+.split-ground-b,
+.split-seam-a,
+.split-seam-b {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.split-ground-a {
+  background: var(--ground-a);
+  clip-path: polygon(0 0, 56% 0, 44% 100%, 0 100%);
+}
+
+.split-ground-b {
+  background: var(--ground-b);
+  clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%);
+}
+
+/* Two slivers meeting edge to edge: the contest, drawn. */
+.split-seam-a {
+  background: var(--seam-a);
+  clip-path: polygon(55.9% 0, 56% 0, 44% 100%, 43.9% 100%);
+}
+
+.split-seam-b {
+  background: var(--seam-b);
+  clip-path: polygon(56% 0, 56.1% 0, 44.1% 100%, 44% 100%);
+}
+
+@container (max-width: 760px) {
+  .split-ground-a { clip-path: polygon(0 0, 100% 0, 100% 52%, 0 58%); }
+  .split-ground-b { clip-path: polygon(0 58%, 100% 52%, 100% 100%, 0 100%); }
+  .split-seam-a { clip-path: polygon(0 57.8%, 100% 51.8%, 100% 52%, 0 58%); }
+  .split-seam-b { clip-path: polygon(0 58%, 100% 52%, 100% 52.2%, 0 58.2%); }
+  .split-panes { grid-template-columns: 1fr !important; }
+}
+
+.split-panes {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+/* ── The band ──────────────────────────────────────────────────────────────
+   Borrowed from the brutalist study. A scoreboard strip, and the one piece of
+   motion on the page.
+   ──────────────────────────────────────────────────────────────────────── */
+.band {
+  overflow: hidden;
+  background: var(--color-live);
+  color: #150800;
+}
+
+.band-track {
+  display: flex;
+  gap: 2.5rem;
+  padding: 0.4rem 0;
+  white-space: nowrap;
+  animation: band-slide 32s linear infinite;
+}
+
+@keyframes band-slide {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .band-track { animation: none; }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

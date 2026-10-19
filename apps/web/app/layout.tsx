@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { DM_Sans, Inter, JetBrains_Mono } from 'next/font/google';
+import { Archivo, DM_Sans, Inter, JetBrains_Mono } from 'next/font/google';
 import { Providers } from '@/components/providers';
 import './globals.css';
 
@@ -10,6 +10,16 @@ import './globals.css';
 const dmSans = DM_Sans({
   subsets: ['latin'],
   variable: '--font-display-family',
+  display: 'swap',
+});
+
+// Carries the split-screen surfaces: a grotesque with enough width and weight
+// to work as a scoreboard face, where DM Sans goes quiet. Variable, so the
+// 500-900 range is one file.
+const archivo = Archivo({
+  subsets: ['latin'],
+  variable: '--font-archivo',
+  weight: ['500', '600', '700', '800', '900'],
   display: 'swap',
 });
 
@@ -58,7 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       // Dark is the default so server-rendered markup has a definite theme; the
       // script below corrects it before paint if the visitor prefers otherwise.
       data-theme="dark"
-      className={`${dmSans.variable} ${inter.variable} ${jetbrains.variable}`}
+      className={`${dmSans.variable} ${archivo.variable} ${inter.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <head>
