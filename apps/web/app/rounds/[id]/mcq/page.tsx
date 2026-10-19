@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useSearchParams } from 'next/navigation';
-import { use, useEffect, useMemo, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
@@ -16,6 +16,10 @@ import { api, ApiError } from '@/lib/api';
 import { useMcqProgress, useRound } from '@/lib/hooks';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, isRoundClosed } from '@/components/round-exit';
+import { McqHud } from '@/components/mcq-hud';
+import { McqPager } from '@/components/mcq-pager';
+import { McqStreakSummary } from '@/components/mcq-streak';
+import { useMcqSession, type McqFeedback } from '@/lib/use-mcq-session';
 import type { Challenge, McqSubmitResponse } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
@@ -25,21 +29,40 @@ function Question({
   index,
   total,
   answered,
+  feedback,
+  isLast,
+  direction,
+  penalty,
   onAnswered,
+  onNext,
 }: {
   roundId: string;
   challenge: Challenge;
   index: number;
   total: number;
   answered: boolean;
-  onAnswered: () => void;
+  /// Held by the round, not here: the pager unmounts this component the moment
+  /// you leave the question, and paging back should still show the verdict.
+  feedback: McqFeedback | null;
+  isLast: boolean;
+  /// +1 moving forward, -1 back. The card enters from the side you came from,
+  /// so paging reads as movement through a deck rather than a swap in place.
+  direction: number;
+  /// Points a wrong answer costs, stated next to the button that spends the
+  /// one attempt rather than only in the panel at the top of the round.
+  penalty: number;
+  onAnswered: (challengeId: string, result: McqSubmitResponse) => void;
+  onNext: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<Extract<
-    McqSubmitResponse,
-    { revealed: true }
-  > | null>(null);
   const queryClient = useQueryClient();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // One question on screen means navigating is a content change with no page
+  // load, so the new question is focused and therefore announced.
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [challenge.id]);
 
   const submit = useMutation({
     mutationFn: (optionId: string) =>
@@ -48,150 +71,195 @@ function Question({
         body: { roundId, challengeId: challenge.id, optionId },
       }),
     onSuccess: (result) => {
-      // Only IMMEDIATE rounds send correctness back; under the other modes the
-      // keys are absent and this stays null, leaving the previous behaviour.
-      if (result.revealed) setFeedback(result);
       queryClient.invalidateQueries({ queryKey: ['mcq-progress', roundId] });
-      onAnswered();
+      onAnswered(challenge.id, result);
     },
   });
 
   const question = challenge.mcqQuestion;
   if (!question) return null;
 
+  const selectedLabel = question.options.find((o) => o.id === selected)?.label ?? null;
+
   return (
     <motion.section
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-      className="panel hairline p-4 sm:p-6"
+      initial={{ opacity: 0, x: direction * 26 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
       aria-labelledby={`q-${challenge.id}`}
     >
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-mono text-[12px] uppercase tracking-[0.12em] text-brand-bright">
-          Question {index + 1} of {total}
-        </span>
-        <span className="text-[13px] text-ink-faint">{challenge.points} pts</span>
-      </div>
+      {/* A column rather than a panel. One question on screen does not need a
+          box drawn round it — the page is the card — and a measured column is
+          what keeps a long prompt readable. */}
+      <div className="mx-auto max-w-[42rem]">
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-mono text-[11.5px] uppercase tracking-[0.16em] text-ink-dim">
+            Question <span className="font-semibold text-ink">{index + 1}</span> of {total}
+          </span>
+          <span className="font-mono text-[12px] text-ink-faint">{challenge.points} pts</span>
+        </div>
 
-      <h2 id={`q-${challenge.id}`} className="mt-3 text-xl leading-snug">
-        {question.prompt}
-      </h2>
+        <h2
+          id={`q-${challenge.id}`}
+          ref={heading}
+          tabIndex={-1}
+          className="mt-5 text-balance font-display text-[clamp(1.15rem,2.6vw,1.5rem)] leading-[1.4] tracking-[-0.015em] outline-none"
+        >
+          {question.prompt}
+        </h2>
 
-      {question.codeSnippet && (
-        <pre className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface-0 p-4 font-mono text-[13px] leading-relaxed">
-          <code>{question.codeSnippet}</code>
-        </pre>
-      )}
+        {question.codeSnippet && (
+          <pre className="mt-5 overflow-x-auto rounded-xl border border-line bg-surface-1 p-4 font-mono text-[13px] leading-relaxed">
+            <code>{question.codeSnippet}</code>
+          </pre>
+        )}
 
-      <fieldset className="mt-5" disabled={answered || submit.isPending}>
-        <legend className="sr-only">Choose one answer</legend>
-        <div className="space-y-2">
-          {question.options.map((option) => {
-            const active = selected === option.id;
-            const isTheAnswer = feedback?.correctOptionId === option.id;
-            const isYourWrongPick = Boolean(feedback) && active && !feedback?.isCorrect;
-            return (
-              <label
-                key={option.id}
-                className={cn(
-                  'flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition-colors duration-150',
-                  isTheAnswer
-                    ? 'border-success/60 bg-success/10'
-                    : isYourWrongPick
-                      ? 'border-danger/60 bg-danger/10'
-                      : active
-                        ? 'border-brand bg-brand/10'
-                        : 'border-line bg-surface-1 hover:border-line-bright hover:bg-surface-2',
-                  (answered || submit.isPending) && 'cursor-not-allowed opacity-60',
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`q-${challenge.id}`}
-                  value={option.id}
-                  checked={active}
-                  onChange={() => setSelected(option.id)}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden
+        <fieldset className="mt-6" disabled={answered || submit.isPending}>
+          <legend className="sr-only">Choose one answer</legend>
+
+          <div className="flex flex-col gap-2.5">
+            {question.options.map((option) => {
+              const active = selected === option.id;
+              const isTheAnswer = feedback?.correctOptionId === option.id;
+              const isYourWrongPick = Boolean(feedback) && active && !feedback?.isCorrect;
+
+              return (
+                <label
+                  key={option.id}
                   className={cn(
-                    'mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border font-mono text-[12px]',
-                    active ? 'border-brand bg-brand text-white' : 'border-line text-ink-dim',
+                    'flex min-h-[3.5rem] cursor-pointer items-center gap-3.5 rounded-full border px-4 py-3 transition-colors duration-150 sm:px-5',
+                    isTheAnswer
+                      ? 'border-success/60 bg-success/[0.11]'
+                      : isYourWrongPick
+                        ? 'border-danger/55 bg-danger/10'
+                        : active
+                          ? 'border-brand bg-brand/[0.14]'
+                          : 'border-line bg-surface-2 hover:border-line-bright hover:bg-surface-3',
+                    (answered || submit.isPending) && !isTheAnswer && !isYourWrongPick
+                      ? 'cursor-not-allowed opacity-70'
+                      : '',
                   )}
                 >
-                  {option.label}
-                </span>
-                <span className="text-[15px] leading-relaxed">{option.text}</span>
-                {isTheAnswer && (
-                  <span className="ml-auto shrink-0 text-[12px] font-medium text-success">
-                    ✓ Correct answer
-                  </span>
-                )}
-                {isYourWrongPick && (
-                  <span className="ml-auto shrink-0 text-[12px] font-medium text-danger">
-                    ✕ Your answer
-                  </span>
-                )}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
+                  <input
+                    type="radio"
+                    name={`q-${challenge.id}`}
+                    value={option.id}
+                    checked={active}
+                    onChange={() => setSelected(option.id)}
+                    className="sr-only"
+                  />
 
-      {submit.error && (
-        <p role="alert" className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[14px] text-danger">
-          {submit.error instanceof ApiError ? submit.error.displayMessage : 'Could not submit.'}
-        </p>
-      )}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'grid size-[26px] shrink-0 place-items-center rounded-lg border font-mono text-[11.5px]',
+                      isTheAnswer
+                        ? 'border-success/45 bg-surface-0 text-success'
+                        : isYourWrongPick
+                          ? 'border-danger/45 bg-surface-0 text-danger'
+                          : active
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-line bg-surface-0 text-ink-faint',
+                    )}
+                  >
+                    {option.label}
+                  </span>
 
-      {feedback && (
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-4"
-          // Announced so a screen-reader user gets the verdict without having to
-          // hunt back through the option list for a colour change.
-          role="status"
-          aria-live="polite"
-        >
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Badge tone={feedback.isCorrect ? 'success' : 'danger'}>
-              {feedback.isCorrect ? 'Correct' : 'Incorrect'}
-            </Badge>
-            <span className="text-[13px] text-ink-dim">
-              {feedback.pointsAwarded} of {challenge.points} points
-            </span>
+                  <span className="min-w-0 flex-1 text-[15px] leading-snug">{option.text}</span>
+
+                  {/* The verdict as a mark on the row itself, so the answer is
+                      readable without pairing a colour to a legend. */}
+                  {(isTheAnswer || isYourWrongPick) && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'grid size-6 shrink-0 place-items-center rounded-full text-[13px] font-bold',
+                        isTheAnswer ? 'bg-success text-surface-0' : 'bg-danger text-white',
+                      )}
+                    >
+                      {isTheAnswer ? '✓' : '✕'}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
           </div>
+        </fieldset>
 
-          {feedback.explanation && (
-            <p className="mt-3 rounded-lg border border-line bg-surface-0 px-3.5 py-3 text-[14px] leading-relaxed text-ink-dim">
-              {feedback.explanation}
-            </p>
-          )}
-        </motion.div>
-      )}
-
-      <div className="mt-5 flex items-center gap-3">
-        {answered ? (
-          <Badge tone="success">Answer recorded</Badge>
-        ) : (
-          <Button
-            disabled={!selected}
-            loading={submit.isPending}
-            onClick={() => selected && submit.mutate(selected)}
+        {submit.error && (
+          <p
+            role="alert"
+            className="mt-4 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[14px] text-danger"
           >
-            Submit answer
-          </Button>
-        )}
-
-        {!answered && (
-          <p className="text-[13px] text-ink-faint">
-            You get one attempt per question.
+            {submit.error instanceof ApiError ? submit.error.displayMessage : 'Could not submit.'}
           </p>
         )}
+
+        {feedback && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-5"
+            // Announced so a screen-reader user gets the verdict without having
+            // to hunt back through the option list for a colour change.
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-2 text-[14px] font-medium',
+                  feedback.isCorrect ? 'text-success' : 'text-danger',
+                )}
+              >
+                <span aria-hidden>{feedback.isCorrect ? '✓' : '✕'}</span>
+                {feedback.isCorrect ? 'Correct' : 'Incorrect'}
+              </span>
+              <span className="font-mono text-[12.5px] text-ink-dim">
+                {feedback.pointsAwarded} of {challenge.points} points
+              </span>
+            </div>
+
+            {feedback.explanation && (
+              <p className="mt-3 rounded-xl border border-line bg-surface-1 px-4 py-3 text-[13.5px] leading-relaxed text-ink-dim">
+                {feedback.explanation}
+              </p>
+            )}
+          </motion.div>
+        )}
+
+        <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
+          {answered ? (
+            <>
+              <Badge tone="success">Answer recorded</Badge>
+              {!isLast && (
+                <Button variant="secondary" onClick={onNext}>
+                  Next question
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button
+                disabled={!selected}
+                loading={submit.isPending}
+                onClick={() => selected && submit.mutate(selected)}
+              >
+                {selectedLabel ? `Lock in ${selectedLabel}` : 'Lock in answer'}
+              </Button>
+              <p className="text-[13px] text-ink-faint">
+                One attempt, no changes after.
+                {penalty > 0 && (
+                  <span className="text-warn">
+                    {' '}
+                    A wrong answer costs {penalty} point{penalty === 1 ? '' : 's'}.
+                  </span>
+                )}
+              </p>
+            </>
+          )}
+        </div>
       </div>
     </motion.section>
   );
@@ -214,43 +282,95 @@ function McqRound({ roundId }: { roundId: string }) {
     retry: false,
   });
 
-  const challengeIds = useMemo(
-    () => (progress ? progress.answered.map((a) => a.challengeId) : []),
-    [progress],
-  );
+  // Answers given since this page loaded. `progress` is the source of truth but
+  // arrives a refetch later, and the gap was long enough that paging back to a
+  // question you had just answered showed it as still open — and let you spend
+  // a second attempt the server would then refuse.
+  const [justAnswered, setJustAnswered] = useState<string[]>([]);
 
+  const answeredIds = useMemo(() => {
+    const fromServer = progress ? progress.answered.map((a) => a.challengeId) : [];
+    return [...new Set([...fromServer, ...justAnswered])];
+  }, [progress, justAnswered]);
+
+  // Counted from `answeredIds`, not from the server's `answeredCount`, so the
+  // rail, the bar and the complete panel all move on the same answer rather
+  // than the rail jumping and the rest catching up a refetch later.
   const complete = Boolean(
-    progress && progress.totalQuestions > 0 && progress.answeredCount >= progress.totalQuestions,
+    progress && progress.totalQuestions > 0 && answeredIds.length >= progress.totalQuestions,
   );
 
-  const completeRef = useRef<HTMLDivElement>(null);
-  const wasComplete = useRef<boolean | null>(null);
-  const reduceMotion = useReducedMotion();
+  const questions = useQuery({
+    queryKey: ['round-question-ids', roundId],
+    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+    retry: false,
+  });
 
-  // The last question is at the bottom of a long page, and the panel saying
-  // the round is finished renders at the top of it — so the one moment that
-  // most deserves a response was the one a participant was least likely to
-  // see. Answering the last question now carries them to it.
+  // Memoised because the `?? []` fallback would otherwise be a fresh array on
+  // every render, re-running the prefetch and resume effects each time.
+  const challengeIds = useMemo(() => questions.data?.challengeIds ?? [], [questions.data]);
+  const [current, setCurrent] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const queryClient = useQueryClient();
+
+  // A streak can only be built from answers given in this sitting, and only
+  // where the round reveals them — see the note on useMcqSession.
+  const immediate = round?.revealMode === 'IMMEDIATE';
+  const session = useMcqSession(roundId, immediate);
+
+  const go = useCallback(
+    (index: number) => {
+      if (index < 0 || index > challengeIds.length - 1) return;
+      setDirection(index >= current ? 1 : -1);
+      setCurrent(index);
+    },
+    [challengeIds.length, current],
+  );
+
+  // Resume where they stopped. Runs once, when both lists have arrived: a
+  // participant coming back to a half-finished round should not have to page
+  // past everything they already answered.
+  const resumed = useRef(false);
   useEffect(() => {
-    // Wait for real data: on the first render `progress` is undefined and
-    // `complete` is false, and treating that as "not yet finished" would scroll
-    // anyone who merely opens a round they already completed.
-    if (!progress) return;
+    if (resumed.current || !progress || challengeIds.length === 0) return;
+    resumed.current = true;
 
-    const previous = wasComplete.current;
-    wasComplete.current = complete;
+    const answered = new Set(progress.answered.map((a) => a.challengeId));
+    const next = challengeIds.findIndex((id) => !answered.has(id));
+    if (next > 0) setCurrent(next);
+  }, [progress, challengeIds]);
 
-    if (previous !== false || !complete) return;
+  // The next question's body is fetched while this one is being read, so Next
+  // lands on content rather than on a skeleton. One ahead only: prefetching the
+  // whole round is what the long page was already doing.
+  useEffect(() => {
+    const nextId = challengeIds[current + 1];
+    if (!nextId) return;
 
-    completeRef.current?.scrollIntoView({
-      behavior: reduceMotion ? 'auto' : 'smooth',
-      block: 'start',
+    void queryClient.prefetchQuery({
+      queryKey: ['challenge', nextId, roundId],
+      queryFn: () => api<Challenge>(`/challenges/${nextId}/in-round/${roundId}`),
     });
-    // Focus follows the scroll so the panel is announced rather than silently
-    // arriving, and so the next Tab starts from here instead of back in the
-    // question list.
-    completeRef.current?.focus({ preventScroll: true });
-  }, [complete, progress, reduceMotion]);
+  }, [challengeIds, current, queryClient, roundId]);
+
+  // Arrow keys page through, which matters most under a clock. Deliberately no
+  // shortcut for choosing or submitting an answer: there is one attempt per
+  // question and no undo, so a stray keypress must not be able to spend it.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      // Leave the native radio-group arrow behaviour alone.
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (event.key === 'ArrowLeft') go(current - 1);
+      if (event.key === 'ArrowRight') go(current + 1);
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [current, go]);
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -288,26 +408,31 @@ function McqRound({ roundId }: { roundId: string }) {
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-3xl">{round.name}</h1>
-            <RoundStateBadge state={round.state} />
-          </div>
-          {progress && (
-            <p className="mt-1.5 text-[15px] text-ink-dim">
-              {progress.answeredCount} of {progress.totalQuestions} answered
-            </p>
-          )}
+      <header className="mb-5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-3xl">{round.name}</h1>
+          <RoundStateBadge state={round.state} />
         </div>
-
-        {remainingMs !== null && remainingMs > 0 && (
-          <div className="text-right">
-            <p className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">Time left</p>
-            <p aria-hidden className="tabular font-mono text-2xl text-live">{label}</p>
-          </div>
-        )}
       </header>
+
+      {progress && challengeIds.length > 0 && (
+        <McqHud
+          position={current + 1}
+          total={challengeIds.length}
+          answered={answeredIds.length}
+          challengeIds={challengeIds}
+          answeredIds={answeredIds}
+          verdicts={session.verdicts}
+          onJump={go}
+          remainingMs={remainingMs}
+          label={label}
+          immediate={immediate}
+          earned={session.earned}
+          streak={session.streak}
+          event={session.event}
+          finished={complete}
+        />
+      )}
 
       <RoundRules round={round} />
 
@@ -320,36 +445,49 @@ function McqRound({ roundId }: { roundId: string }) {
         </div>
       )}
 
+      {/* No longer scrolled to. With one question on screen the page is short
+          enough that this panel is already in view when the last answer lands —
+          the scroll existed only because the question list was metres long. */}
       {complete && progress && (
-        // scroll-mt clears the sticky mobile header, which would otherwise crop
-        // the top of the panel we just scrolled to.
-        <div
-          ref={completeRef}
-          tabIndex={-1}
-          className="scroll-mt-16 outline-none lg:scroll-mt-6"
-        >
-          <RoundComplete
+        <RoundComplete
+          roundId={roundId}
+          competitionId={round.competitionId}
+          answered={answeredIds.length}
+          bestStreak={immediate ? session.best : 0}
+        />
+      )}
+
+      {questions.isLoading && <Skeleton className="h-64 w-full rounded-xl" />}
+
+      {challengeIds.length > 0 && (
+        <>
+          <LoadedQuestion
+            // Keyed so each question gets its own component instance: option
+            // state must not survive a move to the next one.
+            key={challengeIds[current]}
             roundId={roundId}
-            competitionId={round.competitionId}
-            answered={progress.answeredCount}
-          />
-        </div>
-      )}
-
-      {progress && (
-        <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-surface-2">
-          <motion.div
-            className="h-full rounded-full bg-gradient-to-r from-brand to-brand-bright"
-            initial={false}
-            animate={{
-              width: `${progress.totalQuestions ? (progress.answeredCount / progress.totalQuestions) * 100 : 0}%`,
+            challengeId={challengeIds[current]}
+            index={current}
+            total={challengeIds.length}
+            answered={answeredIds.includes(challengeIds[current])}
+            feedback={session.feedbackFor(challengeIds[current])}
+            isLast={current === challengeIds.length - 1}
+            direction={direction}
+            penalty={Number(round.negativeMarking ?? 0)}
+            onAnswered={(id, result) => {
+              setJustAnswered((prev) => (prev.includes(id) ? prev : [...prev, id]));
+              session.record(id, result);
             }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+            onNext={() => go(current + 1)}
           />
-        </div>
-      )}
 
-      <QuestionList roundId={roundId} answeredIds={challengeIds} />
+          <McqPager
+            challengeIds={challengeIds}
+            current={current}
+            onJump={go}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -361,10 +499,12 @@ function RoundComplete({
   roundId,
   competitionId,
   answered,
+  bestStreak,
 }: {
   roundId: string;
   competitionId: string;
   answered: number;
+  bestStreak: number;
 }) {
   return (
     <motion.section
@@ -386,6 +526,8 @@ function RoundComplete({
         You answered all {answered} {answered === 1 ? 'question' : 'questions'}. Your score is
         already counted.
       </p>
+      <McqStreakSummary best={bestStreak} />
+
       <p className="mt-1.5 text-[13px] text-ink-faint">
         Full results and explanations open when the organizer ends the round.
       </p>
@@ -483,46 +625,36 @@ function McqResultsView({ data }: { data: McqResults }) {
   );
 }
 
-function QuestionList({ roundId, answeredIds }: { roundId: string; answeredIds: string[] }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['round-question-ids', roundId],
-    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
-    retry: false,
-  });
-
-  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
-  if (!data) return null;
-
-  return (
-    <div className="space-y-4">
-      {data.challengeIds.map((challengeId, index) => (
-        <LoadedQuestion
-          key={challengeId}
-          roundId={roundId}
-          challengeId={challengeId}
-          index={index}
-          total={data.challengeIds.length}
-          answered={answeredIds.includes(challengeId)}
-        />
-      ))}
-    </div>
-  );
-}
-
+/// One question's body, fetched on demand.
+///
+/// The round used to mount every one of these at once, so a twenty-question
+/// round opened with twenty requests. Now it is the current question and, by
+/// the prefetch above, the one after it.
 function LoadedQuestion({
   roundId,
   challengeId,
   index,
   total,
   answered,
+  feedback,
+  isLast,
+  direction,
+  penalty,
+  onAnswered,
+  onNext,
 }: {
   roundId: string;
   challengeId: string;
   index: number;
   total: number;
   answered: boolean;
+  feedback: McqFeedback | null;
+  isLast: boolean;
+  direction: number;
+  penalty: number;
+  onAnswered: (challengeId: string, result: McqSubmitResponse) => void;
+  onNext: () => void;
 }) {
-  const [locallyAnswered, setLocallyAnswered] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ['challenge', challengeId, roundId],
     queryFn: () => api<Challenge>(`/challenges/${challengeId}/in-round/${roundId}`),
@@ -538,8 +670,13 @@ function LoadedQuestion({
       challenge={data}
       index={index}
       total={total}
-      answered={answered || locallyAnswered}
-      onAnswered={() => setLocallyAnswered(true)}
+      answered={answered}
+      feedback={feedback}
+      isLast={isLast}
+      direction={direction}
+      penalty={penalty}
+      onAnswered={onAnswered}
+      onNext={onNext}
     />
   );
 }

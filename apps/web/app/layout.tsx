@@ -39,7 +39,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f4f6fb' },
-    { media: '(prefers-color-scheme: dark)', color: '#0b1020' },
+    // Matches --color-surface-0. The phone paints its own chrome with this, so
+    // a stale value shows as a navy band above a black page.
+    { media: '(prefers-color-scheme: dark)', color: '#000000' },
   ],
   width: 'device-width',
   initialScale: 1,
