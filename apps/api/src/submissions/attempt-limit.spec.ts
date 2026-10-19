@@ -43,6 +43,7 @@ function buildService(attemptLimit: number | null, submissionsUsed: number) {
     teamMember: { findUnique: jest.fn().mockResolvedValue({ id: 'tm-1' }) },
     submission: { count, create },
     roundChallenge: {
+      count: jest.fn().mockResolvedValue(0),
       findUnique: jest.fn().mockResolvedValue({
         challenge: {
           id: 'challenge-1',

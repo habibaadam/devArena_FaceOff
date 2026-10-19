@@ -1,34 +1,49 @@
 @import 'tailwindcss';
 
 /*
-  Design tokens from akwannya-hub.org: teal #2d938c over navy, orange #fc7606
-  as the accent. @theme declares the DARK values; the light theme re-points the
-  same properties, so no component asks which theme is active.
+  Design tokens from akwannya-hub.org: teal #2d938c and orange #fc7606, now over
+  black rather than navy. @theme declares the DARK values; the light theme
+  re-points the same properties, so no component asks which theme is active.
 */
 @theme {
-  /* Navy surfaces, matching the dark gradient sections on akwannya-hub.org. */
-  --color-surface-0: #070b16;
-  --color-surface-1: #0c1322;
-  --color-surface-2: #121b31;
-  --color-surface-3: #222d4b;
+  /*
+    Obsidian, with a touch of the teal.
+
+    These were navy — and because every surface, every line and all three ink
+    steps carried blue, the teal read as part of the background rather than as
+    something sitting on it. The brand colour cannot be an accent when the page
+    is already two thirds of the way to it.
+
+    So the page is black and the steps above it are hue 180 at 14-22%
+    saturation but under 20% lightness: enough that the greys are this
+    platform's greys rather than any dark theme's, nowhere near enough to read
+    as green. Teal and orange are now the only colour on the page.
+  */
+  --color-surface-0: #000000;
+  --color-surface-1: #070b0b;
+  --color-surface-2: #0e1515;
+  --color-surface-3: #192322;
   /* Innermost nesting step: a card inside a panel inside a page. */
-  --color-surface-4: #2c3a5e;
-  --color-line: #2a3556;
-  --color-line-bright: #3b4a72;
+  --color-surface-4: #24302f;
+  --color-line: #1c2726;
+  --color-line-bright: #2b3938;
 
   /* A measured ladder rather than three bright values.
      
-     Each step roughly halves against the page: 16.0x / 8.5x / 5.2x. The middle
+     Each step roughly halves against the page: 18.0x / 8.3x / 5.9x. The middle
      one is why dark mode read as shouty — `ink-dim` was at 12.9x, close enough
      to body text that secondary copy never receded, so every description and
      label competed with the thing it was describing. GitHub's equivalent sits
      at 6.2x against 16.0x for body, and that gap is what makes a dark page
-     settle. Saturation is eased as the steps darken so they stay grey-blue
-     rather than turning into a blue highlight. The faintest is 5.2x, still
-     above the 4.5x needed for normal-size text. */
-  --color-ink: #e3e8f3;
-  --color-ink-dim: #9cabca;
-  --color-ink-faint: #768499;
+     settle.
+
+     The faintest step was #768499, which only cleared 4.5x because navy is
+     lighter than black; on this ground it measured 4.2x and would have failed
+     for small text. Lifted, and carrying the same slight teal bias as the
+     surfaces so the greys agree with each other. */
+  --color-ink: #e9efed;
+  --color-ink-dim: #99a5a3;
+  --color-ink-faint: #7e8a88;
 
   /* Akwannya Hub teal. #2d938c is the parent site's own focus-ring colour. */
   --color-brand: #2d938c;
@@ -97,30 +112,30 @@
 
   /* Texture is theme-dependent: light-on-dark inverts to dark-on-light, and
      grain that reads as film on navy reads as dirt on white unless softened. */
-  --graph-minor: rgba(199, 210, 232, 0.055);
-  --graph-major: rgba(199, 210, 232, 0.09);
+  --graph-minor: rgba(233, 239, 237, 0.05);
+  --graph-major: rgba(233, 239, 237, 0.085);
   --graph-node: rgba(95, 175, 169, 0.24);
   --grain-opacity: 0.035;
   --key-light: rgba(45, 147, 140, 0.2);
   --counter-light: rgba(252, 118, 6, 0.06);
 
-  /* The arena illustration (components/arena.tsx). Its sky sits a shade
-     deeper than the page so the stage reads as its own space, and the tier
-     faces are two navies one step apart — enough to separate steps, not so
-     much that they band. */
-  --arena-sky-top: #0a1024;
-  --arena-sky-bottom: #03050c;
-  --arena-tier: #101829;
-  --arena-tier-deep: #070c1a;
-  --arena-wall-shadow: #03050c;
+  /* The arena illustration (components/arena.tsx). On a black page its sky can
+     no longer sit deeper than the ground, so the stage separates by being a
+     shade LIGHTER instead, and the tier faces are two near-blacks one step
+     apart — enough to separate steps, not so much that they band. */
+  --arena-sky-top: #0a1312;
+  --arena-sky-bottom: #000000;
+  --arena-tier: #111b1a;
+  --arena-tier-deep: #080e0e;
+  --arena-wall-shadow: #000000;
   /* No cast shadow in the dark: there is nothing for the bowl to fall on. */
   --arena-ground: transparent;
   --arena-backdrop-opacity: 0.55;
-  --hero-scrim: 7, 11, 22;
+  --hero-scrim: 0, 0, 0;
   --hero-scrim-a1: 0.94;
   --hero-scrim-a2: 0.84;
   --arena-ring: rgba(45, 147, 140, 0.34);
-  --arena-dust: rgba(199, 210, 232, 0.9);
+  --arena-dust: rgba(233, 239, 237, 0.9);
 }
 
 /* Light theme. Applied by [data-theme="light"] on <html>, set before first

@@ -33,6 +33,7 @@ function buildService(revealMode: RevealMode, roundState: RoundState = RoundStat
   const prisma = {
     competitionParticipant: { findUnique: jest.fn().mockResolvedValue({ id: 'cp-1' }) },
     roundChallenge: {
+      count: jest.fn().mockResolvedValue(0),
       findUnique: jest.fn().mockResolvedValue({
         challenge: {
           id: 'challenge-1',
@@ -50,6 +51,9 @@ function buildService(revealMode: RevealMode, roundState: RoundState = RoundStat
       }),
     },
     mCQAttempt: {
+      // Read by the finish check after each answer; these suites are not about
+      // that, and a round with no questions makes it return immediately.
+      count: jest.fn().mockResolvedValue(0),
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: 'attempt-1', answeredAt: new Date() }),
       findMany: jest.fn().mockResolvedValue([]),
