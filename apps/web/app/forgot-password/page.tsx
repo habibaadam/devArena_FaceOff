@@ -33,11 +33,11 @@ export default function ForgotPasswordPage() {
   return (
     <main
       id="main"
-      className="relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16"
+      className="split-page relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16"
     >
       <AuthBackdrop />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-col">
+      <div className="auth-card relative z-10 mx-auto flex w-full max-w-md flex-col">
         <div className="mb-8 flex flex-col items-center text-center">
           <Link href="/" aria-label="Face-Off home">
             <BrandMark size={48} showWordmark={false} priority />
