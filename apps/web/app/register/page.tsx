@@ -56,7 +56,7 @@ export default function RegisterPage() {
 
   if (sent) {
     return (
-      <main id="main" className="relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5">
+      <main id="main" className="split-page relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5">
         <AuthBackdrop />
         <div className="panel hairline relative z-10 mx-auto w-full max-w-md p-7 text-center">
           <div aria-hidden className="mx-auto grid size-11 place-items-center rounded-full bg-success/15 text-success">
@@ -79,10 +79,10 @@ export default function RegisterPage() {
   }
 
   return (
-    <main id="main" className="relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16">
+    <main id="main" className="split-page relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16">
       <AuthBackdrop />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-col">
+      <div className="auth-card relative z-10 mx-auto flex w-full max-w-md flex-col">
       {/* Register had no brand mark at all, so arriving here from the landing
           page dropped every visual cue that you were still in the same product.
           Laid out exactly as login's header, so the two pages do not subtly

@@ -45,11 +45,11 @@ function LoginForm() {
     return (
         <main
             id="main"
-            className="relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16"
+            className="split-page relative isolate flex min-h-dvh flex-col justify-center overflow-hidden px-5 py-16"
         >
             <AuthBackdrop />
 
-            <div className="relative z-10 mx-auto flex w-full max-w-md flex-col">
+            <div className="auth-card relative z-10 mx-auto flex w-full max-w-md flex-col">
                 {/* The header block centres as a unit. A centred mark above a
                     left-aligned heading has nothing to line up with and reads
                     as a mistake; the form fields below stay left-aligned,
