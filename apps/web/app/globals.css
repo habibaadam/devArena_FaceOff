@@ -29,7 +29,7 @@
   --color-line-bright: #2b3938;
 
   /* A measured ladder rather than three bright values.
-     
+
      Each step roughly halves against the page: 18.0x / 8.3x / 5.9x. The middle
      one is why dark mode read as shouty — `ink-dim` was at 12.9x, close enough
      to body text that secondary copy never receded, so every description and
