@@ -16,10 +16,16 @@ const dmSans = DM_Sans({
 // Carries the split-screen surfaces: a grotesque with enough width and weight
 // to work as a scoreboard face, where DM Sans goes quiet. Variable, so the
 // 500-900 range is one file.
+// No explicit weights: Archivo is variable, so one file carries 100-900 and
+// `font-black` still resolves. Naming five static weights made next/font
+// download five files at build time instead of one, and a single failed fetch
+// among them is what broke the Vercel build — the error surfaces as a null
+// regex match on the font URL rather than as a network error, which is why it
+// reads as a config fault. The other three faces here are declared the same
+// way and have always built.
 const archivo = Archivo({
   subsets: ['latin'],
   variable: '--font-archivo',
-  weight: ['500', '600', '700', '800', '900'],
   display: 'swap',
 });
 

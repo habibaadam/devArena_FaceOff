@@ -45,13 +45,15 @@ const ROUNDS = [
   },
 ];
 
+// Steps 03 to 05 used to name the three rounds one by one — the same three the
+// section below sets out in full, with more detail and their weights. Naming
+// them twice made the arc look longer than it is and said nothing the second
+// time, so the rounds collapse into the single step they actually are.
 const TIMELINE = [
   { step: '01', title: 'Register', copy: 'Create an account and join the competition.' },
   { step: '02', title: 'Form a team', copy: 'Start a team, or join one with a six-character code.' },
-  { step: '03', title: 'Knowledge Arena', copy: 'Answer under the clock. Scored the instant you submit.' },
-  { step: '04', title: 'Code Sprint', copy: 'Write real code. Run it. Submit it. Watch it judged.' },
-  { step: '05', title: 'Bug Hunt', copy: 'Read the report, find the fault, make the tests pass.' },
-  { step: '06', title: 'Final standings', copy: 'Weighted across rounds, tie-breaks applied.' },
+  { step: '03', title: 'Compete', copy: 'Three rounds, back to back. Each one on its own clock.' },
+  { step: '04', title: 'Final standings', copy: 'Weighted across rounds, tie-breaks applied.' },
 ];
 
 const INTEGRITY = [
@@ -176,7 +178,7 @@ export default function LandingPage() {
           How a Face-Off runs
         </h2>
 
-        <Reveal><ol className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-6">
+        <Reveal><ol className="mt-8 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
           {TIMELINE.map((item, i) => (
             <li key={item.step} className="group relative">
               {/* Connector, drawn only between items on a single row. */}
