@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { Arena } from '@/components/arena';
-import { Sky } from '@/components/sky';
+import { HeroBoard } from '@/components/hero-board';
+import { LiveBand } from '@/components/live-band';
 import { LiveChip } from '@/components/live-chip';
 import { LiveCompetitionProvider } from '@/components/live-competition-provider';
 import { Reveal } from '@/components/reveal';
@@ -74,108 +74,80 @@ const INTEGRITY = [
 
 export default function LandingPage() {
   return (
-    <main id="main" className="page-frame relative isolate">
-      <Sky />
+    <main id="main" className="split-page relative isolate">
 
       {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      {/* The provider is what opts the arena into live data. Outside it — the
-          auth pages render the same illustration — nothing is fetched. */}
+      {/* The provider is what opts the band and the arena into live data.
+          Outside it — the auth pages render the same illustration — nothing is
+          fetched. */}
       <LiveCompetitionProvider>
-        <section className="relative overflow-hidden">
-          {/*
-            The arena is the backdrop now, not a panel beside the copy. It stands
-            on the horizon the sky draws, scaled past the viewport so the outer
-            orbits run off both edges — the page is inside the arena rather than
-            looking at a picture of one.
+        <LiveBand />
 
-            Offset right so the bowl clears the headline: the copy is
-            left-aligned, and legibility beats symmetry.
-          */}
-          <div
-            aria-hidden
-            className="arena-backdrop pointer-events-none absolute bottom-0 left-1/2 z-0 w-[200%] max-w-none -translate-x-1/2 translate-y-[22%] sm:w-[150%] lg:w-[112%]"
-          >
-            <Arena backdrop />
+        <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 pt-5">
+          <BrandMark size={30} priority />
+          <div className="flex items-center gap-2.5">
+            <LiveChip />
+            <ThemeToggle />
           </div>
+        </div>
 
-          <div aria-hidden className="hero-scrim pointer-events-none absolute inset-0 z-0" />
+        {/*
+          Two sides and a hard division between them. The left is the invitation,
+          the right is the contest itself — and the seam is where they meet, which
+          is the whole idea of a face-off drawn as geometry.
+        */}
+        <section className="split-stage mt-6 border-y border-line">
+          <div aria-hidden className="split-ground-a" />
+          <div aria-hidden className="split-ground-b" />
+          <div aria-hidden className="split-seam-a" />
+          <div aria-hidden className="split-seam-b" />
 
-          {/* The landing header carried no brand at all — just the theme toggle
-              floating alone. The lockup now anchors the left so the bar reads as a
-              header rather than a stray control. */}
-          <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 pt-5">
-            <BrandMark size={30} priority />
-            <div className="flex items-center gap-2.5">
-              <LiveChip />
-              <ThemeToggle />
-            </div>
-          </div>
-
-          <div className="relative z-10 mx-auto flex min-h-[86vh] max-w-6xl flex-col justify-center px-5 pt-8 pb-28 sm:pt-12 lg:pb-36">
-            {/*
-              Centred on the stage. The arena is radially symmetric, so copy
-              pushed to one side fought it — Parlo and mantality both centre over
-              their backdrop for the same reason. The eyebrow loses its left rule
-              and becomes a pill, since a left border has nothing to sit against
-              once the block is centred.
-            */}
-            <div className="mx-auto max-w-3xl text-center">
-              <div>
-                <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-1/60 px-3.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-ink-dim backdrop-blur-sm">
-                <span aria-hidden className="size-1.5 rounded-full bg-live" />
+          <div className="split-panes mx-auto max-w-6xl gap-10 px-5 py-20 sm:py-24">
+            <div className="min-w-0">
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-brand-bright">
                 Season 1 · Akwannya Hub
               </span>
 
-                {/* Three beats, stacked. The accent lands on one word, on the last
-                    line — a tricolour gradient across the whole headline is the
-                    single most recognisable stock-template move. */}
-                {/*
-                  One wide line rather than three stacked words. Stacked, each
-                  line held a single short word — a tall, narrow column, which is
-                  what actually left the flanks of a centred hero empty. Set
-                  across, the block spans the stage, and the second line carries
-                  the extra length without a separate section crowding the arena.
-                */}
-                <h1 className="mt-7 font-display text-[clamp(2rem,5.6vw,3.9rem)] font-bold leading-[1.06] tracking-[-0.035em]">
-                  <span className="text-ink-dim">Learn.</span>{' '}
-                  <span className="text-ink">Build.</span>{' '}
-                  <span className="relative inline-block text-brand-bright">
-                    Compete.
-                    <span
-                      aria-hidden
-                      className="absolute -bottom-1 left-0 h-[3px] w-full rounded-full bg-live"
-                    />
-                  </span>
-                  {/* ink-dim, not ink-faint: this is the headline continuing,
-                      not a caption, and it sits over the busiest part of the
-                      backdrop. */}
-                  <span className="mt-4 block font-medium text-ink-dim">
-                    Then do it again, faster.
-                  </span>
-                </h1>
+              {/* Archivo at 900, uppercase, set tight. Deliberately smaller than
+                  a hero headline usually goes: at display scale this face is
+                  already loud, and the extra size was shouting. */}
+              <h1 className="mt-5 font-display text-[clamp(2.1rem,5.2vw,3.5rem)] leading-[0.94] font-black tracking-[-0.035em] uppercase">
+                Learn.
+                <br />
+                Build.
+                <br />
+                <span className="text-brand-bright">Compete.</span>
+              </h1>
 
-                <p className="mx-auto mt-8 max-w-lg text-[17px] leading-relaxed text-ink-dim">
-                  A live competition for software engineers, not a practice site. Real rounds on a
-                  real schedule, teams head to head, and a leaderboard the whole room watches move.
-                </p>
+              <p className="mt-4 font-display text-[clamp(1rem,2vw,1.25rem)] font-semibold tracking-[-0.02em] text-ink-dim uppercase">
+                Then do it again, faster.
+              </p>
 
-                <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-                  <Link
-                    href="/register"
-                    className="glow-brand inline-flex h-12 items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-medium text-white transition-colors hover:bg-brand-bright"
-                  >
-                    Enter the arena
-                    <ArrowRight aria-hidden size={16} strokeWidth={1.75} />
-                  </Link>
-                  <Link
-                    href="/login"
-                    className="inline-flex h-12 items-center rounded-full border border-line px-6 text-[15px] font-medium text-ink transition-colors hover:border-line-bright hover:bg-surface-2/60"
-                  >
-                    Sign in
-                  </Link>
-                </div>
+              <p className="mt-6 max-w-[34ch] text-[15px] leading-relaxed text-ink-dim">
+                A live competition for software engineers, not a practice site. Real rounds on a
+                real schedule, teams head to head, and a leaderboard the whole room watches move.
+              </p>
 
+              <div className="mt-8 flex flex-wrap gap-3">
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-2 border border-brand bg-brand px-6 py-3 font-mono text-[12px] font-semibold tracking-[0.16em] text-white uppercase transition-colors hover:border-brand-bright hover:bg-brand-bright"
+                >
+                  Enter the arena
+                  <ArrowRight aria-hidden size={15} strokeWidth={2} />
+                </Link>
+                <Link
+                  href="/login"
+                  className="inline-flex items-center border border-line px-6 py-3 font-mono text-[12px] font-semibold tracking-[0.16em] text-ink uppercase transition-colors hover:border-line-bright"
+                >
+                  Sign in
+                </Link>
               </div>
+            </div>
+
+            {/* The contest side: the board, live when there is one. */}
+            <div className="min-w-0 self-center sm:pl-6">
+              <HeroBoard />
             </div>
           </div>
         </section>
@@ -184,7 +156,7 @@ export default function LandingPage() {
       {/* ── A look inside ────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-5xl px-5 pt-4 pb-6 sm:pt-8">
         <Reveal>
-          <h2 className="text-center font-mono text-[12px] uppercase tracking-[0.16em] text-ink-faint">
+          <h2 className="text-center font-mono text-[11px] uppercase tracking-[0.2em] text-ink-faint">
             What it looks like from the inside
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-center text-[14px] leading-relaxed text-ink-dim">
@@ -200,7 +172,7 @@ export default function LandingPage() {
       <section className="mx-auto max-w-6xl px-5 py-20">
         <div className="rule-fade" aria-hidden />
 
-        <h2 className="mt-12 font-mono text-[12px] uppercase tracking-[0.16em] text-ink-faint">
+        <h2 className="mt-12 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-faint">
           How a Face-Off runs
         </h2>
 
@@ -229,39 +201,49 @@ export default function LandingPage() {
       </section>
 
       {/* ── The rounds, framed as a matchup ──────────────────────────────── */}
-      <section className="relative border-y border-line bg-surface-1/50">
-        <div className="mx-auto max-w-6xl px-5 py-20">
-          <h2 className="font-mono text-[12px] uppercase tracking-[0.16em] text-ink-faint">
+      {/* On the split stage, because this section was already a matchup in
+          everything but its layout. */}
+      <section className="split-stage border-y border-line">
+        <div aria-hidden className="split-ground-a" />
+        <div aria-hidden className="split-ground-b" />
+        <div aria-hidden className="split-seam-a" />
+        <div aria-hidden className="split-seam-b" />
+
+        <div className="relative mx-auto max-w-6xl px-5 py-20">
+          <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-faint">
             The rounds
           </h2>
 
-          <Reveal className="relative mt-8 grid items-stretch gap-4 sm:grid-cols-3">
+          {/* Cells sharing edges rather than three floating cards: the weights
+              are a table of figures, and the brutalist grid says so. */}
+          <Reveal className="relative mt-8 grid items-stretch border border-line sm:grid-cols-3">
             {ROUNDS.map((round) => (
               <article
                 key={round.tag}
-                className="bracketed relative rounded-[14px] border border-line/60 bg-surface-1/60 p-7 backdrop-blur-sm transition-colors hover:border-brand/40"
+                className="border-b border-line p-6 transition-colors last:border-b-0 hover:bg-surface-1/40 sm:border-r sm:border-b-0 sm:last:border-r-0"
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.14em] text-brand-bright">
-                    <round.icon aria-hidden size={15} strokeWidth={1.5} />
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-brand-bright">
+                    <round.icon aria-hidden size={14} strokeWidth={2} />
                     {round.tag}
                   </span>
-                  <span className="tabular font-display text-2xl text-ink-dim">
+                  <span className="font-display text-[26px] leading-none font-black tabular-nums text-live">
                     {round.weight}
                   </span>
                 </div>
 
-                <h3 className="mt-3 font-display text-2xl tracking-[-0.02em]">{round.name}</h3>
-                <p className="mt-3 text-[15px] leading-relaxed text-ink-dim">{round.copy}</p>
-                <p className="mt-5 border-t border-line pt-3 font-mono text-[12px] text-ink-faint">
+                <h3 className="mt-4 font-display text-[20px] font-extrabold tracking-[-0.025em] uppercase">
+                  {round.name}
+                </h3>
+                <p className="mt-3 text-[14.5px] leading-relaxed text-ink-dim">{round.copy}</p>
+                <p className="mt-5 border-t border-line pt-3 font-mono text-[11px] tracking-[0.08em] text-ink-faint">
                   {round.meta}
                 </p>
               </article>
             ))}
-
           </Reveal>
 
-          <p className="mt-6 text-[14px] text-ink-faint">
+          <p className="mt-6 max-w-[62ch] text-[14px] leading-relaxed text-ink-faint">
             Round weights combine into one final score. Ties break on challenges completed, then
             total time, then who got there first.
           </p>
@@ -271,7 +253,7 @@ export default function LandingPage() {
       {/* ── Integrity ────────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl px-5 py-20">
         <div className="max-w-2xl">
-          <h2 className="font-display text-[clamp(1.75rem,3.5vw,2.25rem)] leading-tight tracking-[-0.025em]">
+          <h2 className="font-display text-[clamp(1.6rem,3.2vw,2.1rem)] leading-[1.05] font-extrabold tracking-[-0.03em] uppercase">
             Built so the result
             <br />
             <span className="text-brand-bright">actually means something</span>
@@ -299,7 +281,7 @@ export default function LandingPage() {
       <section className="relative overflow-hidden border-t border-line">
 
         <div className="relative mx-auto max-w-6xl px-5 py-24 text-center">
-          <h2 className="font-display text-[clamp(2rem,5vw,3rem)] font-bold tracking-[-0.03em]">
+          <h2 className="font-display text-[clamp(1.8rem,4vw,2.6rem)] leading-[1.02] font-black tracking-[-0.035em] uppercase">
             Take your place on the board
           </h2>
           <p className="mx-auto mt-4 max-w-sm text-[15px] leading-relaxed text-ink-dim">
