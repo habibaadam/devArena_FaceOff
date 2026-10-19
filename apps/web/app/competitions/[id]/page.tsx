@@ -190,6 +190,15 @@ function TeamPanel({
         per competition.
       </p>
 
+      {/* The consequence of doing nothing, stated where the choice is actually
+          made. Nobody should discover at the start line that they are a team of
+          one — and by then the useful option has passed. */}
+      <p className="mt-3.5 rounded-xl border border-warn/30 bg-warn/[0.06] px-3.5 py-3 text-[13.5px] leading-relaxed text-ink-dim">
+        <span className="font-medium text-warn">If you do not join one,</span> a team in your own
+        name is created for you when the competition starts, and you compete alone. Joining one
+        below is the better move.
+      </p>
+
       {teams.length > 0 && (
         <div className="mt-5">
           <h3 className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
