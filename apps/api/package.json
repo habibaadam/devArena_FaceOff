@@ -15,7 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "db:seed": "ts-node prisma/seed.ts"
+    "db:seed": "ts-node prisma/seed.ts",
+    "db:seed:streak": "ts-node prisma/seed-streak-round.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -469,6 +469,10 @@ export class RoundsService {
                 allowedLanguages: true,
                 attemptLimit: true,
                 negativeMarking: true,
+                // A rule of the round, not a secret: it says whether a verdict
+                // comes back with each answer. It carries no information about
+                // what any answer is.
+                revealMode: true,
                 _count: { select: { challenges: true } },
             },
         })

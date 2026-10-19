@@ -1,12 +1,14 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Clock, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRoundAttempt, useStartAttempt } from '@/lib/hooks';
-import { describeError } from '@/lib/api';
+import { api, describeError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
+import type { Challenge } from '@/lib/types';
 
 function minutes(seconds: number): string {
   const m = Math.round(seconds / 60);
@@ -25,6 +27,48 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
   const { data, isLoading } = useRoundAttempt(roundId);
   const start = useStartAttempt(roundId);
   const toast = useToast();
+  const queryClient = useQueryClient();
+
+  const waiting = Boolean(data?.durationSeconds) && !data?.attempt;
+
+  // Warm the round's content while the participant is still reading this
+  // panel, so pressing Start lands on a rendered question instead of on a
+  // skeleton. The clock begins the instant the button is pressed, and the few
+  // hundred milliseconds of fetching afterwards came straight out of their
+  // time — on a database this far away that is not a rounding error.
+  //
+  // Safe to do before starting: challenge content is authorized on enrolment
+  // and round state, never on having an attempt open.
+  useEffect(() => {
+    if (!waiting) return;
+    let cancelled = false;
+
+    void (async () => {
+      const ids = await queryClient
+        .fetchQuery({
+          queryKey: ['round-question-ids', roundId],
+          queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+        })
+        .catch(() => null);
+
+      const first = ids?.challengeIds[0];
+      if (cancelled || !first) return;
+
+      await queryClient
+        .prefetchQuery({
+          queryKey: ['challenge', first, roundId],
+          queryFn: () => api<Challenge>(`/challenges/${first}/in-round/${roundId}`),
+        })
+        .catch(() => {
+          // Nothing to tell anyone: this is an optimisation, and the round
+          // fetches what it needs on its own if this never lands.
+        });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [waiting, roundId, queryClient]);
 
   if (isLoading) return <Skeleton className="h-48 w-full rounded-xl" />;
 

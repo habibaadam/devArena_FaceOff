@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -21,6 +22,8 @@ import type { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
 
 @Injectable()
 export class McqService {
+  private readonly logger = new Logger(McqService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly rounds: RoundsService,
@@ -129,6 +132,10 @@ export class McqService {
         participationMode: round.participationMode,
       });
 
+      // Answering the last question is the end of this participant's round, and
+      // therefore the end of their clock.
+      await this.closeAttemptIfFinished(userId, dto.roundId);
+
       // The response SHAPE is discriminated rather than widened: under any mode
       // other than IMMEDIATE the correctness keys are absent entirely, so a client
       // cannot infer the answer from the presence of a null field.
@@ -153,6 +160,40 @@ export class McqService {
         throw new ConflictException('You have already answered this question');
       }
       throw error;
+    }
+  }
+
+  /// Stops this participant's clock once every question in the round is answered.
+  ///
+  /// Without it the timer kept running after the last answer, and the audience
+  /// display counted somebody who had finished as still working until their
+  /// time expired — `field()` reads exactly this column to tell the two apart.
+  ///
+  /// Best effort. The answer is already recorded and scored by the time this
+  /// runs, so a failure here must not turn a successful submission into an
+  /// error the participant reads as "your answer was not saved".
+  ///
+  /// `updateMany` with `endedAt: null` rather than a read then a write: two
+  /// answers landing together cannot both stamp the clock.
+  private async closeAttemptIfFinished(userId: string, roundId: string): Promise<void> {
+    try {
+      const [answered, total] = await Promise.all([
+        this.prisma.mCQAttempt.count({ where: { userId, roundId } }),
+        this.prisma.roundChallenge.count({ where: { roundId } }),
+      ]);
+
+      if (total === 0 || answered < total) return;
+
+      await this.prisma.roundAttempt.updateMany({
+        where: { roundId, userId, endedAt: null },
+        data: { endedAt: new Date() },
+      });
+    } catch (error) {
+      this.logger.error(
+        `${userId} finished round ${roundId} but their clock was not stopped: ${
+          (error as Error).message
+        }`,
+      );
     }
   }
 

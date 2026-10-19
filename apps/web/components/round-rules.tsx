@@ -9,13 +9,21 @@ import type { RoundSummary } from '@/lib/types';
 ///
 /// Renders nothing when neither rule applies, so an ordinary round gains no
 /// chrome for constraints it does not have.
-export function RoundRules({ round }: { round: Pick<RoundSummary, 'attemptLimit' | 'negativeMarking'> }) {
+export function RoundRules({
+  round,
+}: {
+  round: Pick<RoundSummary, 'type' | 'attemptLimit' | 'negativeMarking'>;
+}) {
   const penalty = Number(round.negativeMarking ?? 0);
   const attempts = round.attemptLimit ?? null;
 
   const rules: string[] = [];
 
-  if (attempts !== null) {
+  // Skipped for MCQ. The wording is about running code before submitting it,
+  // which does not exist in a question round — and the question card already
+  // says there is one attempt, so repeating it in a warning box was telling a
+  // participant about a rule of a different round type.
+  if (attempts !== null && round.type !== 'MCQ') {
     rules.push(
       attempts === 1
         ? 'One graded submission per challenge — running your code first is free and unlimited.'
