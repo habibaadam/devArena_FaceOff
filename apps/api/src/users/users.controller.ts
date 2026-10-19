@@ -12,6 +12,11 @@ export class UsersController {
     return this.users.findMe(userId);
   }
 
+  @Get('me/stats')
+  getStats(@CurrentUser('id') userId: string) {
+  return this.users.getStats(userId);
+  }
+
   @Patch('me')
   updateMe(@CurrentUser('id') userId: string, @Body() dto: UpdateProfileDto) {
     return this.users.updateMe(userId, dto);

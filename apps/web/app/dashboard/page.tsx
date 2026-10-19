@@ -14,9 +14,16 @@ import { LiveNow } from '@/components/live-now';
 import { ActivityFeed } from '@/components/activity-feed';
 import { FaceOffRule } from '@/components/brand-mark';
 import { Section } from '@/components/ui/section';
-import { useCompetitions } from '@/lib/hooks';
+import {
+  useCompetition,
+  useCompetitions,
+  useMyStats,
+  useMyTeams,
+} from '@/lib/hooks';
+import { useRoundProgress } from '@/components/round-progress';
 import { Trophy } from 'lucide-react';
 import type { CompetitionListItem } from '@/lib/types';
+
 
 /// Groups competitions by what a participant can actually do with them.
 ///
@@ -35,6 +42,29 @@ function groupByState(competitions: CompetitionListItem[]) {
 function DashboardContent() {
   const { data: competitions, isLoading } = useCompetitions();
 
+  const { data: stats, isLoading: statsLoading } = useMyStats();
+
+  const { data: myTeams } = useMyTeams();
+
+  const liveCompetition = (competitions ?? []).find(
+  (competition) => competition.state === 'LIVE',
+);
+
+const { data: liveDetails } = useCompetition(liveCompetition?.id ?? '');
+
+const liveRound = liveDetails?.rounds.find(
+  (round) => round.state === 'LIVE',
+);
+
+const roundProgress = useRoundProgress(
+  liveRound ?? {
+    id: '',
+    type: 'MCQ',
+    state: 'DRAFT',
+    _count: { challenges: 0 },
+  },
+);
+
   const grouped = groupByState(competitions ?? []);
 
   // Everything a participant can act on goes in the carousel, live first. The
@@ -42,6 +72,121 @@ function DashboardContent() {
   const featured = [...grouped.live, ...grouped.open];
   const past = grouped.past;
   const hasAny = (competitions?.length ?? 0) > 0;
+  const available = (competitions ?? []).filter(
+    (competition) => competition.state === 'REGISTRATION',
+  );
+
+  const nextAction = (() => {
+    if (!hasAny && !isLoading) {
+      return {
+        title: 'Explore competitions',
+        description: 'Browse the competition space to discover upcoming opportunities.',
+        href: '/competitions',
+        label: 'Explore competitions',
+      };
+    }
+
+    if (!liveCompetition && available.length > 0) {
+      return {
+        title: 'Join a competition',
+        description: 'Choose an open competition and register for your next challenge.',
+        href: '/competitions',
+        label: 'Explore competitions',
+      };
+    }
+
+    if (liveCompetition && liveDetails?.joined === false) {
+      return {
+        title: 'Enter the live competition',
+        description: `Register for ${liveCompetition.name} to take part in its rounds.`,
+        href: `/competitions/${liveCompetition.slug}`,
+        label: 'View competition',
+      };
+    }
+
+    if (liveCompetition && liveDetails?.joined && liveRound) {
+      if (
+        liveRound.participationMode === 'TEAM' &&
+        !(myTeams ?? []).some(
+          (team) => team.competitionId === liveCompetition.id,
+        )
+      ) {
+        return {
+          title: 'Join or create a team',
+          description: `${liveRound.name} requires team participation. Find teammates to continue in ${liveCompetition.name}.`,
+          href: `/competitions/${liveCompetition.slug}`,
+          label: 'Find a team',
+        };
+      }
+
+      if (roundProgress.loading) {
+        return {
+          title: 'Continue competing',
+          description: `Check your progress in ${liveRound.name}.`,
+          href: `/rounds/${liveRound.id}`,
+          label: 'View round',
+        };
+      }
+
+      if (!roundProgress.done) {
+        return {
+          title: roundProgress.started ? 'Finish your round' : 'Start your round',
+          description: `${liveRound.name}: ${roundProgress.attempted} of ${roundProgress.total} challenges completed.`,
+          href: `/rounds/${liveRound.id}`,
+          label: roundProgress.started ? 'Continue round' : 'Start round',
+        };
+      }
+    }
+
+    if (liveCompetition) {
+      return {
+        title: 'Continue competing',
+        description: `Visit ${liveCompetition.name} to check your next task and competition updates.`,
+        href: `/competitions/${liveCompetition.slug}`,
+        label: 'Continue',
+      };
+    }
+
+    return {
+      title: 'Get ready for what’s next',
+      description: 'There are no live competitions right now. Check the competition page for upcoming opportunities.',
+      href: '/competitions',
+      label: 'View competitions',
+    };
+  })();
+
+  const progressItems = [
+  {
+    label: 'Competitions entered',
+    value: stats?.competitionsEntered,
+  },
+  {
+    label: 'Challenges solved',
+    value: stats?.challengesSolved,
+  },
+  {
+    label: 'Best placing',
+    value: stats?.bestPlacing
+      ? `${stats.bestPlacing.rank}${['st', 'nd', 'rd'][
+          stats.bestPlacing.rank % 10 === 1 &&
+          stats.bestPlacing.rank % 100 !== 11
+            ? 0
+            : stats.bestPlacing.rank % 10 === 2 &&
+                stats.bestPlacing.rank % 100 !== 12
+              ? 1
+              : stats.bestPlacing.rank % 10 === 3 &&
+                  stats.bestPlacing.rank % 100 !== 13
+                ? 2
+                : 3
+        ] ?? 'th'} of ${stats.bestPlacing.outOf}`
+      : '—',
+    detail: stats?.bestPlacing?.competitionName,
+  },
+  {
+    label: 'Rounds completed',
+    value: stats?.roundsCompleted,
+  },
+];
 
   // The team shown belongs to whichever slide is in view, so it keeps pace with
   // the carousel instead of being pinned to the first competition.
@@ -73,6 +218,62 @@ function DashboardContent() {
           </p>
         )}
       </header>
+
+      <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
+      <div className="mb-5">
+      <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-faint">
+      Your performance
+      </p>
+      <h2 className="mt-1 text-lg font-semibold">Your Progress</h2>
+      <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
+      <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-faint">
+       Your next step
+       </p>
+
+  <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      <h2 className="text-lg font-semibold">{nextAction.title}</h2>
+      <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink-dim">
+        {nextAction.description}
+      </p>
+     </div>
+
+      <a
+      href={nextAction.href}
+      className="inline-flex shrink-0 items-center justify-center rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:opacity-90"
+      >
+      {nextAction.label}
+      </a>
+      </div>
+      </section>
+      <p className="mt-1 text-sm text-ink-dim">
+      Your achievements across all competitions.
+     </p>
+     </div>
+
+     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {progressItems.map((item) => (
+      <div
+        key={item.label}
+        className="rounded-lg border border-line bg-surface-2 p-4"
+      >
+        <p className="text-xs leading-relaxed text-ink-dim">
+          {item.label}
+        </p>
+
+        <p className="mt-2 text-2xl font-semibold tracking-tight">
+          {statsLoading ? '—' : (item.value ?? 0)}
+        </p>
+
+        {item.detail && (
+          <p className="mt-1 truncate text-xs text-ink-faint">
+            {item.detail}
+          </p>
+        )}
+       </div>
+       ))}
+      </div>
+      </section>
 
       {isLoading ? (
         <SkeletonRows rows={3} />
