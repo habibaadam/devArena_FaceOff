@@ -9,6 +9,7 @@ import {
 import { CompetitionState, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import { competitionOpenForRegistration } from '../notifications/notification-templates';
 import type { CreateCompetitionDto, UpdateCompetitionDto } from './dto/competition.dto';
 
@@ -28,6 +29,7 @@ export class CompetitionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly teams: TeamsService,
   ) {}
 
   async create(dto: CreateCompetitionDto) {
@@ -93,7 +95,32 @@ export class CompetitionsService {
       await this.announceRegistrationOpen(updated, actorId);
     }
 
+    // Going live is the moment team membership stops changing, so it is also
+    // the moment whoever entered alone needs a team to be scored in.
+    if (dto.state === CompetitionState.LIVE && existing.state !== CompetitionState.LIVE) {
+      await this.assignSoloTeams(id);
+    }
+
     return updated;
+  }
+
+  /// Best effort, with the same contract as announceRegistrationOpen: the state
+  /// change has already been written, so throwing here would report a failed
+  /// transition that actually happened.
+  ///
+  /// A failure is loud rather than silent because it has a real consequence —
+  /// solo entrants would be missing from the team standings. It is recoverable:
+  /// the sweep is idempotent, and anyone enrolling afterwards runs it again.
+  private async assignSoloTeams(competitionId: string): Promise<void> {
+    try {
+      await this.teams.ensureSoloTeams(competitionId);
+    } catch (error) {
+      this.logger.error(
+        `Competition ${competitionId} went live but solo teams were not assigned: ${
+          (error as Error).message
+        }`,
+      );
+    }
   }
 
   /// Tells the whole platform that a competition is taking entrants.
@@ -290,6 +317,12 @@ export class CompetitionsService {
       create: { competitionId, userId },
       update: {},
     });
+
+    // Enrolling after the competition went live means the sweep has already
+    // been and gone, so this entrant would otherwise never get a team.
+    if (competition.state === CompetitionState.LIVE) {
+      await this.assignSoloTeams(competitionId);
+    }
 
     return { joined: true };
   }

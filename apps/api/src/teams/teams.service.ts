@@ -6,6 +6,7 @@ import {
     Logger,
     NotFoundException,
 } from '@nestjs/common'
+import { randomUUID } from 'node:crypto'
 import { CompetitionState, Prisma, TeamJoinRequestStatus } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
@@ -77,6 +78,101 @@ export class TeamsService {
         )
 
         return team
+    }
+
+    /// Give every participant without a team one of their own.
+    ///
+    /// Somebody who enters alone still competes in the team standings, so a
+    /// competition going live sweeps up whoever never joined anybody. The teams
+    /// are made at that moment rather than at enrolment on purpose: a team
+    /// created on arrival would be the one team the one-team rule then blocks
+    /// them from leaving, so nobody could ever join a real team afterwards.
+    ///
+    /// Idempotent, which is what makes it safe to call from both the LIVE
+    /// transition and a late enrolment.
+    ///
+    /// Two `createMany` calls in one transaction rather than a create each. The
+    /// database is ~370ms away, so two hundred sequential creates would be a
+    /// minute and a half of an organizer watching a button.
+    async ensureSoloTeams(competitionId: string): Promise<{ created: number }> {
+        // The state is read here rather than taken from the caller, so there is
+        // no way to run this against a competition that is still forming teams.
+        // Both callers already check, which makes this redundant for them and
+        // the only protection against the next one — and it closes the gap
+        // where the state changes between their check and this sweep.
+        const competition = await this.prisma.competition.findUnique({
+            where: { id: competitionId },
+            select: { state: true },
+        })
+
+        if (competition?.state !== CompetitionState.LIVE) {
+            // A caller bug rather than a user error, so it is logged loudly and
+            // returns nothing instead of throwing: the transition that invoked
+            // it has already been written.
+            this.logger.warn(
+                `Not assigning solo teams for competition ${competitionId}: state is ` +
+                    `${competition?.state ?? 'MISSING'}, and teams are only sealed at LIVE`
+            )
+            return { created: 0 }
+        }
+
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+            const teamless = await this.prisma.competitionParticipant.findMany({
+                where: {
+                    competitionId,
+                    // TeamMember carries competitionId, so membership in *this*
+                    // competition is one join rather than a second query.
+                    user: { teamMemberships: { none: { competitionId } } },
+                },
+                select: {
+                    userId: true,
+                    user: { select: { profile: { select: { displayName: true } } } },
+                },
+            })
+
+            if (teamless.length === 0) return { created: 0 }
+
+            // Ids are generated here because `createMany` does not return them
+            // and the member rows need them inside the same transaction.
+            const teams = teamless.map((participant) => ({
+                id: randomUUID(),
+                competitionId,
+                name: participant.user.profile?.displayName ?? 'Solo competitor',
+                code: generateTeamCode(),
+                captainId: participant.userId,
+            }))
+
+            try {
+                await this.prisma.$transaction([
+                    this.prisma.team.createMany({ data: teams }),
+                    this.prisma.teamMember.createMany({
+                        data: teams.map((team) => ({
+                            teamId: team.id,
+                            userId: team.captainId,
+                            competitionId,
+                        })),
+                    }),
+                ])
+
+                this.logger.log(
+                    `Competition ${competitionId}: created ${teams.length} solo team(s)`
+                )
+
+                return { created: teams.length }
+            } catch (error) {
+                // Two ways this collides: a generated code already exists, or
+                // somebody joined a real team while this was reading. Reading
+                // again fixes both — the transaction rolled back, so there is no
+                // half-built team to clear up first.
+                const isCollision =
+                    error instanceof Prisma.PrismaClientKnownRequestError &&
+                    error.code === 'P2002'
+
+                if (!isCollision) throw error
+            }
+        }
+
+        throw new ConflictException('Could not assign solo teams. Please try again.')
     }
 
     async joinByCode(userId: string, dto: JoinTeamDto) {

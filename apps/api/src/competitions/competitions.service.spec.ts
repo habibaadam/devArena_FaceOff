@@ -3,15 +3,21 @@ import { CompetitionState } from '@prisma/client';
 import { CompetitionsService } from './competitions.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { TeamsService } from '../teams/teams.service';
 
 /// CompetitionsService announces to the whole platform when a competition opens
 /// for registration. None of the delete tests touch that path, so a stub is
 /// enough — and it keeps the useful assertion available: that they never
 /// notify anyone.
+const makeTeams = () =>
+  ({ ensureSoloTeams: jest.fn().mockResolvedValue({ created: 0 }) }) as unknown as TeamsService;
+
 const makeService = (prisma: PrismaService) =>
-  new CompetitionsService(prisma, {
-    notifyAllUsers: jest.fn().mockResolvedValue(0),
-  } as unknown as NotificationsService);
+  new CompetitionsService(
+    prisma,
+    { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+    makeTeams(),
+  );
 
 function makePrisma(stored: { id: string; state: CompetitionState } | null) {
   const competition = {
@@ -84,7 +90,14 @@ describe('CompetitionsService.update — registration opening', () => {
       },
     } as unknown as PrismaService;
 
-    return { service: new CompetitionsService(prisma, notifications), prisma, notifications };
+    const teams = makeTeams();
+
+    return {
+      service: new CompetitionsService(prisma, notifications, teams),
+      prisma,
+      notifications,
+      teams,
+    };
   }
 
   it('announces to everyone when a draft opens for registration', async () => {
@@ -163,5 +176,80 @@ describe('CompetitionsService.update — registration opening', () => {
       expect.anything(),
       expect.objectContaining({ exceptUserId: undefined }),
     );
+  });
+});
+
+/// Going live is the moment team membership stops changing, so it is also the
+/// moment whoever entered alone needs a team to be scored in.
+describe('CompetitionsService — solo teams', () => {
+  function build(storedState: CompetitionState, ensure?: jest.Mock) {
+    const stored = { id: 'c1', name: 'Season 1', state: storedState };
+    const ensureSoloTeams = ensure ?? jest.fn().mockResolvedValue({ created: 3 });
+    const upsert = jest.fn().mockResolvedValue({});
+
+    const prisma = {
+      competition: {
+        findUnique: jest.fn().mockResolvedValue(stored),
+        update: jest.fn().mockResolvedValue({ ...stored, state: CompetitionState.LIVE }),
+      },
+      competitionParticipant: { upsert },
+    } as unknown as PrismaService;
+
+    const service = new CompetitionsService(
+      prisma,
+      { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+      { ensureSoloTeams } as unknown as TeamsService,
+    );
+
+    return { service, ensureSoloTeams, upsert };
+  }
+
+  it('assigns solo teams when a competition goes live', async () => {
+    const { service, ensureSoloTeams } = build(CompetitionState.REGISTRATION);
+
+    await service.update('c1', { state: CompetitionState.LIVE }, 'organizer-1');
+
+    expect(ensureSoloTeams).toHaveBeenCalledWith('c1');
+  });
+
+  // An organizer editing a live competition sends `state: 'LIVE'` with every
+  // PATCH. Only the transition counts, exactly as with the registration
+  // announcement above.
+  it('does not re-sweep on a later save of an already live competition', async () => {
+    const { service, ensureSoloTeams } = build(CompetitionState.LIVE);
+
+    await service.update('c1', { state: CompetitionState.LIVE, name: 'Season One' });
+
+    expect(ensureSoloTeams).not.toHaveBeenCalled();
+  });
+
+  // The state change is already written by the time the sweep runs, so throwing
+  // would report a failed transition that actually happened.
+  it('still reports the transition when the sweep fails', async () => {
+    const ensure = jest.fn().mockRejectedValue(new Error('db down'));
+    const { service } = build(CompetitionState.REGISTRATION, ensure);
+
+    await expect(
+      service.update('c1', { state: CompetitionState.LIVE }),
+    ).resolves.toEqual(expect.objectContaining({ state: CompetitionState.LIVE }));
+  });
+
+  // Enrolling after the sweep has been and gone would otherwise leave this
+  // entrant with no team at all.
+  it('gives a late entrant a team the moment they enrol', async () => {
+    const { service, ensureSoloTeams, upsert } = build(CompetitionState.LIVE);
+
+    await service.join('c1', 'user-9');
+
+    expect(upsert).toHaveBeenCalled();
+    expect(ensureSoloTeams).toHaveBeenCalledWith('c1');
+  });
+
+  it('leaves enrolment during registration to the sweep at kick-off', async () => {
+    const { service, ensureSoloTeams } = build(CompetitionState.REGISTRATION);
+
+    await service.join('c1', 'user-9');
+
+    expect(ensureSoloTeams).not.toHaveBeenCalled();
   });
 });

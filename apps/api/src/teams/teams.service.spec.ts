@@ -836,3 +836,163 @@ describe('TeamsService.listForCompetition', () => {
     expect(team.captainName).toBeNull();
   });
 });
+
+/// Somebody who enters a competition alone still has to appear in the team
+/// standings, so going live gives them a team of one.
+describe('TeamsService.ensureSoloTeams', () => {
+  const p2002 = () =>
+    new Prisma.PrismaClientKnownRequestError('unique', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target: ['code'] },
+    });
+
+  function build(
+    reads: Array<Array<{ userId: string; displayName: string | null }>>,
+    transaction: jest.Mock = jest.fn().mockResolvedValue([]),
+    state: CompetitionState | null = CompetitionState.LIVE,
+  ) {
+    const findMany = jest.fn();
+    reads.forEach((read) =>
+      findMany.mockResolvedValueOnce(
+        read.map((r) => ({
+          userId: r.userId,
+          user: { profile: r.displayName === null ? null : { displayName: r.displayName } },
+        })),
+      ),
+    );
+
+    const teamCreateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const memberCreateMany = jest.fn().mockResolvedValue({ count: 0 });
+
+    const prisma = {
+      competition: {
+        findUnique: jest.fn().mockResolvedValue(state === null ? null : { state }),
+      },
+      competitionParticipant: { findMany },
+      team: { createMany: teamCreateMany },
+      teamMember: { createMany: memberCreateMany },
+      $transaction: transaction,
+    } as unknown as PrismaService;
+
+    const service = new TeamsService(prisma, {
+      notifyUser: jest.fn(),
+    } as unknown as NotificationsService);
+
+    return { service, findMany, teamCreateMany, memberCreateMany, transaction };
+  }
+
+  it('gives each teamless participant a team they captain alone', async () => {
+    const { service, teamCreateMany, memberCreateMany } = build([
+      [
+        { userId: 'u1', displayName: 'Ama Mensah' },
+        { userId: 'u2', displayName: 'Kofi Boateng' },
+      ],
+    ]);
+
+    await expect(service.ensureSoloTeams('comp-1')).resolves.toEqual({ created: 2 });
+
+    const teams = teamCreateMany.mock.calls[0][0].data as Array<Record<string, string>>;
+    expect(teams).toEqual([
+      expect.objectContaining({ competitionId: 'comp-1', name: 'Ama Mensah', captainId: 'u1' }),
+      expect.objectContaining({ competitionId: 'comp-1', name: 'Kofi Boateng', captainId: 'u2' }),
+    ]);
+
+    // Every team gets exactly its captain as a member, and the membership row
+    // carries the competition so the database can keep enforcing one team each.
+    const members = memberCreateMany.mock.calls[0][0].data as Array<Record<string, string>>;
+    expect(members).toEqual([
+      { teamId: teams[0].id, userId: 'u1', competitionId: 'comp-1' },
+      { teamId: teams[1].id, userId: 'u2', competitionId: 'comp-1' },
+    ]);
+  });
+
+  // Idempotence is what makes it safe to call from both the LIVE transition and
+  // a late enrolment.
+  it('writes nothing when everybody already has a team', async () => {
+    const { service, transaction } = build([[]]);
+
+    await expect(service.ensureSoloTeams('comp-1')).resolves.toEqual({ created: 0 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a placeholder name when a participant has no profile', async () => {
+    const { service, teamCreateMany } = build([[{ userId: 'u1', displayName: null }]]);
+
+    await service.ensureSoloTeams('comp-1');
+
+    expect(teamCreateMany.mock.calls[0][0].data[0]).toEqual(
+      expect.objectContaining({ name: 'Solo competitor' }),
+    );
+  });
+
+  // A collision is either a duplicate team code or somebody joining a real team
+  // mid-sweep. Both are fixed by reading again: the transaction rolled back, so
+  // there is no half-built team to clear up first.
+  it('reads again and retries after a unique-constraint collision', async () => {
+    const transaction = jest
+      .fn()
+      .mockRejectedValueOnce(p2002())
+      .mockResolvedValueOnce([]);
+
+    const { service, findMany } = build(
+      [[{ userId: 'u1', displayName: 'Ama Mensah' }], [{ userId: 'u1', displayName: 'Ama Mensah' }]],
+      transaction,
+    );
+
+    await expect(service.ensureSoloTeams('comp-1')).resolves.toEqual({ created: 1 });
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up rather than looping forever on repeated collisions', async () => {
+    const transaction = jest.fn().mockRejectedValue(p2002());
+    const reads = Array.from({ length: 6 }, () => [
+      { userId: 'u1', displayName: 'Ama Mensah' },
+    ]);
+
+    const { service, findMany } = build(reads, transaction);
+
+    await expect(service.ensureSoloTeams('comp-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(findMany).toHaveBeenCalledTimes(5);
+  });
+
+  it('surfaces an error that is not a collision', async () => {
+    const transaction = jest.fn().mockRejectedValue(new Error('connection lost'));
+    const { service } = build([[{ userId: 'u1', displayName: 'Ama Mensah' }]], transaction);
+
+    await expect(service.ensureSoloTeams('comp-1')).rejects.toThrow('connection lost');
+  });
+
+  // The guard is in the service, not in its callers. A solo team made while
+  // teams are still forming would be the one team the one-team rule then blocks
+  // its owner from leaving, so they could never join a real team.
+  it.each([
+    CompetitionState.DRAFT,
+    CompetitionState.REGISTRATION,
+    CompetitionState.COMPLETED,
+    CompetitionState.ARCHIVED,
+  ])('creates nothing for a competition in %s', async (state) => {
+    const { service, findMany, transaction } = build(
+      [[{ userId: 'u1', displayName: 'Ama Mensah' }]],
+      jest.fn().mockResolvedValue([]),
+      state,
+    );
+
+    await expect(service.ensureSoloTeams('comp-1')).resolves.toEqual({ created: 0 });
+
+    // It stops before even looking for teamless participants.
+    expect(findMany).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing for a competition that does not exist', async () => {
+    const { service, transaction } = build(
+      [[{ userId: 'u1', displayName: 'Ama Mensah' }]],
+      jest.fn().mockResolvedValue([]),
+      null,
+    );
+
+    await expect(service.ensureSoloTeams('ghost')).resolves.toEqual({ created: 0 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
