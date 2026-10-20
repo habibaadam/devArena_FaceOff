@@ -608,11 +608,57 @@
   clip-path: polygon(56% 0, 56.1% 0, 44.1% 100%, 44% 100%);
 }
 
+/*
+  Stacked, with the division across the middle.
+
+  The tilt is a fixed number of pixels rather than a percentage of the height,
+  which is what made it look wrong from one screen to the next: six percent of a
+  short hero and six percent of a long one are different angles, so the same
+  seam read as a gentle lean on one device and a wedge on another. A constant
+  rise holds one angle everywhere, and `--seam-rise` is the only number to
+  change if it wants to be shallower.
+*/
 @container (max-width: 760px) {
-  .split-ground-a { clip-path: polygon(0 0, 100% 0, 100% 52%, 0 58%); }
-  .split-ground-b { clip-path: polygon(0 58%, 100% 52%, 100% 100%, 0 100%); }
-  .split-seam-a { clip-path: polygon(0 57.8%, 100% 51.8%, 100% 52%, 0 58%); }
-  .split-seam-b { clip-path: polygon(0 58%, 100% 52%, 100% 52.2%, 0 58.2%); }
+  .split-page {
+    --seam-rise: 16px;
+  }
+
+  .split-ground-a {
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% calc(50% - var(--seam-rise)),
+      0 calc(50% + var(--seam-rise))
+    );
+  }
+
+  .split-ground-b {
+    clip-path: polygon(
+      0 calc(50% + var(--seam-rise)),
+      100% calc(50% - var(--seam-rise)),
+      100% 100%,
+      0 100%
+    );
+  }
+
+  .split-seam-a {
+    clip-path: polygon(
+      0 calc(50% + var(--seam-rise) - 1.5px),
+      100% calc(50% - var(--seam-rise) - 1.5px),
+      100% calc(50% - var(--seam-rise)),
+      0 calc(50% + var(--seam-rise))
+    );
+  }
+
+  .split-seam-b {
+    clip-path: polygon(
+      0 calc(50% + var(--seam-rise)),
+      100% calc(50% - var(--seam-rise)),
+      100% calc(50% - var(--seam-rise) + 1.5px),
+      0 calc(50% + var(--seam-rise) + 1.5px)
+    );
+  }
+
   .split-panes { grid-template-columns: 1fr !important; }
 }
 
@@ -637,7 +683,9 @@
   gap: 2.5rem;
   padding: 0.4rem 0;
   white-space: nowrap;
-  animation: band-slide 32s linear infinite;
+  /* The track travels half its width per cycle, so this is the only number
+     that sets the speed. 32s read as drifting rather than ticking. */
+  animation: band-slide var(--band-speed, 24s) linear infinite;
 }
 
 @keyframes band-slide {
@@ -647,6 +695,41 @@
 
 @media (prefers-reduced-motion: reduce) {
   .band-track { animation: none; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   The signed-in app, in the same voice as the landing page.
+
+   Only the parts that belong on a working surface come across: the display
+   face, and hard edges. The diagonal stage deliberately does not — a dense
+   screen of panels, tables and figures is not a brand moment, and a seam
+   running behind a leaderboard is the exact "design sitting on a background"
+   problem the landing page had.
+   ───────────────────────────────────────────────────────────────────────── */
+.app-surface {
+  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+  Containers square; pills and avatars stay round.
+
+  Targeting only the three custom classes reached almost nothing: of the six
+  panels on the dashboard, exactly one uses `.panel`. The rest set their own
+  `rounded-xl` or `rounded-lg`, so the override had to meet them there.
+
+  `rounded-full` is deliberately absent. A square avatar or a square live dot
+  is not the same idea as a square panel, and the landing page keeps its pills
+  round for the same reason.
+*/
+.app-surface .panel,
+.app-surface .rounded-panel,
+.app-surface .rounded-control,
+.app-surface .rounded,
+.app-surface .rounded-md,
+.app-surface .rounded-lg,
+.app-surface .rounded-xl,
+.app-surface .rounded-2xl {
+  border-radius: 0;
 }
 
 @keyframes fade-in {

@@ -145,7 +145,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const label = expanded ? 'truncate opacity-100 transition-opacity duration-150' : 'truncate opacity-0 transition-opacity duration-150';
 
   return (
-    <div className="min-h-dvh lg:flex">
+    <div className="app-surface min-h-dvh lg:flex">
       {/* ── Desktop rail ──────────────────────────────────────────────── */}
       {/* A spacer that mirrors the rail's width exactly, so the page makes room
           for it rather than being covered by it.

@@ -33,7 +33,7 @@ function Progress({ round }: { round: RoundSummary }) {
   return (
     <div className="mt-3.5 border-t border-line pt-3">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
           Your progress
         </span>
         <span className="font-mono text-[12px] tabular-nums text-ink-dim">
@@ -156,7 +156,7 @@ export function LiveNow({ competitionId }: { competitionId: string }) {
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <p className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+          <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
             {isLive ? (
               <Radio aria-hidden size={13} strokeWidth={1.75} className="text-live" />
             ) : (
@@ -164,7 +164,7 @@ export function LiveNow({ competitionId }: { competitionId: string }) {
             )}
             {isLive ? 'Happening now' : 'Up next'}
           </p>
-          <h2 className="mt-1.5 truncate text-lg leading-tight">{round.name}</h2>
+          <h2 className="mt-2 truncate text-lg leading-tight font-semibold tracking-[-0.02em]">{round.name}</h2>
           <p className="mt-0.5 text-[12px] text-ink-faint">
             {ROUND_TYPE_NAME[round.type]} · {round._count.challenges}{' '}
             {round.type === 'MCQ' ? 'questions' : 'problems'}

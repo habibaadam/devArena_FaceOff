@@ -47,7 +47,7 @@ export function TeamCard({ competitionId }: { competitionId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-[12px] text-ink-faint">Your team</p>
-          <h2 className="mt-0.5 truncate text-xl">{team.name}</h2>
+          <h2 className="mt-1 truncate text-xl font-semibold tracking-[-0.02em]">{team.name}</h2>
 
           <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] text-ink-faint">
             <Users aria-hidden size={13} strokeWidth={1.5} />
