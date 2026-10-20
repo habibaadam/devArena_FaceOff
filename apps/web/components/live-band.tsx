@@ -20,7 +20,7 @@ export function LiveBand() {
         `${live.name} is live`,
         live.currentRound ? `${live.currentRound} in progress` : 'Round in progress',
         `${live.competitors} competing`,
-        'Watch the standings move — no account needed',
+        'Watch the standings move. No account needed',
       ]
     : [
         'Season 1 · Akwannya Hub',
