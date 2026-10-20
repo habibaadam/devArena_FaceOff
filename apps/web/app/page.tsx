@@ -17,14 +17,18 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { BrandMark } from '@/components/brand-mark';
 import { ProductPreview } from '@/components/product-preview';
 
-// Illustrative weights — organizers set their own per competition.
+// Illustrative weights: organizers set their own per competition.
+//
+// Question counts and round lengths used to sit under each card. They are set
+// per competition too, so stating them here was both noise and a number a
+// reader could hold the event to. The weights stay, because how a final score
+// is composed is the thing somebody deciding whether to enter actually wants.
 const ROUNDS = [
   {
     tag: 'Round 1',
     icon: ListChecks,
     name: 'Knowledge Arena',
     copy: 'Multiple-choice across algorithms, data structures, databases, security and Git. Graded on the server the moment you answer, in an order nobody else sees.',
-    meta: '20 questions · 10 minutes',
     weight: '30%',
   },
   {
@@ -32,15 +36,13 @@ const ROUNDS = [
     icon: Code2,
     name: 'Code Sprint',
     copy: 'Timed problems in any of eight languages, executed in a sandboxed judge against test cases you never see. Partial credit for partial progress.',
-    meta: '3 problems · 45 minutes',
     weight: '40%',
   },
   {
     tag: 'Round 3',
     icon: Bug,
     name: 'Bug Hunt',
-    copy: 'A bug report, the failing output, and broken code that compiles. Find the fault and fix it — hidden tests decide whether you actually did.',
-    meta: '2 bugs · 30 minutes',
+    copy: 'A bug report, the failing output, and broken code that compiles. Find the fault and fix it. Hidden tests decide whether you actually did.',
     weight: '30%',
   },
 ];
@@ -65,7 +67,7 @@ const INTEGRITY = [
   {
     icon: EyeOff,
     title: 'Tests you never see',
-    copy: 'Solutions are graded against hidden test cases. Reading the samples is not enough — the answer cannot be hard-coded.',
+    copy: 'Solutions are graded against hidden test cases. Reading the samples is not enough, because the answer cannot be hard-coded.',
   },
   {
     icon: ShieldCheck,
@@ -238,9 +240,6 @@ export default function LandingPage() {
                   {round.name}
                 </h3>
                 <p className="mt-3 text-[14.5px] leading-relaxed text-ink-dim">{round.copy}</p>
-                <p className="mt-5 border-t border-line pt-3 font-mono text-[11px] tracking-[0.08em] text-ink-faint">
-                  {round.meta}
-                </p>
               </article>
             ))}
           </Reveal>
@@ -261,8 +260,8 @@ export default function LandingPage() {
             <span className="text-brand-bright">actually means something</span>
           </h2>
           <p className="mt-4 text-[15px] leading-relaxed text-ink-dim">
-            A competition is only worth entering if it cannot be gamed. These are not features —
-            they are the reason the leaderboard can be trusted.
+            A competition is only worth entering if it cannot be gamed. These are not features.
+            They are the reason the leaderboard can be trusted.
           </p>
         </div>
 

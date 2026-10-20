@@ -51,7 +51,7 @@ function RoundStrip({
       )}
     >
       <div className="min-w-0">
-        <p className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+        <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
           {isLive ? (
             <Radio aria-hidden size={13} strokeWidth={1.75} className="text-live" />
           ) : (

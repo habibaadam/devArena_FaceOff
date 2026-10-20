@@ -43,7 +43,7 @@ export function ActivityFeed() {
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-surface-1">
       <header className="px-4 pt-4 sm:px-5 sm:pt-5">
-        <h2 className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+        <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
           Recent activity
         </h2>
       </header>

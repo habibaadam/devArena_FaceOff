@@ -59,12 +59,12 @@ function DashboardContent() {
           on this page that is about the reader rather than the competition.
           What a page head is actually for is orientation, so that is all this
           does. */}
-      <header className="mb-5 flex items-baseline justify-between gap-4">
-        <h1 className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-faint">
+      <header className="mb-5 flex items-baseline justify-between gap-4 border-b border-line pb-3">
+        <h1 className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
           Dashboard
         </h1>
         {hasAny && (
-          <p className="text-[12px] text-ink-faint">
+          <p className="font-mono text-[11px] tracking-[0.08em] text-ink-faint tabular-nums">
             {grouped.live.length > 0 && (
               <span className="text-live">{grouped.live.length} live</span>
             )}
@@ -77,7 +77,7 @@ function DashboardContent() {
       {isLoading ? (
         <SkeletonRows rows={3} />
       ) : !hasAny ? (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface-1">
+        <div className="overflow-hidden border border-line bg-surface-1">
           <FaceOffRule />
           <div className="p-6 text-center sm:p-10">
             <h2 className="text-lg">Nothing running yet</h2>

@@ -34,7 +34,7 @@ export function RoundSchedule({ competitionId }: { competitionId: string }) {
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-surface-1">
       <header className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
-        <h2 className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+        <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-dim">
           Rounds
         </h2>
         <span className="text-[12px] text-ink-faint">
@@ -74,7 +74,7 @@ export function RoundSchedule({ competitionId }: { competitionId: string }) {
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <h3 className="truncate text-[14px] font-medium text-ink">{round.name}</h3>
+                  <h3 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-ink">{round.name}</h3>
                   <RoundStateBadge state={round.state} />
                 </div>
                 <p className="mt-0.5 text-[12px] text-ink-faint">
