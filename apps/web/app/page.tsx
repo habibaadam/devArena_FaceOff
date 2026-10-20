@@ -162,7 +162,7 @@ export default function LandingPage() {
             What it looks like from the inside
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-center text-[14px] leading-relaxed text-ink-dim">
-            Three screens a competitor actually spends the event on.
+            Four screens a competitor actually spends the event on.
           </p>
           <div className="mt-7">
             <ProductPreview />
