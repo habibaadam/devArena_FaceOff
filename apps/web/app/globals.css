@@ -520,6 +520,19 @@
   --seam-b: var(--color-live);
 
   /*
+    Declared here, not inside the container query that uses it.
+
+    A container query styles the container's DESCENDANTS. `.split-page` is the
+    page element and `.split-stage` is the container, so a rule setting this on
+    `.split-page` from inside `@container` never matched: the variable stayed
+    undefined, `calc(50% - var(--seam-rise))` became invalid, and every mobile
+    clip-path was dropped. The grounds then kept their desktop diagonal while
+    the panes stacked, which put a vertical orange slab down one side of a
+    phone screen and lost the seam entirely.
+  */
+  --seam-rise: 16px;
+
+  /*
     Re-points the display face rather than setting font-family outright, which
     put Archivo on body copy and form labels too. `h1`–`h4` and every
     `font-display` utility follow this token, so headings and figures change
@@ -619,10 +632,6 @@
   change if it wants to be shallower.
 */
 @container (max-width: 760px) {
-  .split-page {
-    --seam-rise: 16px;
-  }
-
   .split-ground-a {
     clip-path: polygon(
       0 0,
