@@ -113,7 +113,7 @@ function DashboardContent() {
                 return {
                     title: 'Continue competing',
                     description: `Check your progress in ${liveRound.name}.`,
-                    href: `/rounds/${liveRound.id}`,
+                    href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
                     label: 'View round',
                 }
             }
@@ -123,7 +123,7 @@ function DashboardContent() {
                     title: roundProgress.started ? 'Finish your round' : 'Start your round',
                     description: `${liveRound.name}: ${roundProgress.attempted} of ${roundProgress.total} challenges completed.`,
                     href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
-                    label: roundProgress.started ? '' : 'Start round',
+                    label: roundProgress.started ? 'Continue round' : 'Start round',
                 }
             }
         }
