@@ -399,3 +399,14 @@ export interface MyTeam {
   competitionName: string;
   competitionState: CompetitionState;
 }
+
+export type UserStats = {
+  competitionsEntered: number;
+  challengesSolved: number;
+  roundsCompleted: number;
+  bestPlacing: {
+    rank: number;
+    outOf: number;
+    competitionName: string;
+  } | null;
+};

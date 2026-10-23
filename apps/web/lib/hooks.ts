@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { useToast } from '@/components/ui/toast';
+import type { UserStats,} from './types';
 import type {
   Challenge,
   Competition,
@@ -37,6 +38,14 @@ export function useProfile() {
   return useQuery({
     queryKey: ['profile'],
     queryFn: () => api<Profile>('/users/me'),
+    retry: false,
+  });
+}
+
+export function useMyStats() {
+  return useQuery({
+    queryKey: ['user-stats'],
+    queryFn: () => api<UserStats>('/users/me/stats'),
     retry: false,
   });
 }
