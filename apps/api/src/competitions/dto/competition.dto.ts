@@ -51,6 +51,23 @@ export class CreateCompetitionDto {
   @Min(1)
   @Max(20)
   maxTeamSize?: number;
+
+  /// A reference the browser will actually load.
+  ///
+  /// `img-src` in the web app's middleware is `'self' data: blob:
+  /// https://*.googleusercontent.com`, so a cover hosted anywhere else is
+  /// accepted by the API and then silently blanked by the browser. The pattern
+  /// below admits the two forms that work: a path served by the web app itself
+  /// (`/covers/name.jpg`), which is what self-hosting means in practice, and a
+  /// Google user-content URL. Anything else is refused here rather than
+  /// discovered as an empty box on the dashboard.
+  @IsOptional()
+  @Matches(/^(\/(?!\/)[\w\-./]*|https:\/\/[\w-]+\.googleusercontent\.com\/[\w\-./?=&%]*)$/, {
+    message:
+      'coverUrl must be a path served by the web app (for example /covers/event.jpg) or a googleusercontent.com URL',
+  })
+  @MaxLength(500)
+  coverUrl?: string;
 }
 
 export class UpdateCompetitionDto {
@@ -91,4 +108,21 @@ export class UpdateCompetitionDto {
   @Min(1)
   @Max(20)
   maxTeamSize?: number;
+
+  /// A reference the browser will actually load.
+  ///
+  /// `img-src` in the web app's middleware is `'self' data: blob:
+  /// https://*.googleusercontent.com`, so a cover hosted anywhere else is
+  /// accepted by the API and then silently blanked by the browser. The pattern
+  /// below admits the two forms that work: a path served by the web app itself
+  /// (`/covers/name.jpg`), which is what self-hosting means in practice, and a
+  /// Google user-content URL. Anything else is refused here rather than
+  /// discovered as an empty box on the dashboard.
+  @IsOptional()
+  @Matches(/^(\/(?!\/)[\w\-./]*|https:\/\/[\w-]+\.googleusercontent\.com\/[\w\-./?=&%]*)$/, {
+    message:
+      'coverUrl must be a path served by the web app (for example /covers/event.jpg) or a googleusercontent.com URL',
+  })
+  @MaxLength(500)
+  coverUrl?: string;
 }

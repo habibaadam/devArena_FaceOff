@@ -228,11 +228,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
               className={cn(
                 'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-sm transition-colors',
                 isActive(link.href)
-                  ? 'bg-surface-3 text-ink'
+                  ? 'bg-surface-3 text-ink shadow-[inset_2px_0_0_var(--color-brand)]'
                   : 'text-ink-dim hover:bg-surface-2/60 hover:text-ink',
               )}
             >
-              <link.icon aria-hidden size={16} strokeWidth={1.5} className="shrink-0" />
+              {/* A plain square mark, not an icon. It matches the squared
+                  surfaces everywhere else and gives the rail a column of
+                  aligned edges to read down.
+
+                  Empty while the rail is open, because the label beside it is
+                  doing the naming. Collapsed, the rail is 64px of marks with no
+                  labels at all, so the initial appears — five identical empty
+                  boxes would be unnavigable, and that is the one state where
+                  the mark has to carry the meaning on its own. */}
+              <span
+                aria-hidden
+                className={cn(
+                  'grid size-[22px] shrink-0 place-items-center border font-mono text-[10px] transition-colors',
+                  isActive(link.href)
+                    ? 'border-brand/60 bg-brand/10 text-brand-bright'
+                    : 'border-line text-ink-faint',
+                )}
+              >
+                {expanded ? '' : link.label.charAt(0)}
+              </span>
               <span className={label}>{link.longLabel ?? link.label}</span>
             </Link>
           ))}
@@ -307,7 +326,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           never hidden behind it. min-w-0 so a wide child cannot push the whole
           layout sideways. */}
       <main id="main" className="w-full min-w-0 flex-1 px-4 py-4 sm:py-6 pb-24 sm:px-6 lg:pb-8">
-        <div className="mx-auto w-full max-w-6xl">{children}</div>
+        {/* Was max-w-6xl — 1152px, centred. Beside a rail on anything wider
+            than about 1500px that left a deep empty margin down both sides and
+            the page read as a form in the middle of a screen rather than an
+            application filling one. The cap is still here so an ultra-wide
+            monitor does not stretch a table to 2500px, it is just set where
+            the dead space starts rather than well before it. */}
+        <div className="mx-auto w-full max-w-[1560px]">{children}</div>
       </main>
 
       {/* ── Mobile bottom bar ─────────────────────────────────────────── */}

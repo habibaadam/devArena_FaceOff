@@ -48,6 +48,7 @@ export class CompetitionsService {
           ? new Date(dto.registrationClosesAt)
           : null,
         maxTeamSize: dto.maxTeamSize,
+        coverUrl: dto.coverUrl,
       },
     });
   }
@@ -84,6 +85,7 @@ export class CompetitionsService {
         name: dto.name,
         description: dto.description,
         state: dto.state,
+        coverUrl: dto.coverUrl,
         publicStandings: dto.publicStandings,
         registrationOpensAt: dto.registrationOpensAt
           ? new Date(dto.registrationOpensAt)
@@ -218,6 +220,8 @@ export class CompetitionsService {
         state: true,
         registrationOpensAt: true,
         registrationClosesAt: true,
+        coverUrl: true,
+        maxTeamSize: true,
         _count: { select: { participants: true } },
       },
     });

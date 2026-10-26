@@ -8,6 +8,7 @@ import { TeamCard } from '@/components/team-card'
 import { VerifyBanner } from '@/components/verify-banner'
 import { CompetitionRow } from '@/components/competition-card'
 import { CompetitionCarousel } from '@/components/competition-carousel'
+import { CompetitionHero } from '@/components/competition-hero'
 import { RoundSchedule } from '@/components/round-schedule'
 import { StandingCard } from '@/components/standing-card'
 import { LiveNow } from '@/components/live-now'
@@ -210,6 +211,12 @@ function DashboardContent() {
                     </p>
                 )}
             </header>
+
+            {/* The event itself, before anything else on the page. One
+                competition is the reason a participant opened this; the
+                carousel below still carries the rest. Live outranks one
+                merely taking registrations. */}
+            {!isLoading && featured[0] && <CompetitionHero competition={featured[0]} />}
 
             <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
                 <div className="mb-5">

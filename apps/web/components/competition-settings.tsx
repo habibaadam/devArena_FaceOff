@@ -35,6 +35,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
   const [opensAt, setOpensAt] = useState(toLocalInput(competition.registrationOpensAt));
   const [closesAt, setClosesAt] = useState(toLocalInput(competition.registrationClosesAt));
   const [maxTeamSize, setMaxTeamSize] = useState(String(competition.maxTeamSize ?? ''));
+  const [coverUrl, setCoverUrl] = useState(competition.coverUrl ?? '');
   const [publicStandings, setPublicStandings] = useState(Boolean(competition.publicStandings));
 
   /// Built from the browser's own origin rather than a configured base URL, so
@@ -66,6 +67,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           registrationOpensAt: toIso(opensAt),
           registrationClosesAt: toIso(closesAt),
           maxTeamSize: maxTeamSize ? Number(maxTeamSize) : undefined,
+          coverUrl: coverUrl.trim() || null,
           publicStandings,
         },
       }),
@@ -154,6 +156,46 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           value={maxTeamSize}
           onChange={(e) => setMaxTeamSize(e.target.value)}
         />
+
+        <div>
+          <Field
+            label="Cover image"
+            name="coverUrl"
+            value={coverUrl}
+            placeholder="/covers/your-event.jpg"
+            onChange={(e) => setCoverUrl(e.target.value)}
+            hint="Shown behind the competition on every participant's dashboard. Leave empty for none."
+          />
+
+          {/* The browser decides this, not the API: img-src in middleware.ts is
+              'self' data: blob: googleusercontent, so a cover on any other host
+              is fetched and then dropped with no error anywhere. Saying so here
+              is cheaper than an empty box nobody can explain. */}
+          <p className="mt-2 text-[12.5px] leading-relaxed text-ink-faint">
+            Put the file in <code className="font-mono text-ink-dim">apps/web/public/covers/</code>{' '}
+            and use its path, for example{' '}
+            <code className="font-mono text-ink-dim">/covers/your-event.jpg</code>. Images hosted
+            elsewhere are blocked by the site&apos;s content policy and will not appear.
+          </p>
+
+          {coverUrl.trim() && (
+            <div className="mt-3 overflow-hidden border border-line bg-surface-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={coverUrl.trim()}
+                alt=""
+                className="block h-28 w-full object-cover object-[center_46%]"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                  e.currentTarget.insertAdjacentHTML(
+                    'afterend',
+                    '<p class="px-3 py-6 text-center text-[12.5px] text-danger">That image did not load. Check the path, or whether the host is allowed.</p>',
+                  );
+                }}
+              />
+            </div>
+          )}
+        </div>
 
         {/* Set apart from the fields above: this one is not about how the
             competition runs, it decides who can see it. */}
