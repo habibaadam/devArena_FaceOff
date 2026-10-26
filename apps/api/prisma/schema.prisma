@@ -273,6 +273,13 @@ model Competition {
   /// fair; null means uncapped.
   maxTeamSize Int?
 
+  /// Cover art, shown behind the dashboard hero.
+  ///
+  /// Optional on purpose: an organizer opens a competition with a name and
+  /// fills the rest in over the following weeks, so every surface has to look
+  /// deliberate before the artwork exists rather than only after.
+  coverUrl String?
+
   /// Whether the audience display at /competitions/<slug>/live is readable
   /// without signing in. Off by default: turning it on publishes participants'
   /// names and scores to anyone with the link, which is the organizer's call to

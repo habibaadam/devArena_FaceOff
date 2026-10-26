@@ -93,6 +93,9 @@ export interface Competition {
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
   maxTeamSize?: number | null;
+  /// Cover art. Null until an organizer sets one, which is most of a
+  /// competition's life, so every surface reading it needs a path without.
+  coverUrl?: string | null;
   /// Whether the audience display at /competitions/<slug>/live is readable
   /// without an account.
   publicStandings?: boolean;
@@ -110,6 +113,8 @@ export interface CompetitionListItem {
   // dashboard had no way to tell anyone when registration actually closes.
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
+  coverUrl?: string | null;
+  maxTeamSize?: number | null;
   _count?: { participants: number };
 }
 
