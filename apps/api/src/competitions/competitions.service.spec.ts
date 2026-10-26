@@ -19,12 +19,26 @@ const makeService = (prisma: PrismaService) =>
     makeTeams(),
   );
 
-function makePrisma(stored: { id: string; state: CompetitionState } | null) {
+/// `remove()` asks the data as well as the state, so the mock has to answer for
+/// both. Zero and zero is "a draft that never ran", which is the only shape
+/// deletion is for.
+function makePrisma(
+  stored: { id: string; state: CompetitionState } | null,
+  evidence: { scoreEvents?: number; startedRounds?: number } = {},
+) {
   const competition = {
     findUnique: jest.fn().mockResolvedValue(stored),
     delete: jest.fn().mockResolvedValue({}),
   };
-  return { prisma: { competition } as unknown as PrismaService, competition };
+  const scoreEvent = { count: jest.fn().mockResolvedValue(evidence.scoreEvents ?? 0) };
+  const round = { count: jest.fn().mockResolvedValue(evidence.startedRounds ?? 0) };
+
+  return {
+    prisma: { competition, scoreEvent, round } as unknown as PrismaService,
+    competition,
+    scoreEvent,
+    round,
+  };
 }
 
 describe('CompetitionsService.remove', () => {
@@ -251,5 +265,64 @@ describe('CompetitionsService — solo teams', () => {
     await service.join('c1', 'user-9');
 
     expect(ensureSoloTeams).not.toHaveBeenCalled();
+  });
+});
+
+/// F-01: a finished competition could be wound back to DRAFT and then deleted,
+/// cascading its rounds, participants, teams and score events.
+describe('CompetitionsService — deleting a competition', () => {
+  function build(storedState: CompetitionState, evidence = {}) {
+    const { prisma, competition, scoreEvent, round } = makePrisma(
+      { id: 'c1', state: storedState },
+      evidence,
+    );
+
+    const service = new CompetitionsService(
+      prisma,
+      { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+      { ensureSoloTeams: jest.fn() } as unknown as TeamsService,
+    );
+
+    return { service, competition, scoreEvent, round };
+  }
+
+  it('refuses to wind a finished competition back to DRAFT', async () => {
+    const { service } = build(CompetitionState.COMPLETED);
+
+    await expect(
+      service.update('c1', { state: CompetitionState.DRAFT }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses to wind a live competition back to DRAFT', async () => {
+    const { service } = build(CompetitionState.LIVE);
+
+    await expect(
+      service.update('c1', { state: CompetitionState.DRAFT }),
+    ).rejects.toThrow(/cannot go from LIVE to DRAFT/);
+  });
+
+  // The second half of the fix. Even reaching DRAFT, deletion asks the data
+  // rather than the flag — `state` is set by the same role that calls delete.
+  it('refuses to delete a draft that has score events', async () => {
+    const { service, competition } = build(CompetitionState.DRAFT, { scoreEvents: 12 });
+
+    await expect(service.remove('c1')).rejects.toThrow(/Archive it instead/);
+    expect(competition.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses to delete a draft whose rounds have left DRAFT', async () => {
+    const { service, competition } = build(CompetitionState.DRAFT, { startedRounds: 1 });
+
+    await expect(service.remove('c1')).rejects.toThrow(/Archive it instead/);
+    expect(competition.delete).not.toHaveBeenCalled();
+  });
+
+  it('still deletes a draft that never ran', async () => {
+    const { service, competition } = build(CompetitionState.DRAFT);
+
+    await service.remove('c1');
+
+    expect(competition.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
   });
 });
