@@ -6,17 +6,25 @@ describe('resolveTheme', () => {
     expect(resolveTheme('dark', true)).toBe('dark');
   });
 
+  // The argument is "does the OS ask for dark", so false is the answer given
+  // by a browser with no preference set and by one too old to be asked at all.
+  // Both must land on light rather than serve dark to somebody who never
+  // chose it.
   it('follows the operating system when set to system', () => {
-    expect(resolveTheme('system', true)).toBe('light');
-    expect(resolveTheme('system', false)).toBe('dark');
+    expect(resolveTheme('system', true)).toBe('dark');
+    expect(resolveTheme('system', false)).toBe('light');
+  });
+
+  it('falls back to light when the preference cannot be read', () => {
+    expect(resolveTheme('system', false)).toBe('light');
   });
 
   // The reason "System" was reported as not working: when the OS already
   // matches the current theme, choosing it changes no colours at all. The
   // function is right; the control had to show that the press registered.
   it('resolves to the same value the user is already looking at, when they match', () => {
-    expect(resolveTheme('system', false)).toBe(resolveTheme('dark', false));
-    expect(resolveTheme('system', true)).toBe(resolveTheme('light', true));
+    expect(resolveTheme('system', true)).toBe(resolveTheme('dark', true));
+    expect(resolveTheme('system', false)).toBe(resolveTheme('light', false));
   });
 });
 

@@ -71,9 +71,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html
       lang="en"
-      // Dark is the default so server-rendered markup has a definite theme; the
-      // script below corrects it before paint if the visitor prefers otherwise.
-      data-theme="dark"
+      // Light is the default so server-rendered markup has a definite theme;
+      // the script below corrects it before paint if the visitor prefers
+      // otherwise. It matches the fallback in resolveTheme: anything that
+      // cannot state a preference gets light.
+      data-theme="light"
       className={`${dmSans.variable} ${archivo.variable} ${inter.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
@@ -95,7 +97,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           // is expected and carries no consequence.
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('faceoff-theme')||'system';var d=t==='system'?(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.dataset.theme=d}catch(e){}})()`,
+            __html: `(function(){try{var t=localStorage.getItem('faceoff-theme')||'system';var d=t==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.dataset.theme=d}catch(e){}})()`,
           }}
         />
       </head>

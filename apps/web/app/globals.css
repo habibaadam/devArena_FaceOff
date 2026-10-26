@@ -215,13 +215,16 @@
     border-color: var(--color-line);
   }
 
+  /* Light is the default the markup ships with, so it is the one the bare
+     `html` rule states. The dark rule below is the override, which is the way
+     round `resolveTheme` and the pre-paint script now work too. */
   html {
     background: var(--color-surface-0);
-    color-scheme: dark;
+    color-scheme: light;
   }
 
-  html[data-theme='light'] {
-    color-scheme: light;
+  html[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   /*

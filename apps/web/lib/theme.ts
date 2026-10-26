@@ -6,9 +6,15 @@ export type Theme = 'light' | 'dark' | 'system';
 /// inline script in layout.tsx duplicates this logic deliberately — it has to
 /// run before React exists — and the two must agree or the first paint
 /// disagrees with the first render.
-export function resolveTheme(theme: Theme, prefersLight: boolean): 'light' | 'dark' {
+export function resolveTheme(theme: Theme, prefersDark: boolean): 'light' | 'dark' {
   if (theme !== 'system') return theme;
-  return prefersLight ? 'light' : 'dark';
+
+  // Asks for dark and falls back to light, which is the way round every other
+  // implementation does it. The question matters for anything that cannot
+  // answer: a browser too old for the query, or one reporting no preference,
+  // returns false either way, and that should land on light rather than serve
+  // dark to somebody who never asked for it.
+  return prefersDark ? 'dark' : 'light';
 }
 
 /// Only these three are honoured; anything else in localStorage falls back.
