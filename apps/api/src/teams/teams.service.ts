@@ -50,6 +50,12 @@ const FINISHED_COMPETITION_STATES: CompetitionState[] = [
     CompetitionState.ARCHIVED,
 ]
 
+const LOCKED_STATES: CompetitionState[] = [
+    CompetitionState.LIVE,
+    CompetitionState.COMPLETED,
+    CompetitionState.ARCHIVED,
+]
+
 @Injectable()
 export class TeamsService {
     private readonly logger = new Logger(TeamsService.name)
@@ -165,8 +171,7 @@ export class TeamsService {
                 // again fixes both — the transaction rolled back, so there is no
                 // half-built team to clear up first.
                 const isCollision =
-                    error instanceof Prisma.PrismaClientKnownRequestError &&
-                    error.code === 'P2002'
+                    error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
 
                 if (!isCollision) throw error
             }
@@ -197,14 +202,40 @@ export class TeamsService {
         team: { id: string; competitionId: string; name: string; captainId: string },
         userId: string
     ): Promise<void> {
-        this.assertCanJoin(
-            await this.loadJoinContext(team.competitionId, userId, team.id),
-            true
-        )
+        // Everything except capacity. Capacity cannot be judged out here: between
+        // reading the count and inserting, any number of other joins can land.
+        this.assertCanJoin(await this.loadJoinContext(team.competitionId, userId, team.id), false)
 
         try {
-            await this.prisma.teamMember.create({
-                data: { teamId: team.id, userId, competitionId: team.competitionId },
+            await this.prisma.$transaction(async (tx) => {
+                // Locks the team row for the life of the transaction, so two joins
+                // cannot both read a count that still leaves room for one. Without
+                // it, five simultaneous joins into a team capped at two all passed
+                // the check and all inserted.
+                //
+                // The unique constraints on team_members stop one user joining
+                // twice; capacity is not a uniqueness property, so nothing in the
+                // schema can enforce it.
+                await tx.$queryRaw`SELECT id FROM teams WHERE id = ${team.id}::uuid FOR UPDATE`
+
+                const competition = await tx.competition.findUnique({
+                    where: { id: team.competitionId },
+                    select: { maxTeamSize: true },
+                })
+
+                if (competition?.maxTeamSize) {
+                    const members = await tx.teamMember.count({ where: { teamId: team.id } })
+
+                    if (members >= competition.maxTeamSize) {
+                        throw new ForbiddenException(
+                            `This team is full (${competition.maxTeamSize} members)`
+                        )
+                    }
+                }
+
+                await tx.teamMember.create({
+                    data: { teamId: team.id, userId, competitionId: team.competitionId },
+                })
             })
         } catch (error) {
             // The unique on (competitionId, userId) is what actually prevents a double
@@ -214,7 +245,6 @@ export class TeamsService {
             }
             throw error
         }
-
     }
 
     /// Side effects of a join, run together. Only reached once the membership
@@ -292,7 +322,6 @@ export class TeamsService {
 
         await this.assertMembershipMutable(teamId)
 
-
         if (team.captainId === userId && team._count.members > 1) {
             throw new ForbiddenException(
                 'Transfer captaincy to another member before leaving the team'
@@ -315,13 +344,11 @@ export class TeamsService {
         return { left: true, disbanded: false }
     }
 
-
     async disband(teamId: string, captainId: string) {
         const team = await this.requireCaptain(teamId, captainId)
         await this.assertMembershipMutable(teamId)
 
         const memberCount = await this.prisma.teamMember.count({ where: { teamId } })
-
 
         await this.prisma.team.delete({ where: { id: team.id } })
 
@@ -684,7 +711,6 @@ export class TeamsService {
 
         if (!team) throw new NotFoundException('Team not found')
 
-
         if (team.captainId !== userId) {
             throw new ForbiddenException('Only the team captain can do that')
         }
@@ -705,10 +731,13 @@ export class TeamsService {
             select: { competition: { select: { state: true } } },
         })
 
-        if (team?.competition.state === CompetitionState.LIVE) {
+        if (!team) return
+
+        if (LOCKED_STATES.includes(team.competition.state)) {
             throw new ForbiddenException(
-                'Team membership is locked while the competition is live'
-            )
+                team.competition.state === CompetitionState.LIVE ?
+                    'Team membership is locked while the competition is live' :
+                'This competition has finished, so its teams can no longer be changed')
         }
     }
 
@@ -791,11 +820,15 @@ export class TeamsService {
                 sameCompetition
                     ? `You are already in ${ctx.existing.team.name} for this competition`
                     : `You are in ${ctx.existing.team.name} for ${ctx.existing.team.competition.name}. ` +
-                      `Leave that team before joining another.`
+                          `Leave that team before joining another.`
             )
         }
 
-        if (checkCapacity && competition.maxTeamSize && ctx.memberCount >= competition.maxTeamSize) {
+        if (
+            checkCapacity &&
+            competition.maxTeamSize &&
+            ctx.memberCount >= competition.maxTeamSize
+        ) {
             throw new ForbiddenException(`This team is full (${competition.maxTeamSize} members)`)
         }
     }

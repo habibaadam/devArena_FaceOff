@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CompetitionState, RoundState } from '@prisma/client';
+import { allowedTransitions, canTransition } from './competition-state';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TeamsService } from '../teams/teams.service';
@@ -63,6 +64,19 @@ export class CompetitionsService {
       dto.registrationOpensAt ?? existing.registrationOpensAt?.toISOString(),
       dto.registrationClosesAt ?? existing.registrationClosesAt?.toISOString(),
     );
+
+    // Compared against the stored state, not merely present: the organizer edit
+    // form sends the current state with every PATCH, so testing `dto.state`
+    // alone would refuse an ordinary name change on a live competition.
+    if (dto.state && dto.state !== existing.state) {
+      if (!canTransition(existing.state, dto.state)) {
+        const allowed = allowedTransitions(existing.state);
+        throw new ConflictException(
+          `A competition cannot go from ${existing.state} to ${dto.state}. ` +
+            `From here it can only become: ${allowed.join(', ') || 'nothing'}.`,
+        );
+      }
+    }
 
     const updated = await this.prisma.competition.update({
       where: { id },
@@ -162,6 +176,23 @@ export class CompetitionsService {
     });
 
     if (!existing) throw new NotFoundException('Competition not found');
+
+    // Asked of the data as well as the state. `state` is set by the same role
+    // that calls this, so a check against it alone is a check against the
+    // caller's own input — which is exactly how a finished competition could be
+    // wound back to DRAFT and deleted.
+    const [scoreEvents, startedRounds] = await Promise.all([
+      this.prisma.scoreEvent.count({ where: { competitionId: id } }),
+      this.prisma.round.count({
+        where: { competitionId: id, state: { not: RoundState.DRAFT } },
+      }),
+    ]);
+
+    if (scoreEvents > 0 || startedRounds > 0) {
+      throw new ConflictException(
+        'This competition has rounds or results recorded. Archive it instead to keep them.',
+      );
+    }
 
     if (existing.state !== CompetitionState.DRAFT) {
       throw new ConflictException(

@@ -51,13 +51,58 @@ export class AuthService {
   async register(dto: RegisterDto): Promise<{ message: string }> {
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
-      select: { id: true },
+      select: { id: true, emailVerified: true },
     });
 
     // Registration always reports the same outcome. Telling the caller "that
     // email is taken" would turn this endpoint into an account enumeration oracle.
-    if (existing) {
+    //
+    // A VERIFIED account belongs to somebody who proved they read that inbox, so
+    // nothing happens and nothing is said.
+    if (existing?.emailVerified) {
       this.logger.debug(`Registration attempted for existing email ${dto.email}`);
+      return { message: 'Check your inbox to verify your account.' };
+    }
+
+    // An UNVERIFIED account is a claim nobody has proved. Ignoring the request
+    // let an attacker park a password on an address they do not own and wait for
+    // the real owner to click the verification link, at which point the
+    // attacker's password sat on a verified account at the victim's email — and
+    // the owner's own registration had been silently discarded.
+    //
+    // Re-registering now replaces that pending account outright. Same shape as
+    // adoptUnverifiedAccount() on the Google path, which has always done this.
+    if (existing) {
+      const replacementHash = await bcrypt.hash(dto.password, this.config.get('BCRYPT_ROUNDS'));
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: existing.id },
+          data: {
+            passwordHash: replacementHash,
+            // A lockout from someone guessing the squatter's password is not the
+            // new registrant's problem.
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            profile: { update: { displayName: dto.displayName } },
+          },
+        });
+
+        // Every link already sent for this address stops working, so the
+        // previous holder cannot verify the account they no longer control.
+        await tx.verificationToken.updateMany({
+          where: { userId: existing.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+      });
+
+      await this.tokens.revokeAllForUser(existing.id);
+
+      if (this.config.get('AUTH_SKIP_EMAIL_VERIFICATION')) {
+        return { message: 'Account created. Email verification is disabled in this environment.' };
+      }
+
+      await this.sendVerificationEmail(existing.id, dto.email);
       return { message: 'Check your inbox to verify your account.' };
     }
 

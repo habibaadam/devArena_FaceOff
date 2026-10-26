@@ -91,6 +91,17 @@ function build(over: Overrides = {}) {
     },
   } as unknown as PrismaService;
 
+  // `addMember` now does the capacity check and the insert inside one
+  // transaction with the team row locked, so the mock has to run the callback
+  // and hand it something that answers the same calls. Passing `prisma` itself
+  // keeps every assertion in these tests pointing at the same jest mocks.
+  (prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw = jest
+    .fn()
+    .mockResolvedValue([{ id: 'team-1' }]);
+  (prisma as unknown as { $transaction: jest.Mock }).$transaction = jest
+    .fn()
+    .mockImplementation((run: (tx: unknown) => unknown) => run(prisma));
+
   // Joining by code now notifies the captain. Stubbed rather than mocked at the
   // Prisma layer so a test can assert who was told, not just that a row moved.
   const notifications = {
@@ -994,5 +1005,119 @@ describe('TeamsService.ensureSoloTeams', () => {
 
     await expect(service.ensureSoloTeams('ghost')).resolves.toEqual({ created: 0 });
     expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+/// F-02: `assertMembershipMutable` tested only for LIVE, so once a competition
+/// reached COMPLETED a captain could delete the team. `ScoreEvent.team` is
+/// `onDelete: SetNull` and the team board reads `FROM teams`, so the team
+/// vanished from the published standings while the members' own scores stayed.
+describe('TeamsService — membership after the event', () => {
+  const asCaptain = (state: CompetitionState) =>
+    build({
+      team: {
+        id: 'team-1',
+        captainId: 'user-1',
+        competitionId: 'comp-1',
+        _count: { members: 3 },
+        competition: { state },
+      },
+      competition: { id: 'comp-1', state, maxTeamSize: null },
+      membership: { id: 'tm-1' },
+    });
+
+  it.each([CompetitionState.COMPLETED, CompetitionState.ARCHIVED])(
+    'refuses to disband once the competition is %s',
+    async (state) => {
+      const { service, teamDelete } = asCaptain(state);
+
+      await expect(service.disband('team-1', 'user-1')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(service.disband('team-1', 'user-1')).rejects.toThrow(/has finished/i);
+      expect(teamDelete).not.toHaveBeenCalled();
+    },
+  );
+
+  // Same hole by a second door: leaving a one-member team deletes it, and
+  // `ensureSoloTeams` means every solo competitor is the captain of one.
+  it.each([CompetitionState.COMPLETED, CompetitionState.ARCHIVED])(
+    'refuses to leave once the competition is %s',
+    async (state) => {
+      const { service, teamDelete, memberDelete } = asCaptain(state);
+
+      await expect(service.leave('team-1', 'user-1')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(teamDelete).not.toHaveBeenCalled();
+      expect(memberDelete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still allows disbanding while registration is open', async () => {
+    const { service, teamDelete } = asCaptain(CompetitionState.REGISTRATION);
+
+    await expect(service.disband('team-1', 'user-1')).resolves.toEqual(
+      expect.objectContaining({ disbanded: true }),
+    );
+    expect(teamDelete).toHaveBeenCalled();
+  });
+});
+
+/// F-03: the member count was read in `loadJoinContext` and the insert happened
+/// afterwards, so five simultaneous joins into a team capped at two all passed
+/// the check. Capacity is not expressible as a unique constraint, so nothing in
+/// the schema caught it either.
+describe('TeamsService — team size under concurrency', () => {
+  function joining(maxTeamSize: number | null, membersNow: number) {
+    return build({
+      competition: { id: 'comp-1', state: CompetitionState.REGISTRATION, maxTeamSize },
+      team: {
+        id: 'team-1',
+        captainId: 'captain-1',
+        competitionId: 'comp-1',
+        name: 'Team Phoenix',
+        code: 'ABC234',
+        competition: { state: CompetitionState.REGISTRATION },
+        // `joinByCode` ends by re-reading the team, which walks `members`.
+        members: [],
+      },
+      memberCount: membersNow,
+    });
+  }
+
+  it('takes the row lock before counting, so concurrent joins queue', async () => {
+    const { service, prisma } = joining(4, 1);
+
+    await service.joinByCode('user-9', { code: 'ABC234' });
+
+    const queryRaw = (prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw;
+    expect(queryRaw).toHaveBeenCalled();
+
+    // The lock has to be taken inside the transaction, before the count — a
+    // lock after the read protects nothing.
+    const transaction = (prisma as unknown as { $transaction: jest.Mock }).$transaction;
+    expect(transaction).toHaveBeenCalled();
+  });
+
+  it('refuses the join when the team filled up', async () => {
+    const { service, memberCreate } = joining(2, 2);
+
+    await expect(service.joinByCode('user-9', { code: 'ABC234' })).rejects.toThrow(/full/i);
+    expect(memberCreate).not.toHaveBeenCalled();
+  });
+
+  it('allows the join when there is room', async () => {
+    const { service, memberCreate } = joining(4, 2);
+
+    await service.joinByCode('user-9', { code: 'ABC234' });
+
+    expect(memberCreate).toHaveBeenCalled();
+  });
+
+  it('skips the capacity check when the competition sets no limit', async () => {
+    const { service, memberCreate } = joining(null, 50);
+
+    await service.joinByCode('user-9', { code: 'ABC234' });
+
+    expect(memberCreate).toHaveBeenCalled();
   });
 });

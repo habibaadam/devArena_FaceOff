@@ -181,3 +181,108 @@ describe('AuthService.login — an account with no password', () => {
     expect((prisma as unknown as { user: { update: jest.Mock } }).user.update).toHaveBeenCalled();
   });
 });
+
+/// F-10: registering an address that already had an UNVERIFIED account was
+/// silently ignored, so an attacker could park a password on someone else's
+/// email. The real owner's registration was discarded, and if they ever clicked
+/// the verification link from the attacker's registration, the attacker's
+/// password ended up on a verified account at their address.
+describe('AuthService.register — re-registering an unverified address', () => {
+  function build(existing: { id: string; emailVerified: boolean } | null) {
+    const update = jest.fn().mockResolvedValue({});
+    const create = jest.fn().mockResolvedValue({ id: 'new-1', email: 'squat@example.com' });
+    const tokenUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const tokenCreate = jest.fn().mockResolvedValue({});
+    const revokeAllForUser = jest.fn().mockResolvedValue(undefined);
+
+    const tx = {
+      user: { update },
+      verificationToken: { updateMany: tokenUpdateMany, create: tokenCreate },
+    };
+
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue(existing), update, create },
+      verificationToken: { updateMany: tokenUpdateMany, create: tokenCreate },
+      $transaction: jest.fn().mockImplementation((run: (t: unknown) => unknown) => run(tx)),
+    } as unknown as PrismaService;
+
+    const mail = { send: jest.fn().mockResolvedValue(undefined) } as unknown as MailService;
+    const service = new AuthService(
+      prisma,
+      { revokeAllForUser } as unknown as TokenService,
+      mail,
+      {
+        get: (k: string) =>
+          ({ BCRYPT_ROUNDS: 4, AUTH_SKIP_EMAIL_VERIFICATION: false, WEB_URL: 'https://x' })[k],
+      } as unknown as AppConfigService,
+      { record: jest.fn() } as unknown as AuditService,
+    );
+
+    return { service, update, create, tokenUpdateMany, revokeAllForUser, mail };
+  }
+
+  const dto = {
+    email: 'squat@example.com',
+    password: 'the-real-owner-123',
+    displayName: 'Real Owner',
+  };
+
+  it('replaces the password on an unverified account rather than ignoring it', async () => {
+    const { service, update } = build({ id: 'squatted-1', emailVerified: false });
+
+    await service.register(dto);
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'squatted-1' },
+        data: expect.objectContaining({ passwordHash: expect.any(String) }),
+      }),
+    );
+  });
+
+  it('kills every link already sent for that address', async () => {
+    const { service, tokenUpdateMany } = build({ id: 'squatted-1', emailVerified: false });
+
+    await service.register(dto);
+
+    expect(tokenUpdateMany).toHaveBeenCalledWith({
+      where: { userId: 'squatted-1', usedAt: null },
+      data: { usedAt: expect.any(Date) },
+    });
+  });
+
+  it('revokes any session the previous holder had', async () => {
+    const { service, revokeAllForUser } = build({ id: 'squatted-1', emailVerified: false });
+
+    await service.register(dto);
+
+    expect(revokeAllForUser).toHaveBeenCalledWith('squatted-1');
+  });
+
+  it('sends a fresh verification email to the address', async () => {
+    const { service, mail } = build({ id: 'squatted-1', emailVerified: false });
+
+    await service.register(dto);
+
+    expect(mail.send).toHaveBeenCalled();
+  });
+
+  // The enumeration defence has to survive the fix: a verified address is
+  // somebody's, and the response must not say so.
+  it('leaves a verified account untouched and silent', async () => {
+    const { service, update, mail } = build({ id: 'real-1', emailVerified: true });
+
+    const result = await service.register(dto);
+
+    expect(update).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(result).toEqual({ message: 'Check your inbox to verify your account.' });
+  });
+
+  it('answers identically whether the address was taken or not', async () => {
+    const taken = await build({ id: 'real-1', emailVerified: true }).service.register(dto);
+    const squatted = await build({ id: 'squatted-1', emailVerified: false }).service.register(dto);
+
+    expect(squatted).toEqual(taken);
+  });
+});
