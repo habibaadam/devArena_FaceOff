@@ -12,7 +12,7 @@ const STORAGE_KEY = 'faceoff-theme';
 /// Mirrors the inline script in layout.tsx. Both must agree, or the first paint
 /// disagrees with the first render.
 function resolve(theme: Theme): 'light' | 'dark' {
-  return resolveTheme(theme, window.matchMedia('(prefers-color-scheme: light)').matches);
+  return resolveTheme(theme, window.matchMedia('(prefers-color-scheme: dark)').matches);
 }
 
 function apply(theme: Theme): void {
@@ -49,7 +49,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   useEffect(() => {
     if (theme !== 'system') return;
 
-    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => {
       apply('system');
       setResolved(resolve('system'));
