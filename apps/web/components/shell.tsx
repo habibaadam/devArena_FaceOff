@@ -187,7 +187,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2.5 px-2">
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
             <Monogram size={26} />
-            <span className={cn('text-sm font-semibold tracking-tight', label)}>Face-Off</span>
+            <span className={cn('text-sm font-semibold tracking-tight', label)}>devArena</span>
           </Link>
 
           {/* Only reachable once the rail is open, which is the only time it
@@ -225,6 +225,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               key={link.href}
               href={link.href}
               aria-current={isActive(link.href) ? 'page' : undefined}
+              title={expanded ? undefined : (link.longLabel ?? link.label)}
               className={cn(
                 'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-sm transition-colors',
                 isActive(link.href)
@@ -232,25 +233,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   : 'text-ink-dim hover:bg-surface-2/60 hover:text-ink',
               )}
             >
-              {/* A plain square mark, not an icon. It matches the squared
-                  surfaces everywhere else and gives the rail a column of
-                  aligned edges to read down.
-
-                  Empty while the rail is open, because the label beside it is
-                  doing the naming. Collapsed, the rail is 64px of marks with no
-                  labels at all, so the initial appears — five identical empty
-                  boxes would be unnavigable, and that is the one state where
-                  the mark has to carry the meaning on its own. */}
+              {/* The link's own icon, which every entry already carries and
+                  which the phone bar already draws. The rail used to show a
+                  bordered square holding the label's first letter — D, C, M —
+                  which belonged to the squared surfaces this UI has since moved
+                  away from, and which asks the reader to decode an initial
+                  where a picture would have been read at a glance. Collapsed,
+                  the icon is the only thing naming the destination, so the
+                  title gives it a tooltip too. */}
               <span
                 aria-hidden
                 className={cn(
-                  'grid size-[22px] shrink-0 place-items-center border font-mono text-[10px] transition-colors',
-                  isActive(link.href)
-                    ? 'border-brand/60 bg-brand/10 text-brand-bright'
-                    : 'border-line text-ink-faint',
+                  'grid size-[22px] shrink-0 place-items-center transition-colors',
+                  isActive(link.href) ? 'text-brand-bright' : 'text-ink-faint',
                 )}
               >
-                {expanded ? '' : link.label.charAt(0)}
+                <link.icon size={18} strokeWidth={1.6} />
               </span>
               <span className={label}>{link.longLabel ?? link.label}</span>
             </Link>
@@ -297,7 +295,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-40 flex h-12 items-center gap-3 border-b border-line bg-surface-0/85 px-4 backdrop-blur-xl lg:hidden">
         <Link href="/dashboard" className="flex items-center gap-2">
           <Monogram size={22} />
-          <span className="text-sm font-semibold tracking-tight">Face-Off</span>
+          <span className="text-sm font-semibold tracking-tight">devArena</span>
         </Link>
         <div className="ml-auto flex items-center gap-2">
           {user && <NotificationBell />}

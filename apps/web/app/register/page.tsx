@@ -88,7 +88,7 @@ export default function RegisterPage() {
           Laid out exactly as login's header, so the two pages do not subtly
           disagree when someone switches between them. */}
       <div className="mb-8 flex flex-col items-center text-center">
-        <Link href="/" aria-label="Face-Off home">
+        <Link href="/" aria-label="devArena home">
           <BrandMark size={48} showWordmark={false} priority />
         </Link>
 

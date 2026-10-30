@@ -39,7 +39,7 @@ export default function ForgotPasswordPage() {
 
       <div className="auth-card relative z-10 mx-auto flex w-full max-w-md flex-col">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Link href="/" aria-label="Face-Off home">
+          <Link href="/" aria-label="devArena home">
             <BrandMark size={48} showWordmark={false} priority />
           </Link>
 

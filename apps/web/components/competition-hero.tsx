@@ -14,7 +14,6 @@ const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }
 /// falls. Applied per element rather than to the overlay: inherited, it also
 /// landed behind the buttons, and a dark shadow under near-black text on an
 /// orange fill reads as a smudge.
-const ON_PHOTO = { textShadow: '0 1px 14px rgba(4,12,18,.85), 0 1px 3px rgba(4,12,18,.6)' };
 
 /// Counts down to a moment, or returns null when there is nothing to count to.
 ///
@@ -153,14 +152,22 @@ export function CompetitionHero({
           <img
             src={competition.coverUrl}
             alt=""
-            className="block h-[300px] w-full object-cover object-[center_46%] sm:h-[360px]"
+            /* Two viewports, two opposite problems, so two behaviours.
+               On a phone the box is near-square and a wide cover lost about
+               46% of its WIDTH to object-cover — the subject itself. Intrinsic
+               height there costs nothing: a 2.39:1 cover is only ~163px tall
+               at 390px wide. From sm up the box is far wider than it is tall,
+               so a capped height crops the top and bottom instead, which a
+               landscape cover survives — and it keeps the band from running to
+               ~460px on a desktop. Centred, with no per-image magic number. */
+            className="block h-auto w-full object-cover object-center sm:h-[300px] lg:h-[340px]"
           />
         ) : (
           // No artwork yet. The brand's own geometry rather than a grey box, so
           // a competition looks deliberate from the day it is created.
           <div
             aria-hidden
-            className="h-[220px] w-full bg-surface-2 sm:h-[260px]"
+            className="aspect-[1122/470] w-full bg-surface-2 sm:aspect-auto sm:h-[300px] lg:h-[340px]"
             style={{
               backgroundImage:
                 'linear-gradient(115deg, var(--color-brand-deep) 0%, var(--color-surface-2) 46%, var(--color-surface-2) 54%, color-mix(in srgb, var(--color-live) 30%, var(--color-surface-2)) 100%)',
@@ -168,40 +175,30 @@ export function CompetitionHero({
           />
         )}
 
-        {/* Bottom-weighted, so whatever the cover shows survives above it. */}
-        <div
-          aria-hidden
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(4,12,18,.12) 0%, rgba(4,12,18,.05) 34%, rgba(4,12,18,.72) 68%, rgba(4,12,18,.94) 100%)',
-          }}
-        />
-
-        <div className="absolute inset-x-0 bottom-0 p-5 text-white sm:p-7">
+        {/* Under the picture, not on it. Contrast is then a property of the
+            surface rather than something a gradient has to rescue — and the
+            artwork is never darkened to make the words legible. */}
+        <div className="border-t border-line bg-surface-1 p-5 sm:p-7">
           <p
             className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em]"
-            style={ON_PHOTO}
           >
             {here.hot && (
               <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-live-soft" />
             )}
-            <span className={here.hot ? 'text-live-soft' : 'text-white/75'}>{here.label}</span>
+            <span className={here.hot ? 'text-live' : 'text-ink-faint'}>{here.label}</span>
           </p>
 
           <h2
             className="mt-2 max-w-[20ch] font-display text-[clamp(1.35rem,3vw,2.1rem)] leading-[1.02] font-black tracking-[-0.025em] text-balance uppercase"
-            style={ON_PHOTO}
           >
             {lead && <>{lead} </>}
-            <span className="text-live-soft">{tail}</span>
+            <span className="text-live">{tail}</span>
           </h2>
 
           {competition.description && (
             <p
-              className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-white/80"
-              style={ON_PHOTO}
-            >
+              className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-ink-dim"
+              >
               {competition.description}
             </p>
           )}
@@ -214,8 +211,8 @@ export function CompetitionHero({
                   className={cn(
                     'inline-flex items-center border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.13em]',
                     i === 0 && here.hot
-                      ? 'border-live-soft bg-live-soft/25 text-white'
-                      : 'border-white/30 bg-white/10 text-white',
+                      ? 'border-live/45 bg-live/10 text-live'
+                      : 'border-line bg-surface-2 text-ink-dim',
                   )}
                 >
                   {fact}
@@ -227,7 +224,7 @@ export function CompetitionHero({
               {here.cta && (
                 <Link
                   href={`/competitions/${competition.id}`}
-                  className="inline-flex items-center gap-2 border border-live-soft bg-live-soft px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-[#1a0a00] transition-opacity hover:opacity-90"
+                  className="inline-flex items-center gap-2 border border-live bg-live px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-white transition-opacity hover:opacity-90"
                 >
                   {here.cta}
                   <ArrowRight aria-hidden size={14} strokeWidth={2.5} />
@@ -237,7 +234,7 @@ export function CompetitionHero({
               <button
                 type="button"
                 onClick={() => setRulesOpen(true)}
-                className="inline-flex items-center border border-white/45 bg-white/10 px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-white transition-colors hover:bg-white/20"
+                className="inline-flex items-center border border-line bg-surface-2 px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-ink transition-colors hover:bg-surface-3"
               >
                 Read the rules
               </button>

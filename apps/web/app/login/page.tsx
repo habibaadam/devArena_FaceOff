@@ -56,7 +56,7 @@ function LoginForm() {
                     because labels must. 48px rather than 34px so the mark has
                     presence instead of floating. */}
                 <div className="mb-8 flex flex-col items-center text-center">
-                    <Link href="/" aria-label="Face-Off home">
+                    <Link href="/" aria-label="devArena home">
                         <BrandMark size={48} showWordmark={false} priority />
                     </Link>
 

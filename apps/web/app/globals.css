@@ -71,7 +71,13 @@
   --color-medal-silver: #aab6c6;
   --color-medal-bronze: #bf7f4f;
 
-  --font-display: var(--font-display-family), ui-sans-serif, system-ui, sans-serif;
+  /* The single definition. It used to point at DM Sans here and be re-pointed
+     to Archivo by `.split-page` and `.app-surface`, which between them cover
+     the landing page, the auth pages and every signed-in screen — so DM Sans
+     survived only where neither class reached: the audience display and the
+     verify-email page. The most public screen in the product was the one
+     running a different display face. */
+  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, 'SF Mono', monospace;
 
@@ -535,13 +541,6 @@
   */
   --seam-rise: 16px;
 
-  /*
-    Re-points the display face rather than setting font-family outright, which
-    put Archivo on body copy and form labels too. `h1`–`h4` and every
-    `font-display` utility follow this token, so headings and figures change
-    and prose stays on Inter — which is the pairing this was supposed to be.
-  */
-  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Square, on a system whose whole argument is hard edges. */
@@ -712,16 +711,14 @@
 /* ─────────────────────────────────────────────────────────────────────────
    The signed-in app, in the same voice as the landing page.
 
-   Only the parts that belong on a working surface come across: the display
-   face, and hard edges. The diagonal stage deliberately does not — a dense
+   Only the parts that belong on a working surface come across: hard edges.
+   The display face is no longer among them — it is now the root default, so
+   every screen gets it without a scope having to ask. The diagonal stage
+   deliberately does not come across either — a dense
    screen of panels, tables and figures is not a brand moment, and a seam
    running behind a leaderboard is the exact "design sitting on a background"
    problem the landing page had.
    ───────────────────────────────────────────────────────────────────────── */
-.app-surface {
-  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
-}
-
 /*
   Containers square; pills and avatars stay round.
 

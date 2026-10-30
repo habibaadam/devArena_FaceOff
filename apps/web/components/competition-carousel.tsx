@@ -43,6 +43,13 @@ function RoundStrip({
   const next = data?.rounds.find((r) => r.state === 'SCHEDULED');
   const focus = live ?? next;
 
+  // Nothing open: say nothing. This strip used to fall back to the heading
+  // "Rounds" and the line "No rounds are open right now", which landed
+  // directly above RoundSchedule — also headed ROUNDS, and already showing
+  // every round and its state. Two panels, one question, and the less
+  // informative one on top.
+  if (data && !focus) return null;
+
   return (
     <div
       className={cn(

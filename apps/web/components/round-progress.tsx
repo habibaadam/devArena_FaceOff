@@ -95,7 +95,12 @@ export function RoundProgressAction({
         )}
       >
         <Check aria-hidden size={13} strokeWidth={2.5} />
-        {current ? 'Submitted' : 'Completed'}
+        {/* This chip is about the PARTICIPANT, while the badge beside it is
+            about the ROUND. Both said "Completed", on one row, which read as
+            the page repeating itself rather than as two facts. A count says
+            the same thing about you and cannot be confused with the round's
+            state — and it carries how much you did, which the word did not. */}
+        {current ? 'Submitted' : <span className="font-mono tabular-nums">{attempted}/{total}</span>}
       </span>
     );
   }

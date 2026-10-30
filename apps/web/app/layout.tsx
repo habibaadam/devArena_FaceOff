@@ -1,28 +1,23 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { Archivo, DM_Sans, Inter, JetBrains_Mono } from 'next/font/google';
+import { Archivo, Inter, JetBrains_Mono } from 'next/font/google';
 import { Providers } from '@/components/providers';
 import './globals.css';
 
-// DM Sans carries the display voice: geometric, and quiet enough to sit at the
-// large sizes and light weights the type scale now uses. Space Grotesk's quirk
-// fought the airiness those sizes depend on.
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  variable: '--font-display-family',
-  display: 'swap',
-});
-
-// Carries the split-screen surfaces: a grotesque with enough width and weight
-// to work as a scoreboard face, where DM Sans goes quiet. Variable, so the
-// 500-900 range is one file.
+// The display face for the whole product: a grotesque with enough width and
+// weight to work as a scoreboard. It shared that job with DM Sans until the
+// two drifted apart by scope — DM Sans was the root default and Archivo
+// overrode it on the landing page and the signed-in app, which left the
+// audience display, the most public screen there is, on the face nothing else
+// used. Archivo is now the only definition.
+//
 // No explicit weights: Archivo is variable, so one file carries 100-900 and
 // `font-black` still resolves. Naming five static weights made next/font
 // download five files at build time instead of one, and a single failed fetch
 // among them is what broke the Vercel build — the error surfaces as a null
 // regex match on the font URL rather than as a network error, which is why it
-// reads as a config fault. The other three faces here are declared the same
-// way and have always built.
+// reads as a config fault. The other two faces here are declared the same way
+// and have always built.
 const archivo = Archivo({
   subsets: ['latin'],
   variable: '--font-archivo',
@@ -43,8 +38,10 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Software Engineering Face-Off',
-    template: '%s · Face-Off',
+    // The platform names the tab; a competition names itself through the
+    // template when its own page supplies a title.
+    default: 'devArena',
+    template: '%s · devArena',
   },
   description: 'Learn. Build. Compete. Prove your engineering skills.',
   // Served from apps/web/public/, so the URL is /icon.png — `public` never
@@ -76,7 +73,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       // otherwise. It matches the fallback in resolveTheme: anything that
       // cannot state a preference gets light.
       data-theme="light"
-      className={`${dmSans.variable} ${archivo.variable} ${inter.variable} ${jetbrains.variable}`}
+      className={`${archivo.variable} ${inter.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <head>
