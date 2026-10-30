@@ -128,6 +128,10 @@ function Standings({
                 <img
                   src={row.avatarUrl}
                   alt=""
+                  width={56}
+                  height={56}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="size-12 shrink-0 rounded-full object-cover xl:size-14"
                 />

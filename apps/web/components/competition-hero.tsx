@@ -152,6 +152,13 @@ export function CompetitionHero({
           <img
             src={competition.coverUrl}
             alt=""
+            // Above the fold, so it is told to compete with the stylesheet
+            // rather than wait behind it. Browsers fetch images at Low
+            // priority by default and only promote them once layout proves
+            // they are visible, which is why the page arrives before its
+            // cover. lazy would make this strictly worse.
+            fetchPriority="high"
+            decoding="async"
             /* Two viewports, two opposite problems, so two behaviours.
                On a phone the box is near-square and a wide cover lost about
                46% of its WIDTH to object-cover — the subject itself. Intrinsic

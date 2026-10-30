@@ -103,6 +103,14 @@ function Row({
             <img
               src={competition.coverUrl}
               alt=""
+              // A list can hold many of these and most start off-screen.
+              // width/height are the intrinsic ratio, not the display size —
+              // they reserve the box so the row does not jump when the image
+              // lands.
+              width={84}
+              height={52}
+              loading="lazy"
+              decoding="async"
               className={cn(
                 'h-9 w-14 shrink-0 rounded-lg border border-line object-cover sm:h-[52px] sm:w-[84px]',
                 // Desaturated rather than hidden: "this one is over" reads

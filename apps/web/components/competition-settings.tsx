@@ -184,6 +184,8 @@ export function CompetitionSettings({ competition }: { competition: Competition 
               <img
                 src={coverUrl.trim()}
                 alt=""
+                loading="lazy"
+                decoding="async"
                 className="block h-28 w-full object-cover object-[center_46%]"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';

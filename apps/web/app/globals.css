@@ -250,6 +250,32 @@
     min-height: 100dvh;
   }
 
+  /*
+    The app never scrolls sideways, so the viewport is not allowed to.
+
+    Without this, ANY overflow — one stray pixel from a long team name, a badge
+    that will not shrink — makes the document horizontally scrollable, and iOS
+    then rubber-bands the whole page far past it. The result is a page that
+    feels draggable everywhere, which is how this reads on a phone: a swipe
+    starting anywhere pans the entire layout, including the sticky header and
+    the fixed navbar, because both size to the layout viewport once it grows.
+
+    `clip`, not `hidden`: `overflow: hidden` makes the element a scroll
+    container, which silently breaks `position: sticky` for everything inside
+    it — and the mobile header and the desktop rail both depend on sticky.
+    `clip` cuts the overflow without creating that container.
+
+    This is a floor, not a licence: content wider than the screen is still a
+    bug. What this removes is the ability for such a bug to make the whole page
+    feel broken — and, with the overflow no longer scrollable, the way to find
+    one is to look for content clipped at the right edge rather than to drag
+    the page and watch it move.
+  */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   /* Display face, lighter and tighter than the body stack. The hero sets its
      own weight explicitly — that is the one place weight does identity work. */
   h1, h2, h3, h4 {

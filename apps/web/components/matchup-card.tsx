@@ -83,7 +83,12 @@ function Side({ team, align }: { team: MatchupSide; align: 'left' | 'right' }) {
     <div className={cn('min-w-0 px-4 py-3.5', align === 'right' && 'text-right')}>
       <div
         className={cn(
-          'font-display text-[clamp(0.95rem,2.4vw,1.25rem)] font-black uppercase leading-tight tracking-[-0.02em]',
+          // break-words, because team names are typed by participants. min-w-0
+          // on the wrapper lets the column shrink, but a flex/grid item's
+          // min-content width is still its LONGEST WORD — so "TRACEBACKS" in a
+          // 112px column pushes the card past the viewport and the whole page
+          // scrolls sideways. Only breaking makes the min-content width small.
+          'font-display text-[clamp(0.95rem,2.4vw,1.25rem)] font-black uppercase leading-tight tracking-[-0.02em] break-words',
           align === 'left' ? 'text-brand-bright' : 'text-live',
         )}
       >
