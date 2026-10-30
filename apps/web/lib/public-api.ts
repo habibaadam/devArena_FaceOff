@@ -4,6 +4,8 @@
 /// `/auth/refresh` before giving up. On a page nobody is signed into that is a
 /// wasted round trip every few seconds, forever. These endpoints are public, so
 /// this sends no cookies and retries nothing.
+import type { Matchup } from './types';
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 export async function publicApi<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -43,6 +45,9 @@ export interface LivePayload {
   rounds: PublicRound[];
   currentRound: PublicRound | null;
   field: FieldStatus | null;
+  /// Fixtures for the round being played, or — between rounds, when there is no
+  /// current round to narrow by — every fixture the competition has.
+  matchups: Matchup[];
   serverNow: string;
 }
 

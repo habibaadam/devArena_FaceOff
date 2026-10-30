@@ -293,6 +293,7 @@ model Competition {
   participants CompetitionParticipant[]
   teams        Team[]
   scoreEvents  ScoreEvent[]
+  matchups     Matchup[]
 
   @@index([state])
   @@map("competitions")
@@ -334,6 +335,8 @@ model Team {
   captain      User              @relation("TeamCaptain", fields: [captainId], references: [id])
   members      TeamMember[]
   scoreEvents  ScoreEvent[]
+  matchupsAsA  Matchup[]         @relation("MatchupTeamA")
+  matchupsAsB  Matchup[]         @relation("MatchupTeamB")
   joinRequests TeamJoinRequest[]
 
   @@unique([competitionId, name])
@@ -418,6 +421,7 @@ model Round {
   mcqAttempts MCQAttempt[]
   scoreEvents ScoreEvent[]
   attempts    RoundAttempt[]
+  matchups    Matchup[]
 
   @@unique([competitionId, orderIndex])
   @@index([competitionId, state])
@@ -888,4 +892,42 @@ model TeamJoinRequest {
   @@index([teamId, status])
   @@index([competitionId, userId, status])
   @@map("team_join_requests")
+}
+
+
+/// A fixture: two teams set against each other by the organizer.
+///
+/// The row records **who was paired and when, and nothing else**. Scores,
+/// margins and who is winning are all derived at read time by summing
+/// `ScoreEvent.weightedScore` for each team — which `leaderboard.service.ts`
+/// already does. Storing a result here would duplicate state that can be
+/// computed, and duplicated state eventually disagrees with itself.
+///
+/// `roundId` null means the fixture spans the whole competition rather than a
+/// single round. Teams with no opponent simply have no row: a "bye" would claim
+/// a result nobody earned.
+model Matchup {
+  id            String  @id @default(uuid()) @db.Uuid
+  competitionId String  @db.Uuid
+  roundId       String? @db.Uuid
+
+  teamAId String @db.Uuid
+  teamBId String @db.Uuid
+
+  /// Display order on the dashboard and the audience board.
+  orderIndex Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  round       Round?      @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  teamA       Team        @relation("MatchupTeamA", fields: [teamAId], references: [id], onDelete: Cascade)
+  teamB       Team        @relation("MatchupTeamB", fields: [teamBId], references: [id], onDelete: Cascade)
+
+  @@index([competitionId])
+  @@index([roundId])
+  @@index([teamAId])
+  @@index([teamBId])
+  @@map("matchups")
 }

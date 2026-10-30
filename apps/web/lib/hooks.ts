@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { useToast } from '@/components/ui/toast';
-import type { UserStats,} from './types';
+import type { UserStats, Matchup } from './types';
 import type {
   Challenge,
   Competition,
@@ -486,5 +486,30 @@ export function useMyTeams() {
     queryFn: () => api<MyTeam[]>('/teams/mine'),
     enabled: Boolean(user),
     staleTime: 60_000,
+  });
+}
+
+/// Every fixture in a competition, optionally narrowed to one round.
+export function useMatchups(competitionId: string, roundId?: string) {
+  return useQuery({
+    queryKey: ['matchups', competitionId, roundId ?? 'all'],
+    queryFn: () =>
+      api<Matchup[]>(
+        `/competitions/${competitionId}/matchups${roundId ? `?roundId=${roundId}` : ''}`,
+      ),
+    enabled: Boolean(competitionId),
+  });
+}
+
+/// The viewer's own fixture, or null. Null is an ordinary answer — with an odd
+/// number of teams somebody is unpaired — so it is not an error state.
+export function useMyMatchup(competitionId: string, roundId?: string) {
+  return useQuery({
+    queryKey: ['matchup', 'mine', competitionId, roundId ?? 'all'],
+    queryFn: () =>
+      api<Matchup | null>(
+        `/competitions/${competitionId}/matchups/mine${roundId ? `?roundId=${roundId}` : ''}`,
+      ),
+    enabled: Boolean(competitionId),
   });
 }

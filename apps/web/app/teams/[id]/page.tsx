@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
+import { TeamFixtures } from '@/components/team-fixtures';
 import { TeamJoinRequests } from '@/components/team-join-requests';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -252,6 +253,11 @@ function TeamView({ id }: { id: string }) {
           </>
         }
       />
+
+      {/* First thing on the page after the header. Who the team is up against
+          is the question people open this page to answer, and it holds
+          whether or not anything is running. */}
+      {isMember && <TeamFixtures teamId={team.id} competitionId={team.competitionId} />}
 
       {/* Above the invite code: a captain with people waiting should answer them
           before reaching for the code. */}
