@@ -32,7 +32,11 @@ export function Monogram({ size = 24, className }: { size?: number; className?: 
   );
 }
 
-/// The Face-Off lockup: the logo, optionally followed by the wordmark.
+/// The devArena lockup: the logo, optionally followed by the wordmark.
+///
+/// devArena is the platform. "Software Engineering Face-Off" is a competition
+/// running on it, so the chrome says devArena and the competition keeps its own
+/// name wherever it appears as content.
 ///
 /// `next/image` matters here — the source is a 1216px asset drawn at 28px, so a
 /// plain <img> would ship 646KB to every visitor.
@@ -52,7 +56,7 @@ export function BrandMark({
       <Image
         src="/icon.png"
         // Decorative when the wordmark is beside it, or it is announced twice.
-        alt={showWordmark ? '' : 'Face-Off'}
+        alt={showWordmark ? '' : 'devArena'}
         width={size}
         height={size}
         priority={priority}
@@ -62,7 +66,7 @@ export function BrandMark({
       {showWordmark && (
         // Body stack at text-sm, not font-display: the display face sits on a
         // different baseline from the nav links beside it.
-        <span className="text-sm font-semibold tracking-tight">Face-Off</span>
+        <span className="text-sm font-semibold tracking-tight">devArena</span>
       )}
     </span>
   );
