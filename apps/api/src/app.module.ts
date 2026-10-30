@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { CompetitionsModule } from './competitions/competitions.module';
 import { TeamsModule } from './teams/teams.module';
+import { MatchupsModule } from './matchups/matchups.module';
 import { RoundsModule } from './rounds/rounds.module';
 import { ChallengesModule } from './challenges/challenges.module';
 import { ImportModule } from './challenges/import/import.module';
@@ -25,9 +26,17 @@ import { RolesGuard } from './auth/guards/roles.guard';
 import { OriginGuard } from './auth/guards/origin.guard';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
+import { createObserveModule } from '@nestjs/observe';
+
+export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    ObserveModule.forRoot({
+      appKey: process.env.OBSERVE_APP_KEY,
+      appSecret: process.env.OBSERVE_APP_SECRET,
+      serviceId: 'devarenafaceoff',
+    }),
     AppConfigModule,
     PrismaModule,
     // In-memory storage is deliberate: Redis is reserved for BullMQ so the
@@ -51,6 +60,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     UsersModule,
     CompetitionsModule,
     TeamsModule,
+    MatchupsModule,
     RoundsModule,
     ChallengesModule,
     ImportModule,

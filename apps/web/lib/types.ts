@@ -415,3 +415,22 @@ export type UserStats = {
     competitionName: string;
   } | null;
 };
+
+/// One side of a fixture. Score and solved are derived at read time from the
+/// same score events the leaderboard sums, never stored on the matchup.
+export interface MatchupSide {
+  teamId: string;
+  name: string;
+  avatarUrl: string | null;
+  members: number;
+  score: number;
+  solved: number;
+}
+
+export interface Matchup {
+  id: string;
+  roundId: string | null;
+  orderIndex: number;
+  a: MatchupSide;
+  b: MatchupSide;
+}

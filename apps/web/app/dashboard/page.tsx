@@ -5,6 +5,7 @@ import { AuthGate } from '@/components/auth-gate'
 import { Shell } from '@/components/shell'
 import { SkeletonRows } from '@/components/ui/skeleton'
 import { TeamCard } from '@/components/team-card'
+import { MyMatchup } from '@/components/my-matchup'
 import { VerifyBanner } from '@/components/verify-banner'
 import { CompetitionRow } from '@/components/competition-card'
 import { CompetitionCarousel } from '@/components/competition-carousel'
@@ -312,6 +313,10 @@ function DashboardContent() {
                                 {/* Directly under the competition: during an event this is the
                     only panel anyone is actually reading. */}
                                 <LiveNow competitionId={teamCompetitionId} />
+                                {/* Directly beneath the live round, because the fixture is a
+                    property of the round being played. Renders nothing for
+                    anyone not in a team. */}
+                                <MyMatchup competitionId={teamCompetitionId} />
                                 {/* Beneath, not above. A team is a detail of the competition, and
                     it used to sit on top of the thing it belongs to. */}
                                 <TeamCard competitionId={teamCompetitionId} />

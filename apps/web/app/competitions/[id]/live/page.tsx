@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ChevronUp, Circle, Users } from 'lucide-react';
 import { Providers } from '@/components/providers';
 import { useQuery } from '@tanstack/react-query';
+import { MatchupCard } from '@/components/matchup-card';
 import {
   publicApi,
   type EventsPayload,
@@ -307,6 +308,22 @@ function Display({ slug }: { slug: string }) {
       {live.data?.field && (
         <section className="mt-8 border-y border-line py-7 xl:mt-10 xl:py-9">
           <Field field={live.data.field} />
+        </section>
+      )}
+
+      {(live.data?.matchups.length ?? 0) > 0 && (
+        <section className="mt-8 xl:mt-10">
+          <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-faint xl:text-[13px]">
+            {round ? `Head to head · ${round.name}` : 'The card'}
+          </h2>
+          {/* Three across on a projector, one on a phone. The card itself is
+              sized to a dashboard panel, and at three columns on a 1080p
+              display that is about the width it wants. */}
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {live.data?.matchups.map((matchup) => (
+              <MatchupCard key={matchup.id} matchup={matchup} live={Boolean(round)} />
+            ))}
+          </div>
         </section>
       )}
 

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CompetitionState, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
+import { MatchupsService } from '../matchups/matchups.service';
 
 /// How many scoring events the ticker asks for when it has no cursor.
 const EVENT_PAGE = 20;
@@ -11,6 +12,7 @@ export class PublicService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leaderboard: LeaderboardService,
+    private readonly matchups: MatchupsService,
   ) {}
 
   /// Resolves a slug to a competition, but only one that has been opened to the
@@ -100,6 +102,15 @@ export class PublicService {
       rounds,
       currentRound: current,
       field: current ? await this.field(competition.id, current.id) : null,
+      // Carried inside this payload rather than served from a route of its own.
+      // The audience page polls every 3 seconds, and UserThrottlerGuard keys
+      // anonymous callers by IP — so a venue behind one NAT shares a single
+      // bucket. A second poll loop would halve the number of spectators the
+      // room can hold before the throttle trips.
+      matchups: await this.matchups.list(
+        competition.id,
+        current ? current.id : undefined,
+      ),
       serverNow: new Date(),
     };
   }

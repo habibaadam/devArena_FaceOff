@@ -31,6 +31,7 @@ import {
 import { useToast } from '@/components/ui/toast';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CompetitionSettings } from '@/components/competition-settings';
+import { MatchupPlanner } from '@/components/matchup-planner';
 
 interface ChallengeRow {
   id: string;
@@ -940,6 +941,10 @@ function ManageCompetition({ id }: { id: string }) {
           </ul>
         )}
       </section>
+
+      <div className="mt-5">
+        <MatchupPlanner competition={data} />
+      </div>
     </>
   );
 }
