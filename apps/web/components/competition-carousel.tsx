@@ -86,6 +86,41 @@ function RoundStrip({
   );
 }
 
+/// Short tab labels that still tell the competitions apart.
+///
+/// Truncation is the whole problem a tab row has: "Software Engineering
+/// Face-Off" and "Software Engineering Face-Off — Season 1" both clip to
+/// "Software Engineeri…", so the one thing the reader needs is the first thing
+/// cut. Dropping the shared opening words puts the difference at the front
+/// instead, where it survives.
+///
+/// Whole words only, and backed off until every label still has something in
+/// it — strip "Software Engineering Face-Off" entirely and one of these two
+/// becomes empty. Falls back to the full names whenever that cannot be done,
+/// which includes the ordinary case of names with nothing in common.
+export function tabLabels(names: string[]): string[] {
+  if (names.length < 2) return names;
+
+  const words = names.map((name) => name.split(/\s+/).filter(Boolean));
+  const shortest = Math.min(...words.map((w) => w.length));
+
+  let shared = 0;
+  while (shared < shortest && words.every((w) => w[shared] === words[0][shared])) {
+    shared += 1;
+  }
+
+  // Leave at least one word on the shortest name, so no label comes back empty.
+  const drop = Math.min(shared, shortest - 1);
+  if (drop < 1) return names;
+
+  return words.map(
+    (w, i) =>
+      // A name that began with a separator after the shared words — "— Season
+      // 1" — would otherwise lead with punctuation.
+      w.slice(drop).join(' ').replace(/^[\s\u2013\u2014\-:·|]+/, '').trim() || names[i],
+  );
+}
+
 function Slide({
   competition,
   active,
@@ -245,17 +280,31 @@ export function CompetitionCarousel({
 
   // Autoplay stops for reduced motion, for a single slide, and while the
   // participant is reading this one — hovering, focusing or mid-swipe.
+  // Phones get no autoplay. The tab row makes the choice explicit, and a tab
+  // that reselects itself every seven seconds reads as a bug rather than as a
+  // tour. Measured in an effect, so the first render is identical on server and
+  // client and only the timer depends on width.
+  const [wide, setWide] = useState(false);
   useEffect(() => {
-    if (!many || paused || reduceMotion) return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    setWide(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setWide(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!many || paused || reduceMotion || !wide) return;
     const timer = setInterval(() => setIndex((i) => (i + 1) % count), ADVANCE_MS);
     return () => clearInterval(timer);
-  }, [many, paused, reduceMotion, count]);
+  }, [many, paused, reduceMotion, wide, count]);
 
   if (count === 0) return null;
 
   // The index can briefly point past the end: the list shrinks during render
   // and the effect that resets it runs afterwards.
   const showing = competitions[index] ?? competitions[0];
+  const labels = tabLabels(competitions.map((c) => c.name));
 
   return (
     <section
@@ -292,6 +341,43 @@ export function CompetitionCarousel({
           as something that did not fit. Switching still works — the dots below,
           and the swipe handler on the section. */}
       <div className="sm:hidden">
+        {many && (
+          // Wraps rather than scrolls. A scrolling tab strip would put the
+          // sideways movement straight back, and with two or three
+          // competitions each tab gets half the screen — enough for a label
+          // the shared prefix has already been taken off.
+          <div role="tablist" aria-label="Competitions" className="mb-2 flex flex-wrap gap-1.5">
+            {competitions.map((c, i) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={i === index}
+                // The visible label is shortened; the full name goes to screen
+                // readers, which have no width to run out of.
+                aria-label={c.name}
+                onClick={() => go(i)}
+                className={cn(
+                  'min-w-0 flex-1 basis-[42%] truncate rounded-full border px-3 py-2 font-mono text-[11px] font-semibold tracking-[0.04em] transition-colors',
+                  i === index
+                    ? 'border-brand bg-brand text-white'
+                    : 'border-line bg-surface-1 text-ink-faint hover:text-ink',
+                )}
+              >
+                {c.state === 'LIVE' && (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'mr-1.5 inline-block size-1.5 rounded-full align-middle',
+                      i === index ? 'bg-white' : 'bg-live',
+                    )}
+                  />
+                )}
+                {labels[i]}
+              </button>
+            ))}
+          </div>
+        )}
         <Slide competition={showing} active />
       </div>
 
@@ -312,8 +398,10 @@ export function CompetitionCarousel({
         </div>
       </div>
 
+      {/* Hidden on a phone: the tab row above already says which competition is
+          showing, and two controls for one value is one too many. */}
       {many && (
-        <div className="mt-3 flex items-center justify-center gap-2">
+        <div className="mt-3 hidden items-center justify-center gap-2 sm:flex">
           {competitions.map((c, i) => (
             <button
               key={c.id}
