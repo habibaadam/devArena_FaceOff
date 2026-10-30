@@ -326,6 +326,10 @@ export function CompetitionCarousel({
         if (e.key === 'ArrowRight') { e.preventDefault(); go(index + 1); }
         if (e.key === 'ArrowLeft') { e.preventDefault(); go(index - 1); }
       }}
+      // Horizontal drags here belong to the carousel, not to the page. Without
+      // this the browser may treat the same gesture as a pan, which is what
+      // made a swipe on the carousel start the whole layout moving.
+      style={{ touchAction: 'pan-y' }}
       onTouchStart={(e) => {
         setPaused(true);
         touchStartX.current = e.touches[0].clientX;
@@ -365,7 +369,14 @@ export function CompetitionCarousel({
                 aria-label={c.name}
                 onClick={() => go(i)}
                 className={cn(
-                  'min-w-0 flex-1 basis-[42%] truncate rounded-full border px-3 py-2 font-mono text-[11px] font-semibold tracking-[0.04em] transition-colors',
+                  // Exactly two per row, by arithmetic rather than by growth:
+                  // half the row minus half the 6px gap. `flex-1` was fighting
+                  // `basis-[42%]` — both set flex-basis, and which won came
+                  // down to the order Tailwind emitted them, so the pair could
+                  // total more than the row and the second tab ran off the
+                  // edge. A third competition now wraps to a second line
+                  // instead of squeezing three onto one.
+                  'min-w-0 grow basis-[calc(50%-0.1875rem)] truncate rounded-full border px-2.5 py-2 font-mono text-[11px] font-semibold tracking-[0.04em] transition-colors',
                   i === index
                     ? 'border-brand bg-brand text-white'
                     : 'border-line bg-surface-1 text-ink-faint hover:text-ink',
