@@ -456,11 +456,15 @@ export class TeamsService {
     /// Every team this participant belongs to, most relevant first, so a caller
     /// never has to guess which competition to ask about.
     async myTeams(userId: string) {
+        // Every team, archived competitions included.
+        //
+        // They used to be filtered out, which made the sidebar disagree with
+        // the rest of the app: `findOne` has no such filter, so a member could
+        // open their team from a notification, read the whole roster, and still
+        // have no link to it in the nav. The ordering below is what keeps
+        // archived teams from getting in the way, rather than hiding them.
         const memberships = await this.prisma.teamMember.findMany({
-            where: {
-                userId,
-                team: { competition: { state: { not: CompetitionState.ARCHIVED } } },
-            },
+            where: { userId },
             orderBy: { joinedAt: 'desc' },
             select: {
                 team: {
@@ -475,9 +479,16 @@ export class TeamsService {
             },
         })
 
-        const rank: Partial<Record<CompetitionState, number>> = {
+        /// Complete on purpose, with no fallback: every state has a defined
+        /// place, so adding one to the enum is a type error here rather than a
+        /// silent tie. Most urgent first — a competition being played outranks
+        /// one taking entries, which outranks anything already over.
+        const rank: Record<CompetitionState, number> = {
             [CompetitionState.LIVE]: 0,
             [CompetitionState.REGISTRATION]: 1,
+            [CompetitionState.DRAFT]: 2,
+            [CompetitionState.COMPLETED]: 3,
+            [CompetitionState.ARCHIVED]: 4,
         }
 
         return memberships
@@ -489,7 +500,9 @@ export class TeamsService {
                 competitionName: team.competition.name,
                 competitionState: team.competition.state,
             }))
-            .sort((a, b) => (rank[a.competitionState] ?? 9) - (rank[b.competitionState] ?? 9))
+            // Stable, so within one state the `joinedAt: desc` the database
+            // applied still holds and the newest team comes first.
+            .sort((a, b) => rank[a.competitionState] - rank[b.competitionState])
     }
 
     /// The requesting participant's team for a competition, or null. Used by the UI

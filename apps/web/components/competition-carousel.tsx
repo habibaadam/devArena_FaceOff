@@ -104,7 +104,12 @@ function Slide({
       // does not travel through three hidden slides to reach the page below.
       aria-hidden={!active}
       inert={!active}
-      className="w-full shrink-0"
+      // min-w-0 matters here: a flex item's automatic minimum size is its
+      // min-content width, so without it `shrink-0` lets a long competition
+      // name or an unbreakable word make the slide WIDER than the viewport.
+      // The track is clipped, so that shows up as a cut-off card rather than
+      // as a scrollbar — which is why it reads as "the carousel overflows".
+      className="w-full min-w-0 shrink-0"
     >
       <div
         className={cn(
@@ -126,7 +131,12 @@ function Slide({
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3.5 p-4 sm:gap-y-4 sm:p-6">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <h2 className="text-2xl leading-tight">{competition.name}</h2>
+                {/* break-words is the other half of the slide's min-w-0: a long
+                    competition name with no space in it would otherwise set the
+                    slide's min-content width and push it past the screen. */}
+                <h2 className="min-w-0 break-words text-xl leading-tight sm:text-2xl">
+                  {competition.name}
+                </h2>
                 <CompetitionStateBadge state={competition.state} />
               </div>
 
@@ -243,6 +253,10 @@ export function CompetitionCarousel({
 
   if (count === 0) return null;
 
+  // The index can briefly point past the end: the list shrinks during render
+  // and the effect that resets it runs afterwards.
+  const showing = competitions[index] ?? competitions[0];
+
   return (
     <section
       aria-roledescription={many ? 'carousel' : undefined}
@@ -269,9 +283,22 @@ export function CompetitionCarousel({
         if (Math.abs(dx) > SWIPE_THRESHOLD_PX) go(index + (dx < 0 ? 1 : -1));
       }}
     >
-      {/* overflow-hidden clips the off-screen slides; the track itself is the
-          only thing that moves. */}
-      <div className="overflow-hidden">
+      {/* Phone: the showing competition on its own, with no flex track and no
+          transform. A sliding track puts every other slide off to the right of
+          the viewport, which is correct but leaves the layout one missing
+          `min-w-0` away from dragging the whole page sideways. Rendering one
+          card removes that possibility rather than containing it, and a card
+          sized to the screen reads as deliberate where a swipeable strip reads
+          as something that did not fit. Switching still works — the dots below,
+          and the swipe handler on the section. */}
+      <div className="sm:hidden">
+        <Slide competition={showing} active />
+      </div>
+
+      {/* Tablet up: the sliding track, where there is room for the motion to
+          mean something. overflow-hidden clips the off-screen slides; the track
+          itself is the only thing that moves. */}
+      <div className="hidden overflow-hidden sm:block">
         <div
           className={cn(
             'flex',
