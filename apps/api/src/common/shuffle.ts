@@ -46,3 +46,36 @@ export function relabel<T extends { label: string }>(options: T[]): T[] {
     label: LABELS[index] ?? option.label,
   }));
 }
+
+/// Presents a challenge's MCQ options in a per-viewer order, relabelled by
+/// position.
+///
+/// Both halves matter. Shuffling alone is not enough: if each option kept its
+/// stored label, every viewer's "B" would still be the same option and "the
+/// answer is B" would transfer intact. Reassigning A-D by the viewer's own
+/// ordering is what makes a shared letter meaningless.
+///
+/// Purely presentational — grading resolves the correct option by id, so the
+/// label a participant saw can never affect their score.
+///
+/// Shared rather than private to ChallengesService because two callers need
+/// *identical* behaviour: the participant read, and the organizer round preview.
+/// A preview that shuffled by a different rule would not be showing what a
+/// participant sees, which is the only thing a preview is for.
+export function withShuffledOptions<
+  T extends {
+    mcqQuestion: { id: string; options: { id: string; label: string; text: string }[] } | null;
+  },
+>(challenge: T, viewerId: string): T {
+  if (!challenge.mcqQuestion) return challenge;
+
+  const { id, options } = challenge.mcqQuestion;
+
+  return {
+    ...challenge,
+    mcqQuestion: {
+      ...challenge.mcqQuestion,
+      options: relabel(seededShuffle(options, `${viewerId}:${id}`)),
+    },
+  };
+}

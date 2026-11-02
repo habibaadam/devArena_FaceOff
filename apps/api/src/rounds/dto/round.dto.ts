@@ -35,10 +35,15 @@ export class CreateRoundDto {
   @IsEnum(RoundType)
   type!: RoundType;
 
+  /// Optional, and a preference rather than a command: RoundsService.create
+  /// appends after the last round when this is omitted or already taken. The
+  /// index is unique per competition and nothing can change it later, so
+  /// rejecting a clash would leave the organizer guessing at a free number.
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(50)
-  orderIndex!: number;
+  orderIndex?: number;
 
   @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)

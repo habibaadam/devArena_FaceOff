@@ -15,7 +15,8 @@ import { useToast } from '@/components/ui/toast';
 import { ApiError, apiUrl } from '@/lib/api';
 import { api } from '@/lib/api';
 import {
-  CATEGORIES,
+  CATEGORY_OPTIONS,
+  DEFAULT_MCQ_CATEGORY,
   DIFFICULTIES,
   asOptions,
   matchCategory,
@@ -173,7 +174,7 @@ function DraftCard({
 function ImportContent() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [bulk, setBulk] = useState({ category: CATEGORIES[1], difficulty: 'EASY', points: 10 });
+  const [bulk, setBulk] = useState({ category: DEFAULT_MCQ_CATEGORY, difficulty: 'EASY', points: 10 });
   const [created, setCreated] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
@@ -386,7 +387,7 @@ function ImportContent() {
                 <div className="mt-3 grid gap-4 sm:grid-cols-3">
                   <SelectField
                     label="Category"
-                    options={asOptions(CATEGORIES)}
+                    options={CATEGORY_OPTIONS}
                     value={bulk.category}
                     onChange={(e) => setBulk({ ...bulk, category: e.target.value as typeof bulk.category })}
                   />

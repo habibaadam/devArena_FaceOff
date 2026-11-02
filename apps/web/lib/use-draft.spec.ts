@@ -1,4 +1,4 @@
-import { clearDraft, draftKey } from './use-draft';
+import { clearDraft, draftKey, resolveDraftKey } from './use-draft';
 
 describe('draftKey', () => {
   // A shared machine at a venue is the normal case, not an edge case. Without
@@ -70,5 +70,34 @@ describe('clearDraft', () => {
     });
 
     expect(() => clearDraft('u1', 'c1', 'PYTHON')).not.toThrow();
+  });
+});
+
+describe('resolveDraftKey', () => {
+  const base = { userId: 'user-a', challengeId: 'ch-1', language: 'PYTHON', persist: true };
+
+  it('returns a key when everything is present', () => {
+    expect(resolveDraftKey(base)).toBe(draftKey('user-a', 'ch-1', 'PYTHON'));
+  });
+
+  // The organizer round preview. Keys include the user id but not the round, so
+  // an organizer previewing a challenge they have also drafted code for as a
+  // participant would otherwise overwrite their own work — and would never find
+  // out, because the preview renders the same either way.
+  it('returns null when persistence is off', () => {
+    expect(resolveDraftKey({ ...base, persist: false })).toBeNull();
+  });
+
+  it('returns null before the user or challenge is known', () => {
+    expect(resolveDraftKey({ ...base, userId: undefined })).toBeNull();
+    expect(resolveDraftKey({ ...base, challengeId: undefined })).toBeNull();
+  });
+
+  // persist: false must win even with a full set of ids, because that is the
+  // case a future change is most likely to reintroduce by innocently passing
+  // the organizer's own id.
+  it('refuses even with a complete set of ids', () => {
+    expect(resolveDraftKey({ ...base, persist: false })).toBeNull();
+    expect(resolveDraftKey({ ...base, userId: 'organizer-1', persist: false })).toBeNull();
   });
 });

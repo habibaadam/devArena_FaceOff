@@ -10,7 +10,8 @@ import { ChallengeType, Prisma, RoundState, RoundType } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { roundEnded, roundStarted } from '../notifications/notification-templates'
-import { seededShuffle } from '../common/shuffle'
+import { seededShuffle, withShuffledOptions } from '../common/shuffle'
+import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
 import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
@@ -39,13 +40,15 @@ export class RoundsService {
 
         await this.assertWeightBudget(competitionId, null, dto.weight)
 
+        const orderIndex = await this.placeInOrder(competitionId, dto.orderIndex)
+
         return this.prisma.round.create({
             data: {
                 competitionId,
                 name: dto.name,
                 description: dto.description,
                 type: dto.type,
-                orderIndex: dto.orderIndex,
+                orderIndex,
                 weight: new Prisma.Decimal(dto.weight),
                 durationSeconds: dto.durationSeconds ?? null,
                 difficulty: dto.difficulty ?? null,
@@ -493,6 +496,116 @@ export class RoundsService {
         return { ...round, enrolled: enrolled !== null, serverNow: new Date() }
     }
 
+    /// The whole round as a participant would receive it, for an organizer, in
+    /// one request.
+    ///
+    /// Why this exists: checking a round used to mean publishing the competition,
+    /// starting the round and playing it through, which writes attempt,
+    /// submission and score rows and cannot be undone once a round is FINALIZED.
+    /// So the first person to read a question under competition conditions was a
+    /// competitor.
+    ///
+    /// Three things make it a *preview* rather than an organizer read:
+    ///
+    /// 1. It serves PARTICIPANT_CHALLENGE_SELECT unchanged. Hidden test cases,
+    ///    `isCorrect` and explanations are absent from the challenge objects.
+    ///    A screen that showed more than a participant gets could not answer
+    ///    "will a participant be confused by this", which is the only question
+    ///    it is for.
+    /// 2. It shuffles with the same helper the participant path uses, so the
+    ///    question and option order follow the same rule. Seeded on the viewer,
+    ///    so it is one representative ordering and not what any given
+    ///    participant will see.
+    /// 3. It is a parallel read, NOT a relaxation of findOneForParticipant.
+    ///    Adding a role check that skipped the LIVE and enrolment gates would
+    ///    weaken the single path that serves live competition content. This
+    ///    method never touches that path, and `GET /rounds/:id` already
+    ///    establishes the pattern of branching to a separate organizer method.
+    ///
+    /// `answerKey` is the one deliberate addition, and it is a SIBLING field,
+    /// never merged into a challenge. MCQ verdicts need `isCorrect`, which the
+    /// participant selector omits on purpose; the preview page uses the key only
+    /// to synthesize the response `POST /submissions/mcq` would have returned.
+    /// Merging it into the challenge would defeat the selector.
+    async previewForOrganizer(roundId: string, viewerId: string) {
+        // No state filter and no enrolment check: a DRAFT round in a DRAFT
+        // competition is exactly the case this exists for.
+        const round = await this.prisma.round.findUnique({
+            where: { id: roundId },
+            select: {
+                id: true,
+                competitionId: true,
+                name: true,
+                description: true,
+                type: true,
+                state: true,
+                startsAt: true,
+                endsAt: true,
+                durationSeconds: true,
+                difficulty: true,
+                allowedLanguages: true,
+                attemptLimit: true,
+                negativeMarking: true,
+                revealMode: true,
+                participationMode: true,
+                _count: { select: { challenges: true } },
+            },
+        })
+
+        if (!round) throw new NotFoundException('Round not found')
+
+        const links = await this.prisma.roundChallenge.findMany({
+            where: { roundId },
+            orderBy: { orderIndex: 'asc' },
+            select: { challengeId: true },
+        })
+
+        const ordered = seededShuffle(
+            links.map((l) => l.challengeId),
+            `${viewerId}:${roundId}`
+        )
+
+        const rows = await this.prisma.challenge.findMany({
+            where: { id: { in: ordered } },
+            select: PARTICIPANT_CHALLENGE_SELECT,
+        })
+
+        // findMany does not honour the order of an `in` filter, so the shuffled
+        // order is reapplied here. Without this the preview would show questions
+        // in database order while a participant saw them shuffled.
+        const byId = new Map(rows.map((row) => [row.id, row]))
+        const challenges = ordered
+            .map((id) => byId.get(id))
+            .filter((row): row is (typeof rows)[number] => row !== undefined)
+            .map((row) => withShuffledOptions(row, viewerId))
+
+        // Fetched separately, so the correct option never travels inside a
+        // challenge object. Only MCQ rounds have anything to put here.
+        const correct = await this.prisma.mCQOption.findMany({
+            where: { isCorrect: true, question: { challengeId: { in: ordered } } },
+            select: {
+                id: true,
+                question: { select: { challengeId: true, explanation: true } },
+            },
+        })
+
+        const answerKey = Object.fromEntries(
+            correct.map((option) => [
+                option.question.challengeId,
+                { correctOptionId: option.id, explanation: option.question.explanation },
+            ])
+        )
+
+        return {
+            ...round,
+            challenges,
+            answerKey,
+            // Mirrors findOneForParticipant so the preview page can reuse the
+            // same countdown code rather than growing a second clock.
+            serverNow: new Date(),
+        }
+    }
+
     /// The ordered challenge ids in a round, without any challenge content. A
     /// participant needs this to know what to fetch; the content itself still goes
     /// through the per-challenge authorization in ChallengesService.
@@ -572,6 +685,36 @@ export class RoundsService {
         return round
     }
 
+
+    /// Where a new round lands in the running order.
+    ///
+    /// `orderIndex` is unique per competition (`@@unique([competitionId,
+    /// orderIndex])`) and there is no way to change it after creation — it is
+    /// absent from UpdateRoundDto and no endpoint reorders rounds. So a
+    /// requested index that is already taken used to be a dead end: the insert
+    /// failed with P2002, which the exception filter renders as the generic "A
+    /// record with those values already exists" without naming the field, and
+    /// the organizer had nothing to act on. The admin form sends a literal 0
+    /// every time it mounts, so this fired on the third round of every
+    /// competition.
+    ///
+    /// Treated as a preference rather than a command: a free index is honoured,
+    /// a taken one appends after the last round. Derived from the MAX, never a
+    /// count — with rounds at 0 and 2 (one deleted in between) a count would
+    /// return 2 and collide all over again.
+    private async placeInOrder(competitionId: string, requested?: number): Promise<number> {
+        const siblings = await this.prisma.round.findMany({
+            where: { competitionId },
+            select: { orderIndex: true },
+        })
+
+        if (siblings.length === 0) return requested ?? 0
+
+        const taken = new Set(siblings.map((r) => r.orderIndex))
+        if (requested !== undefined && !taken.has(requested)) return requested
+
+        return Math.max(...siblings.map((r) => r.orderIndex)) + 1
+    }
 
     /// Round weights are fractions of the final score, so they cannot sum past 1.
     private async assertWeightBudget(
