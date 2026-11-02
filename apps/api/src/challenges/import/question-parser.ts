@@ -9,6 +9,8 @@
 /// which is why the parser prefers to emit a flagged draft over silently dropping
 /// something it half-understood.
 
+import { normaliseLines } from './text-normalise';
+
 export type DraftWarning =
   | 'WRONG_OPTION_COUNT'
   | 'NO_ANSWER_KEY'
@@ -68,7 +70,7 @@ const META = {
 const MIN_PROMPT_LENGTH = 12;
 
 export function parseQuestions(raw: string): ParseResult {
-  const lines = normalize(raw);
+  const lines = normaliseLines(raw);
 
   const questions: DraftQuestion[] = [];
   let current: Partial<DraftQuestion> & { options: DraftOption[] } = { options: [] };
@@ -132,21 +134,7 @@ export function parseQuestions(raw: string): ParseResult {
   return { questions: flagDuplicates(questions), skippedLineCount };
 }
 
-function normalize(raw: string): string[] {
-  return (
-    raw
-      // Normalise line endings and the punctuation word processors substitute,
-      // so a curly quote or an en dash does not defeat a pattern.
-      .replace(/\r\n?/g, '\n')
-      .replace(/[‘’]/g, "'")
-      .replace(/[“”]/g, '"')
-      .replace(/[–—]/g, '-')
-      .replace(/\u00a0/g, ' ')
-      .split('\n')
-      // Page numbers and running headers are noise between questions.
-      .filter((line) => !/^\s*(?:page\s+)?\d{1,3}\s*(?:of\s+\d{1,3})?\s*$/i.test(line))
-  );
-}
+
 
 function readMeta(line: string): Partial<DraftQuestion> | null {
   const answer = META.answer.exec(line);
