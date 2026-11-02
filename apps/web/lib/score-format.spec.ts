@@ -21,8 +21,8 @@ describe('formatScore', () => {
   });
 
   it('does not render NaN at a participant', () => {
-    expect(formatScore(Number.NaN)).toBe('—');
-    expect(formatScore(Number.POSITIVE_INFINITY)).toBe('—');
+    expect(formatScore(Number.NaN)).toBe('-');
+    expect(formatScore(Number.POSITIVE_INFINITY)).toBe('-');
   });
 });
 

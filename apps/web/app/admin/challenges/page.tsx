@@ -143,7 +143,7 @@ function McqForm({ onDone }: { onDone: () => void }) {
 
       <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium text-ink-dim">
-          Options — select the correct one
+          Options: select the correct one
         </legend>
         {texts.map((text, i) => (
           <div key={i} className="flex items-center gap-2.5">
@@ -531,7 +531,7 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
       <TextAreaField
         label="Bug report"
         required
-        hint="The symptom as a user would report it — not the cause. Naming the cause turns this back into an implementation task."
+        hint="The symptom as a user would report it, not the cause. Naming the cause turns this back into an implementation task."
         value={form.bugReport}
         onChange={(e) => setForm({ ...form, bugReport: e.target.value })}
       />
@@ -591,7 +591,7 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
           Context files <span className="font-normal text-ink-faint">(optional)</span>
         </legend>
         <p className="text-[13px] text-ink-faint">
-          Read-only supporting files shown alongside the bug — a schema, a config, a helper module.
+          Read-only supporting files shown alongside the bug: a schema, a config, a helper module.
           Useful when the fault is not in the file being edited.
         </p>
 

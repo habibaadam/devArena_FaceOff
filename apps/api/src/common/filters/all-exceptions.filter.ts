@@ -186,7 +186,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         // It is an availability blip, not a fault in the request, and a full
         // stack trace on every hot reload buries the errors that matter.
         this.logger.warn(
-          `Database unreachable (${error.code}) — transient if the API just restarted`,
+          `Database unreachable (${error.code}): transient if the API just restarted`,
         );
         return {
           status: HttpStatus.SERVICE_UNAVAILABLE,

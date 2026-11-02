@@ -123,7 +123,7 @@ export const envSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['RESEND_API_KEY'],
-          message: `must start with "${RESEND_KEY_PREFIX}" — store the bare key, the "Bearer " scheme is added by the mail service`,
+          message: `must start with "${RESEND_KEY_PREFIX}". Store the bare key; the "Bearer " scheme is added by the mail service`,
         });
       }
       if (!env.RESEND_FROM_ADDRESS) {
@@ -164,7 +164,7 @@ export const envSchema = z
           code: z.ZodIssueCode.custom,
           path: ['AUTH_SKIP_EMAIL_VERIFICATION'],
           message:
-            'email verification cannot be bypassed in production — unverified accounts must not compete',
+            'email verification cannot be bypassed in production. Unverified accounts must not compete',
         });
       }
       if (env.MAIL_DRIVER === 'console') {

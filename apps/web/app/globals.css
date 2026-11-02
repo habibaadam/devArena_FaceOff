@@ -818,3 +818,74 @@
 .scroll-panel:hover::-webkit-scrollbar-thumb {
   background-color: var(--color-ink-faint);
 }
+
+/* Make the code editor scroll.
+ *
+ * CodeEditor gives CodeMirror a fixed-height wrapper (52dvh on a phone, 520px
+ * from lg) and passes height="100%", which @uiw/react-codemirror turns into
+ * `.cm-editor { height: 100% }` plus `.cm-scroller { height: 100% !important }`.
+ * That is CodeMirror's documented fixed-height recipe, and it has a second half
+ * nobody added: the base theme sets only `overflow-x: auto` on .cm-scroller, so
+ * a file taller than the box could not be scrolled to. The wrapper's
+ * overflow-hidden, which is there to keep the rounded corners, then clipped it
+ * with no scrollbar and no hint that anything was below.
+ *
+ * This affected participants, not just the organizer preview: anyone whose
+ * solution ran past roughly 28 lines could not reach the bottom of their own
+ * code. */
+/* Cap the editor itself, in real units.
+ *
+ * CodeEditor set the height on a wrapper and passed height="100%" to
+ * CodeMirror, which is the documented recipe and did not work here: the
+ * percentage never resolved, so .cm-editor and .cm-scroller grew to fit the
+ * file (991px for a 45-line starter) inside a 520px overflow-hidden wrapper.
+ * The result measured scrollHeight === clientHeight === 991 — a box with
+ * nothing to scroll, visually clipped at 520. The wheel had nothing to move,
+ * while the keyboard appeared to work because moving the caret scrolls the
+ * nearest scrollable ancestor, which was the page.
+ *
+ * max-height on the editor needs no parent height to resolve against, so the
+ * editor is min(content, cap) and .cm-scroller then has real overflow. The
+ * breakpoint matches the wrapper's old lg: so the sizing is unchanged. */
+.cm-editor {
+  max-height: 52dvh;
+  min-height: 280px;
+}
+
+@media (width >= 64rem) {
+  .cm-editor {
+    max-height: 520px;
+  }
+}
+
+.cm-editor .cm-scroller {
+  /* Two class selectors, matching the specificity of CodeMirror's own scoped
+   * base theme (`.<generated> .cm-scroller`). A bare `.cm-scroller` would lose
+   * the overflow-x half of this to their rule depending on injection order;
+   * overflow-y would still apply, since they never set it, but relying on that
+   * is relying on an omission. */
+  overflow: auto;
+}
+
+/* Same reasoning as .scroll-panel: without styling, macOS hides the thumb until
+ * something is already scrolling, which is no use when the question is "can
+ * this scroll at all". Dark values only, since the editor is always dark. */
+.cm-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.cm-scroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cm-scroller::-webkit-scrollbar-thumb {
+  background-clip: padding-box;
+  background-color: #3b4261;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+.cm-scroller:hover::-webkit-scrollbar-thumb {
+  background-color: #565f89;
+}

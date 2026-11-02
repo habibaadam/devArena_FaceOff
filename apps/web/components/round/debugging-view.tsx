@@ -6,7 +6,7 @@ import { CodeEditor } from '@/components/code-editor';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { LANGUAGE_LABELS } from '@/lib/taxonomy';
+import { categoryLabel, LANGUAGE_LABELS } from '@/lib/taxonomy';
 import type { Challenge, Language } from '@/lib/types';
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -33,6 +33,7 @@ export function DebuggingView({
   autoSubmitted = false,
   verdict,
   notice,
+  timeLabel,
 }: {
   challenge: Challenge;
   languages: Language[];
@@ -49,6 +50,11 @@ export function DebuggingView({
   verdict?: ReactNode;
   /// Rendered above the editor. The preview uses it to say nothing is recorded.
   notice?: ReactNode;
+  /// Formatted time remaining, or null on an untimed round. Shown on the case
+  /// bar for the same reason the coding round shows it on its stage strip: the
+  /// round header scrolls away, and on a long bug report that happens exactly
+  /// when the clock starts to matter.
+  timeLabel?: string | null;
 }) {
   const bug = challenge.debuggingChallenge;
   if (!bug) return null;
@@ -56,29 +62,63 @@ export function DebuggingView({
   const busy = running || submitting;
   const contextFiles = Object.entries(bug.contextFiles ?? {});
 
+  // A short, stable reference for the case, taken from the challenge id rather
+  // than invented. Participants and organizers quoting "case 7F3A" are quoting
+  // the same thing, and it is short enough to say out loud.
+  const caseRef = challenge.id.replace(/-/g, '').slice(-4).toUpperCase();
+
   return (
-    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div className="min-w-0 space-y-4">
+      {/* The case bar. Everything on it is real: the reference derives from the
+          challenge id, the category is the challenge's own, and "reproducible"
+          is true exactly when reproduction cases exist. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border border-line bg-surface-2 px-3.5 py-2.5 sm:px-4">
+        <p className="font-mono text-[10.5px] uppercase tracking-[0.15em] text-live">
+          Case {caseRef}
+          <span className="text-ink-faint"> · {categoryLabel(challenge.category)}</span>
+        </p>
+        <span className="flex items-center gap-3">
+          {bug.testCases.length > 0 && (
+            <span className="border border-live/55 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-live">
+              Reproducible
+            </span>
+          )}
+          {timeLabel && (
+            <span className="font-mono text-[11px] tabular-nums text-ink-dim">
+              {timeLabel} left
+            </span>
+          )}
+        </span>
+      </div>
+
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       {/* Desktop-only scroll container, matching the coding round.
           
           Stacked on a phone this created a nested scroll area: flicking inside
           moved the bug report, flicking just outside moved the page, and
           reaching the editor meant scrolling the whole report first. */}
-      <section className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto">
-        <div className="panel hairline bracketed p-4 sm:p-5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-live">
-            Bug report
-          </p>
-          <h2 className="mt-2 text-lg">{challenge.title}</h2>
-          <p className="mt-2.5 whitespace-pre-wrap text-[15px] leading-relaxed text-ink-dim">
-            {bug.bugReport}
-          </p>
+      <section className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel">
+        <div>
+          <h2 className="text-lg leading-snug">{challenge.title}</h2>
+          {/* A rule rather than a box. The report is the complaint; the evidence
+              below it is the thing to examine, and two boxes of equal weight
+              gave no reading order. */}
+          <div className="mt-3 border-l-2 border-live pl-3.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+              Reported
+            </p>
+            <p className="mt-1.5 whitespace-pre-wrap text-[14.5px] leading-7 text-ink-dim">
+              {bug.bugReport}
+            </p>
+          </div>
         </div>
 
         {/* The failing output is the evidence. Without it this would just be a
             coding problem with unusually messy starter code. */}
         <div className="panel hairline overflow-hidden">
-          <p className="border-b border-line bg-surface-1/60 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-            Failing output
+          <p className="flex items-center gap-3 border-b border-line bg-surface-2 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-live">
+            Evidence
+            <span className="ml-auto tracking-[0.1em] text-ink-faint">as reported</span>
           </p>
           <pre className="max-h-64 overflow-auto bg-surface-0 p-4 font-mono text-[12px] leading-relaxed text-danger">
             <code>{bug.failingTestOutput}</code>
@@ -87,13 +127,16 @@ export function DebuggingView({
 
         {contextFiles.length > 0 && (
           <div className="panel hairline overflow-hidden">
-            <p className="border-b border-line bg-surface-1/60 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-              Supporting files · read only
+            <p className="border-b border-line bg-surface-2 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">
+              Exhibits · read only
             </p>
-            {contextFiles.map(([name, content]) => (
+            {contextFiles.map(([name, content], index) => (
               <details key={name} className="border-b border-line/60 last:border-0">
-                <summary className="cursor-pointer px-4 py-2.5 font-mono text-[13px] text-ink-dim hover:text-ink">
-                  {name}
+                <summary className="flex cursor-pointer items-center gap-2.5 px-4 py-2.5 font-mono text-[12.5px] text-ink-dim hover:text-ink">
+                  <span className="border border-line-bright px-1.5 text-[9px] uppercase tracking-[0.1em] text-ink-faint">
+                    EX {String.fromCharCode(65 + index)}
+                  </span>
+                  <span className="min-w-0 truncate">{name}</span>
                 </summary>
                 <pre className="max-h-56 overflow-auto bg-surface-0 p-4 font-mono text-[12px] leading-relaxed">
                   <code>{content}</code>
@@ -185,7 +228,8 @@ export function DebuggingView({
         ) : null}
 
         <AnimatePresence mode="wait">{verdict}</AnimatePresence>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

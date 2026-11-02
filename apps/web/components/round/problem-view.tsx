@@ -32,6 +32,8 @@ export function ProblemView({
   verdict,
   submitLabel = 'Submit',
   notice,
+  progress,
+  timeLabel,
 }: {
   challenge: Challenge;
   languages: Language[];
@@ -52,14 +54,58 @@ export function ProblemView({
   submitLabel?: string;
   /// Rendered above the editor. The preview uses it to say nothing is recorded.
   notice?: ReactNode;
+  /// Drives the stage strip. Derived by the caller, because only the caller
+  /// knows whether a run or a submission has happened: the verdict arrives here
+  /// as an opaque node and cannot be inspected.
+  progress?: { ran: boolean; submitted: boolean };
+  /// Formatted time remaining, or null on an untimed round.
+  timeLabel?: string | null;
 }) {
   const coding = challenge.codingChallenge;
   if (!coding) return null;
 
   const busy = running || submitting;
 
+  // Brief is always behind you once the problem has loaded. After that the
+  // furthest thing you have done decides where you are.
+  const stageIndex = progress?.submitted ? 3 : progress?.ran ? 2 : 1;
+  const stages = ['Brief', 'Build', 'Run', 'Submit'];
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+    <div className="min-w-0 space-y-4">
+      {/* Where you are, and how long is left. Both were previously only in the
+          round header, which scrolls away: on a long problem a participant lost
+          sight of the clock exactly when it started to matter. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface-2 px-3.5 py-2.5 sm:px-4">
+        {stages.map((stage, index) => (
+          <span key={stage} className="flex items-center gap-3">
+            {index > 0 && (
+              <span aria-hidden className="text-[10px] text-line-bright">
+                /
+              </span>
+            )}
+            <span
+              className={cn(
+                'font-mono text-[10px] uppercase tracking-[0.1em]',
+                index < stageIndex && 'text-brand-bright',
+                index === stageIndex && 'text-ink',
+                index > stageIndex && 'text-ink-faint',
+              )}
+              aria-current={index === stageIndex ? 'step' : undefined}
+            >
+              {stage}
+            </span>
+          </span>
+        ))}
+
+        {timeLabel && (
+          <span className="ml-auto font-mono text-[11px] tabular-nums text-ink-dim">
+            {timeLabel} left
+          </span>
+        )}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
       {/* The scroll container is desktop-only.
 
           On a phone the two panels stack, so capping the problem statement at a
@@ -68,16 +114,18 @@ export function ProblemView({
           outside moved the page, and reaching the editor meant scrolling
           through the whole problem first. Stacked, it should simply be as tall
           as it needs to be and let the page scroll. */}
-      <section className="panel hairline p-4 sm:p-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl">{challenge.title}</h2>
+      <section className="panel hairline p-4 sm:p-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-xl leading-snug">{challenge.title}</h2>
           <span className="shrink-0 text-[13px] text-ink-faint">{challenge.points} pts</span>
         </div>
 
         {/* leading-7 rather than leading-relaxed. A statement is mostly short
             numbered rules, and loose leading makes each rule float as its own
             island instead of reading as a list. */}
-        <p className="mt-3 whitespace-pre-wrap text-[15px] leading-7 text-ink-dim">
+        {/* A rule down the brief, so the contract below reads as a separate
+            kind of thing rather than more prose. */}
+        <p className="mt-3 border-l-2 border-brand pl-3.5 whitespace-pre-wrap text-[15px] leading-7 text-ink-dim">
           {coding.statement}
         </p>
 
@@ -128,28 +176,48 @@ export function ProblemView({
           </>
         )}
 
+        {/* The contract: what arrives, and what to print, side by side.
+            Previously these were stacked inside one box per case, which read as
+            two unrelated blobs. Getting the output shape wrong is the commonest
+            way to fail a scenario question, so the two are put where they can
+            be compared. */}
         {coding.testCases.length > 0 && (
-          <>
-            <h3 className="mt-5 text-[12px] uppercase tracking-[0.1em] text-ink-faint">
-              Sample tests
-            </h3>
-            <ul className="mt-2 space-y-2">
-              {coding.testCases.map((tc) => (
-                <li
-                  key={tc.id}
-                  className="rounded-lg border border-line bg-surface-0 p-3 font-mono text-[12px]"
-                >
-                  <p className="text-ink-faint">input</p>
-                  <p className="mt-0.5 whitespace-pre">{tc.stdin}</p>
-                  <p className="mt-2 text-ink-faint">expected</p>
-                  <p className="mt-0.5 whitespace-pre">{tc.expectedOutput}</p>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-[13px] text-ink-faint">
-              Your submission is also graded against hidden tests you cannot see.
+          <div className="mt-5 border border-line">
+            <p className="border-b border-line bg-surface-2 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.13em] text-ink-faint">
+              The contract
             </p>
-          </>
+
+            {coding.testCases.map((tc, index) => (
+              <div
+                key={tc.id}
+                className={cn(
+                  'grid sm:grid-cols-2',
+                  index > 0 && 'border-t border-line',
+                )}
+              >
+                <div className="min-w-0 border-b border-line p-3 sm:border-b-0 sm:border-r">
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-ink-faint">
+                    You receive
+                  </p>
+                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre font-mono text-[11.5px] leading-6 text-ink-dim scroll-panel">
+                    <code>{tc.stdin}</code>
+                  </pre>
+                </div>
+                <div className="min-w-0 p-3">
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-brand-bright">
+                    You print
+                  </p>
+                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre font-mono text-[11.5px] leading-6 text-ink-dim scroll-panel">
+                    <code>{tc.expectedOutput}</code>
+                  </pre>
+                </div>
+              </div>
+            ))}
+
+            <p className="border-t border-line px-3 py-2 text-[12.5px] text-ink-faint">
+              Hidden tests also run against your submission.
+            </p>
+          </div>
         )}
       </section>
 
@@ -210,7 +278,8 @@ export function ProblemView({
         ) : null}
 
         <AnimatePresence mode="wait">{verdict}</AnimatePresence>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

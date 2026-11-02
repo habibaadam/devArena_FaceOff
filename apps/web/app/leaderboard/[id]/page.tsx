@@ -17,7 +17,7 @@ import { cn } from '@/lib/cn';
 import { formatScore } from '@/lib/score-format';
 
 function formatTime(ms: number): string {
-  if (ms <= 0) return '—';
+  if (ms <= 0) return '-';
   const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -34,7 +34,7 @@ function RankDelta({ delta }: { delta: number | undefined }) {
   if (!delta || delta === 0) {
     return (
       <span aria-hidden className="text-ink-faint">
-        —
+        -
       </span>
     );
   }

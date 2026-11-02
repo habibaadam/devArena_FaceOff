@@ -665,7 +665,7 @@ export class RoundsService {
 
         if (round.state === RoundState.PAUSED) {
             throw new ForbiddenException(
-                'This round is paused. Hold on — the organizer will resume it shortly.'
+                'This round is paused. The organizer will resume it shortly.'
             )
         }
 
@@ -740,7 +740,7 @@ export class RoundsService {
             // one: "would total 1.5000" was reported back as "the max is 1.5".
             throw new BadRequestException(
                 `Weights must total 1.0 across a competition's rounds. ` +
-                    `The others already use ${used.toFixed(4)}, leaving ${remaining.toFixed(4)} — ` +
+                    `The others already use ${used.toFixed(4)}, leaving ${remaining.toFixed(4)}. ` +
                     `this round's ${weight} would take the total to ${total.toFixed(4)}. ` +
                     `Lower an existing round's weight to make room.`
             )

@@ -89,7 +89,7 @@ function Problem({
   // The clock, read here rather than passed down: the round is already in the
   // query cache, so this costs nothing, and the component that holds the code
   // is the only one that can submit it.
-  const { remainingMs } = useRoundClock(roundId);
+  const { remainingMs, label: timeLabel } = useRoundClock(roundId);
 
   const autoSubmitted = useAutoSubmit({
     remainingMs,
@@ -97,7 +97,7 @@ function Problem({
     // has already been submitted and is sitting with the judge.
     enabled: Boolean(code.trim()) && !submit.isPending && !submissionId,
     onFire: () => {
-      toast.success('Time is up — submitting for you', 'We sent what you had.');
+      toast.success('Time is up, submitting for you', 'We sent what you had.');
       submit.mutate();
     },
   });
@@ -119,6 +119,8 @@ function Problem({
       submitting={submit.isPending}
       error={run.error ?? submit.error}
       autoSubmitted={autoSubmitted}
+      progress={{ ran: runResults !== null, submitted: submissionId !== null }}
+      timeLabel={remainingMs !== null && remainingMs > 0 ? timeLabel : null}
       verdict={
         submissionId ? (
           <SubmissionPanel

@@ -122,7 +122,7 @@ export class AuthService {
 
     if (skipVerification) {
       this.logger.warn(
-        `AUTH_SKIP_EMAIL_VERIFICATION is on — ${user.email} was created pre-verified`,
+        `AUTH_SKIP_EMAIL_VERIFICATION is on: ${user.email} was created pre-verified`,
       );
       return { message: 'Account created. Email verification is disabled in this environment.' };
     }

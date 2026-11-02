@@ -104,7 +104,7 @@ function Entry({ round }: { round: RoundSummary }) {
   }
 
   const label = started
-    ? `Resume — ${attempted} of ${total} done`
+    ? `Resume, ${attempted} of ${total} done`
     : round.type === 'MCQ'
       ? 'Start answering'
       : 'Enter round';

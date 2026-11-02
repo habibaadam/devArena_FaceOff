@@ -33,8 +33,8 @@ type Warning =
 
 const WARNING_TEXT: Record<Warning, string> = {
   WRONG_OPTION_COUNT: 'Needs exactly four options',
-  NO_ANSWER_KEY: 'No answer in the document — pick one',
-  SHORT_PROMPT: 'Very short question — check it parsed fully',
+  NO_ANSWER_KEY: 'No answer in the document, pick one',
+  SHORT_PROMPT: 'Very short question, check it parsed fully',
   DUPLICATE_PROMPT: 'Same question appears earlier in the file',
   ANSWER_OUT_OF_RANGE: 'Answer key pointed at a missing option',
 };
@@ -116,7 +116,7 @@ function DraftCard({
 
       <fieldset className="mt-4 space-y-2">
         <legend className="mb-1 text-[13px] font-medium text-ink-dim">
-          Options — select the correct one
+          Options: select the correct one
         </legend>
 
         {LABELS.map((letter, i) => {
@@ -148,7 +148,7 @@ function DraftCard({
               </span>
               <input
                 value={option?.text ?? ''}
-                placeholder={option ? '' : 'Missing — type this option'}
+                placeholder={option ? '' : 'Missing, type this option'}
                 onChange={(e) => {
                   const options = [...draft.options];
                   options[i] = { label: letter, text: e.target.value };
@@ -271,7 +271,7 @@ function ImportContent() {
       queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
 
       if (failures.length === 0) {
-        toast.success(`Created ${ok} questions`, 'They are in the library as drafts — publish when ready.');
+        toast.success(`Created ${ok} questions`, 'They are in the library as drafts. Publish when ready.');
         setDrafts([]);
         setPreview(null);
       } else {
@@ -327,7 +327,7 @@ function ImportContent() {
           <p className="mt-6 border-t border-line pt-4 sm:pt-5 text-[13px] text-ink-faint">
             Questions must be numbered as typed text, one column, four options each.{' '}
             <span className="text-ink-dim">
-              Word&apos;s automatic list numbering does not survive extraction — type the numbers
+              Word&apos;s automatic list numbering does not survive extraction. Type the numbers
               yourself.
             </span>
           </p>

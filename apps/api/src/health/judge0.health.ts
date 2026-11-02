@@ -39,7 +39,7 @@ export class Judge0HealthIndicator {
 
       if (!workers.ok) {
         return check.down({
-          reason: 'queue backend unavailable — submissions cannot be graded',
+          reason: 'queue backend unavailable, submissions cannot be graded',
           httpStatus: workers.status,
         });
       }

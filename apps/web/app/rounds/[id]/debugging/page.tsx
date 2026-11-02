@@ -101,13 +101,13 @@ function DebuggingWorkspace({
 
   // Same contract as the coding round: the component holding the code is the
   // only one that can send it, and the round is already in the query cache.
-  const { remainingMs } = useRoundClock(roundId);
+  const { remainingMs, label: timeLabel } = useRoundClock(roundId);
 
   const autoSubmitted = useAutoSubmit({
     remainingMs,
     enabled: Boolean(code.trim()) && !submit.isPending && !submissionId,
     onFire: () => {
-      toast.success('Time is up — submitting for you', 'We sent what you had.');
+      toast.success('Time is up, submitting for you', 'We sent what you had.');
       submit.mutate();
     },
   });
@@ -129,6 +129,7 @@ function DebuggingWorkspace({
       submitting={submit.isPending}
       error={run.error ?? submit.error}
       autoSubmitted={autoSubmitted}
+      timeLabel={remainingMs !== null && remainingMs > 0 ? timeLabel : null}
       verdict={
         submissionId ? (
           <SubmissionPanel
