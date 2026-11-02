@@ -172,7 +172,7 @@ export function humanMessage(outcome: ExecutionOutcome): string {
     case ExecutionOutcome.WRONG_ANSWER:
       return 'Output did not match the expected result';
     case ExecutionOutcome.TIME_LIMIT_EXCEEDED:
-      return 'Took too long — check for an infinite loop or an inefficient algorithm';
+      return 'Took too long. Check for an infinite loop or an inefficient algorithm';
     case ExecutionOutcome.MEMORY_LIMIT_EXCEEDED:
       return 'Used too much memory';
     case ExecutionOutcome.COMPILATION_ERROR:
@@ -180,6 +180,6 @@ export function humanMessage(outcome: ExecutionOutcome): string {
     case ExecutionOutcome.RUNTIME_ERROR:
       return 'Your code crashed while running';
     case ExecutionOutcome.INTERNAL_ERROR:
-      return 'The grading service hit a problem — this is not your fault';
+      return 'The grading service hit a problem. This is not your fault';
   }
 }

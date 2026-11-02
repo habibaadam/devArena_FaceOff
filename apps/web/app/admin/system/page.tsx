@@ -178,7 +178,7 @@ function PeoplePanel() {
             <li key={user.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px]">
-                  {user.profile?.displayName ?? '—'}
+                  {user.profile?.displayName ?? '-'}
                   {!user.isActive && (
                     <span className="ml-2 text-[12px] text-danger">deactivated</span>
                   )}

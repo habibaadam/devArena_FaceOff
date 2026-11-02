@@ -110,7 +110,7 @@ describe('MailService', () => {
 
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining(
-          'Mail driver: resend — sending as Software Engineering Face-Off <noreply@akwannya-hub.org>',
+          'Mail driver: resend, sending as Software Engineering Face-Off <noreply@akwannya-hub.org>',
         ),
       );
     });

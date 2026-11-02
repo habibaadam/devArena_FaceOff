@@ -241,7 +241,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
               </div>
               {!saved && (
                 <p className="mt-2 text-[12px] text-warn">
-                  Save first — the link only works once the change is stored.
+                  Save first. The link only works once the change is stored.
                 </p>
               )}
             </div>

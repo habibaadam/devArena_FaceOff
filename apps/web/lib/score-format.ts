@@ -11,7 +11,7 @@
 /// steps of a whole challenge, and none would show three different teams all on
 /// "40%".
 export function formatScore(fraction: number): string {
-  if (!Number.isFinite(fraction)) return '—';
+  if (!Number.isFinite(fraction)) return '-';
   const pct = fraction * 100;
   // A whole number reads better than "40.0%", but a fractional one needs the
   // decimal to stay distinguishable from its neighbours.

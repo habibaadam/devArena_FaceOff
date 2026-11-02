@@ -121,9 +121,15 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
           <span aria-hidden className="hidden h-4 w-px bg-line sm:block" />
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {/* Errors used to sit here, reading COUNT(*) of every submission
+                ever recorded with status SYSTEM_ERROR. No time window, no
+                scoping: a number that only ever goes up, mostly from the
+                development period when Judge0 was unreachable and every
+                submission failed by design. A permanently red figure nobody can
+                clear teaches people to ignore the whole strip, including Live
+                and Queue, which are the two that need acting on. */}
             <Readout label="Live" value={data?.liveRounds} tone="live" />
             <Readout label="Queue" value={data?.pendingSubmissions} tone="warn" />
-            <Readout label="Errors" value={data?.failedSubmissions} tone="danger" />
             <Readout label="Entrants" value={data?.participants} />
           </div>
 

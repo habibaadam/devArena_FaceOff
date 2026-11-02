@@ -24,14 +24,18 @@ export function CodeEditor({
   );
 
   return (
-    // Height lives on the wrapper, not the editor, so it can be responsive.
+    // The wrapper only draws the border and clips the corners. The HEIGHT is a
+    // max-height on .cm-editor in globals.css, not an exact height here.
     //
-    // A fixed 440px was most of a phone's viewport, leaving no room to see the
-    // problem statement and the editor together, and it ignored a large desktop
-    // screen entirely. `dvh` rather than `vh` because mobile browser chrome
-    // shows and hides as you scroll, and `vh` would leave the editor overlapping
-    // the address bar.
-    <div className="h-[52dvh] min-h-[280px] overflow-hidden rounded-xl border border-line lg:h-[520px]">
+    // It was on this wrapper, with height="100%" passed to CodeMirror. The
+    // percentage never resolved, so the editor grew to fit the file and this
+    // wrapper clipped it: a tall box with nothing to scroll, which the mouse
+    // wheel could not move. Capping the editor itself needs no parent height to
+    // resolve against. Sizing is unchanged: 52dvh, 520px from lg, floor 280px.
+    //
+    // `dvh` rather than `vh` because mobile browser chrome shows and hides as
+    // you scroll, and `vh` would leave the editor overlapping the address bar.
+    <div className="overflow-hidden rounded-xl border border-line">
       <CodeMirror
         value={value}
         height="100%"

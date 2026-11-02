@@ -59,8 +59,8 @@ const CHALLENGE_TYPE_FOR: Record<RoundType, ChallengeType> = {
 /// touches — it decides whether anyone can register or compete — and it used to
 /// change silently from a dropdown, with no confirmation of any kind.
 const COMPETITION_TOAST: Record<string, string> = {
-  DRAFT: 'Competition moved back to draft — hidden from participants',
-  REGISTRATION: 'Registration is open — participants can join',
+  DRAFT: 'Competition moved back to draft, hidden from participants',
+  REGISTRATION: 'Registration is open, participants can join',
   LIVE: 'Competition is live',
   COMPLETED: 'Competition completed',
   ARCHIVED: 'Competition archived',
@@ -366,7 +366,7 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
         <p className="text-[14px] text-ink-faint">
           {unpublished > 0 ? (
             <>
-              {unpublished} {noun} authored but not published — publish them in the{' '}
+              {unpublished} {noun} authored but not published. Publish them in the{' '}
               <Link
                 href="/admin/challenges"
                 className="text-brand-bright underline underline-offset-4"
@@ -377,7 +377,7 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
             </>
           ) : (
             <>
-              No {noun} yet —{' '}
+              No {noun} yet.{' '}
               <Link
                 href="/admin/challenges"
                 className="text-brand-bright underline underline-offset-4"

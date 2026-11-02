@@ -86,7 +86,7 @@ export function detectKind(buffer: Buffer): DocumentKind {
   }
 
   throw new BadRequestException(
-    'That file is not a PDF or a .docx. Legacy .doc files are not supported — re-save as .docx or PDF.',
+    'That file is not a PDF or a .docx. Legacy .doc files are not supported. Re-save as .docx or PDF.',
   );
 }
 

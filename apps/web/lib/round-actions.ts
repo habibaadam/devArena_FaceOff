@@ -39,10 +39,10 @@ export const ROUND_ACTIONS: Partial<Record<RoundState, RoundAction[]>> = {
 export const TRANSITION_TOAST: Record<string, string> = {
   schedule: 'Round scheduled',
   start: 'Round is live',
-  pause: 'Round paused — participants cannot submit',
+  pause: 'Round paused, participants cannot submit',
   resume: 'Round resumed',
   end: 'Round ended',
   finalize: 'Scores finalized and locked',
-  unlock: 'Scores unlocked — correct them, then finalize again',
+  unlock: 'Scores unlocked. Correct them, then finalize again',
   archive: 'Round archived',
 };

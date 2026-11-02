@@ -21,7 +21,7 @@ export function SoloTeamNotice({ competitionId }: { competitionId: string }) {
       </p>
 
       <p className="mt-2 text-[13.5px] leading-relaxed text-ink-dim">
-        Joining an existing team first is the better move if you have the time — you can still do
+        Joining an existing team first is the better move if you have the time. You can still do
         that while the competition is running.
       </p>
 

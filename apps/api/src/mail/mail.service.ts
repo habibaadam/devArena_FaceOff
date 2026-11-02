@@ -26,8 +26,8 @@ export class MailService implements OnModuleInit {
     const driver = this.config.get('MAIL_DRIVER');
     this.logger.log(
       driver === 'console'
-        ? 'Mail driver: console — messages are logged, never delivered'
-        : `Mail driver: resend — sending as ${this.senderAddress()}`,
+        ? 'Mail driver: console. Messages are logged, never delivered'
+        : `Mail driver: resend, sending as ${this.senderAddress()}`,
     );
   }
 
