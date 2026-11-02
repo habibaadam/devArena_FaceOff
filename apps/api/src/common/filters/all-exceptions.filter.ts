@@ -130,17 +130,41 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
   }
 
+  /// `meta.target` is the colliding constraint. Postgres reports it as a string
+  /// (the index name) and other drivers as an array of field names, so both are
+  /// normalised; anything else yields undefined and the body carries no details.
+  private conflictFields(
+    error: Prisma.PrismaClientKnownRequestError,
+  ): { fields: string[] } | undefined {
+    const target = (error.meta as { target?: unknown } | undefined)?.target;
+
+    if (Array.isArray(target) && target.every((t) => typeof t === 'string')) {
+      return { fields: target as string[] };
+    }
+    if (typeof target === 'string') return { fields: [target] };
+
+    return undefined;
+  }
+
   private fromPrisma(error: Prisma.PrismaClientKnownRequestError): {
     status: number;
     code: string;
     message: string;
+    details?: unknown;
   } {
     switch (error.code) {
       case 'P2002':
+        // The message stays generic — it is the fallback for every unique
+        // constraint in the schema and must not assume a route. But a conflict
+        // that does not say WHICH field collided leaves the caller nothing to
+        // act on, so Prisma's `meta.target` is passed through as details when
+        // the driver supplies it. Additive: clients that ignore `details` see
+        // exactly what they saw before.
         return {
           status: HttpStatus.CONFLICT,
           code: 'ALREADY_EXISTS',
           message: 'A record with those values already exists',
+          details: this.conflictFields(error),
         };
       case 'P2003':
         return {

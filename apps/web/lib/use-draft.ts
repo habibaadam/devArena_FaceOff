@@ -28,6 +28,24 @@ function write(key: string, value: string): void {
   }
 }
 
+/// Which key a draft should be stored under, or `null` for "store nothing".
+///
+/// Pulled out of the hook so the decision is testable: the hook itself cannot
+/// be unit tested here (jest runs in `node` with no DOM by design), and this is
+/// the only part with a rule worth pinning. A null key makes every operation in
+/// the hook inert — no read, no write, no clear.
+export function resolveDraftKey(opts: {
+  userId: string | undefined;
+  challengeId: string | undefined;
+  language: string;
+  persist: boolean;
+}): string | null {
+  const { userId, challengeId, language, persist } = opts;
+  if (!persist) return null;
+  if (!userId || !challengeId) return null;
+  return draftKey(userId, challengeId, language);
+}
+
 export function clearDraft(userId: string, challengeId: string, language: string): void {
   try {
     window.localStorage.removeItem(draftKey(userId, challengeId, language));
@@ -48,9 +66,20 @@ export function useDraft(opts: {
   value: string;
   /// Without this the first render writes an empty string over a stored draft.
   ready: boolean;
+  /// False makes every operation inert: no read, no write, no clear.
+  ///
+  /// For the organizer round preview. Keys include the user id but not the
+  /// round, so an organizer previewing a challenge they have also drafted code
+  /// for as a participant would otherwise overwrite their own work — and would
+  /// never find out, because the preview looks the same either way.
+  ///
+  /// Passing `userId: undefined` has the same effect, since the key is then
+  /// null. This exists so the intent is written down: a later change that
+  /// innocently supplied the organizer's id would silently restore the bug.
+  persist?: boolean;
 }): { restore: () => string | null; clear: () => void } {
-  const { userId, challengeId, language, value, ready } = opts;
-  const key = userId && challengeId ? draftKey(userId, challengeId, language) : null;
+  const { userId, challengeId, language, value, ready, persist = true } = opts;
+  const key = resolveDraftKey({ userId, challengeId, language, persist });
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
