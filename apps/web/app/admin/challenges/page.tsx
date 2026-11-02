@@ -17,7 +17,10 @@ import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
   ALL_LANGUAGES,
-  CATEGORIES,
+  CATEGORY_OPTIONS,
+  categoryLabel,
+  DEFAULT_CATEGORY,
+  DEFAULT_MCQ_CATEGORY,
   DIFFICULTIES,
   LANGUAGE_LABELS,
   asOptions,
@@ -51,7 +54,7 @@ function McqForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
     title: '',
-    category: CATEGORIES[1] as string,
+    category: DEFAULT_MCQ_CATEGORY as string,
     difficulty: 'EASY' as string,
     points: 10,
     prompt: '',
@@ -104,7 +107,7 @@ function McqForm({ onDone }: { onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <SelectField
           label="Category"
-          options={asOptions(CATEGORIES)}
+          options={CATEGORY_OPTIONS}
           value={form.category}
           onChange={(e) => setForm({ ...form, category: e.target.value })}
         />
@@ -199,10 +202,12 @@ function CodingForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
     title: '',
-    category: CATEGORIES[0] as string,
+    category: DEFAULT_CATEGORY as string,
     difficulty: 'EASY' as string,
     points: 20,
     statement: '',
+    inputFormat: '',
+    outputFormat: '',
     constraints: '',
     starterCode: {} as Record<string, string>,
   });
@@ -221,6 +226,8 @@ function CodingForm({ onDone }: { onDone: () => void }) {
           difficulty: form.difficulty,
           points: Number(form.points),
           statement: form.statement,
+          ...(form.inputFormat ? { inputFormat: form.inputFormat } : {}),
+          ...(form.outputFormat ? { outputFormat: form.outputFormat } : {}),
           ...(form.constraints ? { constraints: form.constraints } : {}),
           ...(Object.keys(form.starterCode).length > 0
             ? { starterCode: form.starterCode }
@@ -255,7 +262,7 @@ function CodingForm({ onDone }: { onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <SelectField
           label="Category"
-          options={asOptions(CATEGORIES)}
+          options={CATEGORY_OPTIONS}
           value={form.category}
           onChange={(e) => setForm({ ...form, category: e.target.value })}
         />
@@ -280,6 +287,35 @@ function CodingForm({ onDone }: { onDone: () => void }) {
         required
         value={form.statement}
         onChange={(e) => setForm({ ...form, statement: e.target.value })}
+      />
+
+      {/* All three of these were accepted by the API and had no input here.
+          `constraints` was worse than missing: it sat in form state and was
+          posted, so it looked wired up while being impossible to set. Input and
+          output format are the ones that matter most for a scenario question,
+          which has no conventional shape a participant can assume. */}
+      <TextAreaField
+        label="Input format"
+        className="min-h-20 font-mono text-[13px]"
+        value={form.inputFormat}
+        onChange={(e) => setForm({ ...form, inputFormat: e.target.value })}
+        hint="What arrives on stdin, line by line. Line breaks are preserved for the participant."
+      />
+
+      <TextAreaField
+        label="Output format"
+        className="min-h-20 font-mono text-[13px]"
+        value={form.outputFormat}
+        onChange={(e) => setForm({ ...form, outputFormat: e.target.value })}
+        hint="Exactly what to print. A participant whose output is right but formatted differently still fails every test."
+      />
+
+      <TextAreaField
+        label="Constraints"
+        className="min-h-16"
+        value={form.constraints}
+        onChange={(e) => setForm({ ...form, constraints: e.target.value })}
+        hint="Bounds on the input sizes. Optional."
       />
 
       <fieldset className="space-y-3">
@@ -389,7 +425,7 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
     title: '',
-    category: CATEGORIES[0] as string,
+    category: DEFAULT_CATEGORY as string,
     difficulty: 'MEDIUM' as string,
     points: 25,
     bugReport: '',
@@ -472,7 +508,7 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <SelectField
           label="Category"
-          options={asOptions(CATEGORIES)}
+          options={CATEGORY_OPTIONS}
           value={form.category}
           onChange={(e) => setForm({ ...form, category: e.target.value })}
         />
@@ -777,7 +813,7 @@ function ChallengesContent() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px]">{challenge.title}</p>
                   <p className="text-[13px] text-ink-faint">
-                    {challenge.type} · {pretty(challenge.category)} ·{' '}
+                    {challenge.type} · {categoryLabel(challenge.category)} ·{' '}
                     {pretty(challenge.difficulty)} · {challenge.points} pts · v{challenge.version}
                   </p>
                 </div>

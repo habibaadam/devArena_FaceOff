@@ -10,22 +10,28 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Role, RoundState } from '@prisma/client';
 import { UseGuards } from '@nestjs/common';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../common/decorators';
 import { ROLE_RANK } from '../auth/guards/roles.guard';
 import { VerifiedEmailGuard } from '../auth/guards/verified-email.guard';
 import { RoundsService } from './rounds.service';
+import { RoundPreviewService } from './round-preview.service';
 import {
   CreateRoundDto,
   SetRoundChallengesDto,
   SetRoundWeightDto,
   UpdateRoundDto,
 } from './dto/round.dto';
+import { PreviewRunDto } from './dto/round-preview.dto';
 
 @Controller()
 export class RoundsController {
-  constructor(private readonly rounds: RoundsService) {}
+  constructor(
+    private readonly rounds: RoundsService,
+    private readonly previewRuns: RoundPreviewService,
+  ) {}
 
   @Post('competitions/:competitionId/rounds')
   @Roles(Role.ORGANIZER)
@@ -77,6 +83,45 @@ export class RoundsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.rounds.challengeIdsForParticipant(id, userId);
+  }
+
+  /// The round as a participant would receive it, for an organizer to read
+  /// before anyone competes on it.
+  ///
+  /// Organizer-only and read-only. It writes nothing: no attempt, no submission,
+  /// no score event. Distinct from `GET rounds/:id`, which returns the
+  /// organizer's own view of the round's configuration; this returns the
+  /// participant's view of its content.
+  @Get('rounds/:id/preview')
+  @Roles(Role.ORGANIZER)
+  preview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.rounds.previewForOrganizer(id, userId);
+  }
+
+  /// Trial run from the preview, against the visible cases only.
+  @Post('rounds/:id/preview/run')
+  @Roles(Role.ORGANIZER)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  previewRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PreviewRunDto,
+  ) {
+    return this.previewRuns.run(id, dto);
+  }
+
+  /// Graded run from the preview, against every case including hidden ones.
+  /// Persists nothing: no submission row, no score event.
+  @Post('rounds/:id/preview/submit')
+  @Roles(Role.ORGANIZER)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  previewSubmit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PreviewRunDto,
+  ) {
+    return this.previewRuns.submit(id, dto);
   }
 
   @Patch('rounds/:id')

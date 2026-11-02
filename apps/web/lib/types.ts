@@ -434,3 +434,39 @@ export interface Matchup {
   a: MatchupSide;
   b: MatchupSide;
 }
+
+/// The organizer round preview payload.
+///
+/// `challenges` carries exactly what a participant would receive, so the preview
+/// renders the same components with the same data. `answerKey` is the one
+/// addition, and it is a sibling on purpose: MCQ verdicts need the correct
+/// option, which the participant payload omits, and merging it into a challenge
+/// would mean the participant components were rendering something a participant
+/// never gets.
+export interface RoundPreview extends RoundSummary {
+  competitionId: string;
+  challenges: Challenge[];
+  answerKey: Record<string, { correctOptionId: string; explanation: string | null }>;
+  serverNow: string;
+}
+
+/// Result of a preview Run: the visible cases, with their inputs, exactly as
+/// `/submissions/code/run` returns them.
+export type PreviewRunResponse =
+  | { available: true; results: RunResult[] }
+  | { available: false; reason: string };
+
+/// Result of a preview Submit: every case graded, with hidden ones reported as
+/// verdicts only. No submission row exists, so there is no id to poll.
+export type PreviewSubmitResponse =
+  | {
+      available: true;
+      passedTests: number;
+      totalTests: number;
+      rawScore: number;
+      maxScore: number;
+      executionMs: number | null;
+      compileOutput: string | null;
+      results: { testCaseId: string; hidden: boolean; passed: boolean; message: string }[];
+    }
+  | { available: false; reason: string };

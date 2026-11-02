@@ -110,14 +110,27 @@ const CHALLENGE_NOUN: Record<RoundType, string> = {
   DEBUGGING: 'debugging challenges',
 };
 
-function NewRoundForm({ competitionId, onDone }: { competitionId: string; onDone: () => void }) {
+function NewRoundForm({
+  competitionId,
+  remainingWeight,
+  onDone,
+}: {
+  competitionId: string;
+  /// What is left of the 1.00 budget. The form opens on this rather than a flat
+  /// 0.5, which used to walk organizers into a dead end: two rounds at 0.5 spend
+  /// the whole budget, and a third round then cannot be created at any weight
+  /// until an existing one is edited down first.
+  remainingWeight: number;
+  onDone: () => void;
+}) {
   const toast = useToast();
   const [form, setForm] = useState({
     name: '',
     description: '',
     type: 'MCQ',
-    orderIndex: 0,
-    weight: 0.5,
+    // Rounded to the step the input uses, so the field never opens on a value
+    // the stepper cannot reproduce.
+    weight: Math.max(0, Math.round(remainingWeight * 20) / 20),
     revealMode: 'ON_ROUND_END',
     participationMode: 'INDIVIDUAL',
     allowedLanguages: ['PYTHON', 'JAVASCRIPT'] as string[],
@@ -137,7 +150,11 @@ function NewRoundForm({ competitionId, onDone }: { competitionId: string; onDone
           name: form.name,
           ...(form.description ? { description: form.description } : {}),
           type: form.type,
-          orderIndex: Number(form.orderIndex),
+          // orderIndex deliberately omitted: the server places the round after
+          // the last one. The form used to default it to 0 on every mount, so a
+          // third round collided with the first and the organizer got
+          // "A record with those values already exists" with no clue which
+          // field was meant.
           weight: Number(form.weight),
           revealMode: form.revealMode,
           participationMode: form.participationMode,
@@ -202,19 +219,16 @@ function NewRoundForm({ competitionId, onDone }: { competitionId: string; onDone
           onChange={(e) => setForm({ ...form, participationMode: e.target.value })}
         />
         <Field
-          label="Order"
-          type="number"
-          min={0}
-          value={form.orderIndex}
-          onChange={(e) => setForm({ ...form, orderIndex: Number(e.target.value) })}
-        />
-        <Field
           label="Weight"
           type="number"
           step="0.05"
           min={0}
           max={1}
-          hint="Share of the final score"
+          hint={
+            remainingWeight > 0
+              ? `Share of the final score. ${remainingWeight.toFixed(2)} of the 1.00 budget is unspent.`
+              : 'Share of the final score. The 1.00 budget is fully spent, so lower an existing round first.'
+          }
           value={form.weight}
           onChange={(e) => setForm({ ...form, weight: Number(e.target.value) })}
         />
@@ -697,6 +711,20 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
         </div>
 
         <div className="flex gap-2">
+          {/* Available in every state, including DRAFT. The point is to read a
+              round before anyone competes on it, which used to mean publishing
+              the competition, starting the round and playing it through —
+              writing attempt, submission and score rows that cannot be undone
+              once a round is FINALIZED. Hidden when there is nothing attached,
+              because an empty preview only prompts a support question. */}
+          {round._count.challenges > 0 && (
+            <Link href={`/admin/rounds/${round.id}/preview`}>
+              <Button size="sm" variant="secondary">
+                Preview
+              </Button>
+            </Link>
+          )}
+
           {editable && (
             <>
               <Button
@@ -920,6 +948,7 @@ function ManageCompetition({ id }: { id: string }) {
         {addingRound && (
           <div className="border-b border-line bg-surface-1/60 p-4">
             <NewRoundForm
+              remainingWeight={Math.max(0, 1 - totalWeight)}
               competitionId={id}
               onDone={() => {
                 setAddingRound(false);

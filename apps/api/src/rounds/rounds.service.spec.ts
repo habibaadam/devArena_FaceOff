@@ -573,3 +573,116 @@ describe('RoundsService — per-participant attempts', () => {
     });
   });
 });
+
+/// Regression: an organizer could not create a third round.
+///
+/// `orderIndex` is unique per competition and there is no way to change it once
+/// a round exists — it is absent from UpdateRoundDto and no endpoint reorders
+/// rounds. `create` passed the client's value through verbatim, and the admin
+/// form sends a literal 0 every time it mounts, so the third round of every
+/// competition hit `rounds_competitionId_orderIndex_key`. The filter renders
+/// that P2002 as "A record with those values already exists" without naming the
+/// field, so the organizer blamed the weights they had been editing.
+describe('RoundsService.create order placement', () => {
+  function build(siblings: { orderIndex: number; weight: number }[]) {
+    const round = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue(
+          siblings.map((s) => ({ orderIndex: s.orderIndex, weight: dec(s.weight) })),
+        ),
+      create: jest.fn().mockImplementation((args: { data: unknown }) => Promise.resolve(args.data)),
+    };
+    const prisma = {
+      competition: { findUnique: jest.fn().mockResolvedValue({ id: 'c1' }) },
+      round,
+    } as unknown as PrismaService;
+
+    return { service: makeService(prisma), round };
+  }
+
+  const dto = (over: Record<string, unknown> = {}) =>
+    ({
+      name: 'Debugging',
+      type: RoundType.DEBUGGING,
+      weight: 0.3,
+      orderIndex: 0,
+      ...over,
+    }) as never;
+
+  // The organizer's exact sequence: two rounds at 0 and 1, reweighted to leave
+  // room, then a third created with the form's default order of 0.
+  it('appends instead of colliding when the requested index is taken', async () => {
+    const { service, round } = build([
+      { orderIndex: 0, weight: 0.2 },
+      { orderIndex: 1, weight: 0.5 },
+    ]);
+
+    await service.create('c1', dto());
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderIndex: 2 }) }),
+    );
+  });
+
+  // From the MAX, never a count. With a round deleted out of the middle the
+  // indexes are 0 and 2, where a count would return 2 and collide again.
+  it('derives from the highest index, not the number of rounds', async () => {
+    const { service, round } = build([
+      { orderIndex: 0, weight: 0.2 },
+      { orderIndex: 2, weight: 0.5 },
+    ]);
+
+    await service.create('c1', dto());
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderIndex: 3 }) }),
+    );
+  });
+
+  it('honours a requested index that is still free', async () => {
+    const { service, round } = build([{ orderIndex: 0, weight: 0.2 }]);
+
+    await service.create('c1', dto({ orderIndex: 4 }));
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderIndex: 4 }) }),
+    );
+  });
+
+  it('appends when no index is requested at all', async () => {
+    const { service, round } = build([
+      { orderIndex: 0, weight: 0.2 },
+      { orderIndex: 1, weight: 0.5 },
+    ]);
+
+    await service.create('c1', dto({ orderIndex: undefined }));
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderIndex: 2 }) }),
+    );
+  });
+
+  it('starts the first round of a competition at zero', async () => {
+    const { service, round } = build([]);
+
+    await service.create('c1', dto({ orderIndex: undefined }));
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ orderIndex: 0 }) }),
+    );
+  });
+
+  // The weight budget still gates creation, and still runs before placement.
+  it('rejects a round that would push the weights past 1.0', async () => {
+    const { service, round } = build([
+      { orderIndex: 0, weight: 0.5 },
+      { orderIndex: 1, weight: 0.5 },
+    ]);
+
+    await expect(service.create('c1', dto({ weight: 0.3 }))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(round.create).not.toHaveBeenCalled();
+  });
+});

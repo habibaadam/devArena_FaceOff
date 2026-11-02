@@ -777,3 +777,44 @@
     transform: none;
   }
 }
+
+/* A panel that scrolls inside itself, with a scrollbar you can actually see.
+ *
+ * The problem-statement column on coding and debugging rounds is capped at
+ * viewport height and scrolls independently, so the editor beside it stays put.
+ * That is the right layout, and it was invisible: macOS hides overlay
+ * scrollbars until something is already scrolling, nothing here styled them,
+ * and the panel therefore read as content that had simply been cut off. The
+ * mouse wheel only moves it while the cursor is inside it, so from anywhere
+ * else on the page it looked broken.
+ *
+ * scrollbar-gutter reserves the track whether or not the thumb is showing, so
+ * text does not reflow by a few pixels the moment the panel becomes
+ * scrollable. */
+.scroll-panel {
+  scrollbar-gutter: stable;
+  /* Firefox */
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-bright) transparent;
+}
+
+.scroll-panel::-webkit-scrollbar {
+  width: 10px;
+}
+
+.scroll-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-panel::-webkit-scrollbar-thumb {
+  /* Inset by a transparent border rather than sized down, so the hit area stays
+   * the full 10px while the visible thumb reads as a slim rule. */
+  background-clip: padding-box;
+  background-color: var(--color-line-bright);
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+.scroll-panel:hover::-webkit-scrollbar-thumb {
+  background-color: var(--color-ink-faint);
+}

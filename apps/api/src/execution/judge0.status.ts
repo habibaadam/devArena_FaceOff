@@ -69,16 +69,89 @@ export function isPlatformFault(statusId: number): boolean {
 
 /// Judge0 CE language ids. Verify against `GET /languages` on the deployed
 /// instance — ids differ between Judge0 releases.
-export const LANGUAGE_IDS: Record<Language, number> = {
-  [Language.PYTHON]: 71, // Python (3.8.1)
-  [Language.JAVASCRIPT]: 63, // JavaScript (Node.js 12.14.0)
-  [Language.TYPESCRIPT]: 74, // TypeScript (3.7.4)
-  [Language.JAVA]: 62, // Java (OpenJDK 13.0.1)
-  [Language.CPP]: 54, // C++ (GCC 9.2.0)
-  [Language.C]: 50, // C (GCC 9.2.0)
-  [Language.GO]: 60, // Go (1.13.5)
-  [Language.CSHARP]: 51, // C# (Mono 6.6.0.161)
+/// Judge0 CE language ids, each paired with the name it must resolve to on the
+/// deployed instance.
+///
+/// The name is here as DATA, not as a comment. It used to be a comment, next to
+/// an instruction to verify the ids by hand against `GET /languages` — and
+/// nothing could act on either. `Judge0Client.languages()` existed with zero
+/// callers for exactly that reason.
+///
+/// Why it matters: ids are positions in one instance's language table, not
+/// stable identifiers. After a Judge0 upgrade a stale id either stops existing
+/// or, worse, points at a different language. Judge0 answers a bad id with a
+/// 4xx, which `Judge0Client.request()` turns into a deliberately non-retryable
+/// `Judge0RequestError` — so every submission in the round fails instantly and
+/// nothing warned anyone. The health check now reads this map and compares.
+///
+/// Verified against the deployed instance (CE 1.13.1) on 2026-11-01: all eight
+/// resolve to the names below.
+const JUDGE0_LANGUAGES: Record<Language, { id: number; name: string }> = {
+  [Language.PYTHON]: { id: 71, name: 'Python (3.8.1)' },
+  [Language.JAVASCRIPT]: { id: 63, name: 'JavaScript (Node.js 12.14.0)' },
+  [Language.TYPESCRIPT]: { id: 74, name: 'TypeScript (3.7.4)' },
+  [Language.JAVA]: { id: 62, name: 'Java (OpenJDK 13.0.1)' },
+  [Language.CPP]: { id: 54, name: 'C++ (GCC 9.2.0)' },
+  [Language.C]: { id: 50, name: 'C (GCC 9.2.0)' },
+  [Language.GO]: { id: 60, name: 'Go (1.13.5)' },
+  [Language.CSHARP]: { id: 51, name: 'C# (Mono 6.6.0.161)' },
 };
+
+/// What the execution path actually submits. Derived rather than written twice,
+/// so an id cannot be corrected in one place and left stale in the other.
+export const LANGUAGE_IDS: Record<Language, number> = Object.fromEntries(
+  Object.entries(JUDGE0_LANGUAGES).map(([language, { id }]) => [language, id]),
+) as Record<Language, number>;
+
+/// The family of a Judge0 language name: everything before the version
+/// parenthesis. "Python (3.8.1)" is the Python family.
+///
+/// The distinction carries the severity. A changed family means an id now points
+/// at a different language, which breaks every submission and must take the
+/// health check down. A changed version is a real change worth surfacing — the
+/// question bank is written against specific runtimes — but code still compiles
+/// and runs, so it is reported rather than treated as an outage.
+const family = (name: string): string => name.split('(')[0].trim().toLowerCase();
+
+export interface LanguageDrift {
+  language: Language;
+  id: number;
+  expected: string;
+  /// Absent when the id no longer exists on the instance at all.
+  actual: string | null;
+  kind: 'missing' | 'wrong-language' | 'version-changed';
+}
+
+/// Compares the pinned ids against an instance's `GET /languages` response.
+///
+/// Returns every disagreement, so one call reports all of them rather than
+/// stopping at the first.
+export function languageDrift(
+  live: readonly { id: number; name: string }[],
+): LanguageDrift[] {
+  const byId = new Map(live.map((entry) => [entry.id, entry.name]));
+  const drift: LanguageDrift[] = [];
+
+  for (const [language, { id, name }] of Object.entries(JUDGE0_LANGUAGES) as [
+    Language,
+    { id: number; name: string },
+  ][]) {
+    const actual = byId.get(id) ?? null;
+
+    if (actual === null) {
+      drift.push({ language, id, expected: name, actual, kind: 'missing' });
+    } else if (family(actual) !== family(name)) {
+      drift.push({ language, id, expected: name, actual, kind: 'wrong-language' });
+    } else if (actual !== name) {
+      drift.push({ language, id, expected: name, actual, kind: 'version-changed' });
+    }
+  }
+
+  return drift;
+}
+
+/// Drift that stops code running at all, as opposed to drift worth knowing.
+export const isBreaking = (drift: LanguageDrift): boolean => drift.kind !== 'version-changed';
 
 /// What a participant sees in the language picker.
 export const LANGUAGE_LABELS: Record<Language, string> = {

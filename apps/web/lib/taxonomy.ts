@@ -1,16 +1,79 @@
 /// One source of truth for challenge taxonomy. A value in the database with no
 /// label here renders as a raw enum string in front of an organizer.
 
+/// Every member of the Prisma `Category` enum, in schema order.
+///
+/// This list was short of eleven values for a while — FRONTEND_ENGINEERING,
+/// APIS, TESTING, DEBUGGING, PERFORMANCE and the rest. The effect was not a
+/// missing dropdown entry but a silent one: `matchCategory('FRONTEND_ENGINEERING')`
+/// found no exact match, found no prefix match, returned null, and an import
+/// fell back to whatever bulk default happened to be selected. Questions landed
+/// in the wrong category with no warning anywhere.
+///
+/// taxonomy.spec.ts now reads schema.prisma and fails if the two drift again.
+/// A comment asking the next person to remember is exactly what failed the
+/// first time, so the check is a test rather than a note.
 export const CATEGORIES = [
   'PROGRAMMING_FUNDAMENTALS',
   'ALGORITHMS',
   'DATA_STRUCTURES',
   'BACKEND_ENGINEERING',
+  'FRONTEND_ENGINEERING',
+  'APIS',
   'DATABASES_SQL',
+  'DEBUGGING',
+  'TESTING',
   'GIT_GITHUB',
+  'DEVOPS',
+  'CLOUD',
+  'SECURITY',
+  'SYSTEM_DESIGN',
+  'SOFTWARE_ARCHITECTURE',
+  'ENGINEERING_PRACTICES',
+  'PERFORMANCE',
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];
+
+/// Written out rather than derived by de-snake-casing, which produces
+/// "Databases sql", "Git github", "Apis" and "Devops".
+///
+/// Typed as a complete `Record<Category, string>` on purpose: adding a value to
+/// CATEGORIES without a label here is a compile error. That covers drift
+/// *within* this file; the spec covers drift against the schema.
+export const CATEGORY_LABELS: Record<Category, string> = {
+  PROGRAMMING_FUNDAMENTALS: 'Programming fundamentals',
+  ALGORITHMS: 'Algorithms',
+  DATA_STRUCTURES: 'Data structures',
+  BACKEND_ENGINEERING: 'Backend engineering',
+  FRONTEND_ENGINEERING: 'Frontend engineering',
+  APIS: 'APIs',
+  DATABASES_SQL: 'Databases & SQL',
+  DEBUGGING: 'Debugging',
+  TESTING: 'Testing',
+  GIT_GITHUB: 'Git & GitHub',
+  DEVOPS: 'DevOps',
+  CLOUD: 'Cloud',
+  SECURITY: 'Security',
+  SYSTEM_DESIGN: 'System design',
+  SOFTWARE_ARCHITECTURE: 'Software architecture',
+  ENGINEERING_PRACTICES: 'Engineering practices',
+  PERFORMANCE: 'Performance',
+};
+
+/// Select options with the written labels. Use this rather than
+/// `asOptions(CATEGORIES)`, which falls back to the derived spelling.
+export const CATEGORY_OPTIONS: { value: Category; label: string }[] = CATEGORIES.map((value) => ({
+  value,
+  label: CATEGORY_LABELS[value],
+}));
+
+/// Form defaults, named rather than indexed. `CATEGORIES[0]` and `[1]` were
+/// correct while the list was hand-ordered, but the order now follows the
+/// schema — so a reordered enum would silently change which category a form
+/// opens on.
+export const DEFAULT_CATEGORY: Category = 'PROGRAMMING_FUNDAMENTALS';
+export const DEFAULT_MCQ_CATEGORY: Category = 'ALGORITHMS';
 
 /// Must match the Prisma `Difficulty` enum exactly.
 ///
@@ -34,9 +97,25 @@ export const label = (value: string): string =>
 export const asOptions = (values: readonly string[]) =>
   values.map((value) => ({ value, label: label(value) }));
 
+/// A category's written label, for values that arrive from the API as plain
+/// strings rather than as the `Category` union.
+///
+/// Falls back to the derived spelling rather than rendering `undefined`, which
+/// is the behaviour this file's opening comment promises: a value in the
+/// database with no label here shows as a raw enum string in front of an
+/// organizer. Ugly, but legible, and it cannot crash the list.
+export const categoryLabel = (value: string): string =>
+  CATEGORY_LABELS[value as Category] ?? label(value);
+
 /// Maps free text from an imported document onto an enum value. Forgiving,
 /// because papers say "Algorithms"; returns null rather than guessing, so an
 /// unrecognised category falls back to the organizer's bulk selection.
+///
+/// Prefix matching is order-dependent, and the list is now seventeen long
+/// rather than six. The one ambiguity worth knowing: "Data" reaches
+/// DATA_STRUCTURES rather than DATABASES_SQL, because it comes first in schema
+/// order. That is the likelier reading of the bare word, and "Databases"
+/// reaches DATABASES_SQL as you would expect — both are pinned in the spec.
 export function matchCategory(input: string | null): Category | null {
   if (!input) return null;
 
@@ -52,6 +131,23 @@ export function matchCategory(input: string | null): Category | null {
   return partial ?? null;
 }
 
+/// Exact enum matching, for the coding-question importer.
+///
+/// Separate from matchCategory on purpose. Forgiving matching is right for a
+/// prose document somebody typed by hand, and wrong for a field whose delivery
+/// format spells out the literal enum name: there, a near-miss means the author
+/// made a mistake and should be told, not quietly resolved to a neighbour.
+/// Returns null so the caller can raise UNKNOWN_CATEGORY.
+export function exactCategory(input: string | null): Category | null {
+  if (!input) return null;
+
+  const candidate = input.trim().toUpperCase();
+  return CATEGORIES.find((c) => c === candidate) ?? null;
+}
+
+/// Already exact — it upper-cases and then compares whole strings, with no
+/// prefix fallback. So there is no `exactDifficulty` counterpart to
+/// `exactCategory`; the coding importer can call this one directly.
 export function matchDifficulty(input: string | null): Difficulty | null {
   if (!input) return null;
 
