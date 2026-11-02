@@ -329,7 +329,7 @@ function McqResultsView({ data }: { data: McqResults }) {
   return (
     <>
       <header className="mb-6">
-        <h1 className="text-3xl">{data.round.name} — results</h1>
+        <h1 className="text-3xl">{data.round.name} results</h1>
         <p className="mt-1.5 text-[15px] text-ink-dim">
           You scored <strong className="text-ink">{data.earned}</strong> of {data.available} points.
         </p>

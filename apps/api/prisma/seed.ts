@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     update: {},
     create: {
       slug: 'faceoff-season-1',
-      name: 'Software Engineering Face-Off — Season 1',
+      name: 'Software Engineering Face-Off: Season 1',
       description: 'Two rounds: Knowledge Arena, then Code Sprint.',
       state: CompetitionState.REGISTRATION,
     },
@@ -229,7 +229,7 @@ async function main(): Promise<void> {
     update: {},
     create: {
       competitionId: competition.id,
-      name: 'Round 1 — Knowledge Arena',
+      name: 'Round 1: Knowledge Arena',
       description: 'Multiple-choice questions across the core categories.',
       type: RoundType.MCQ,
       orderIndex: 0,
@@ -242,7 +242,7 @@ async function main(): Promise<void> {
     update: {},
     create: {
       competitionId: competition.id,
-      name: 'Round 2 — Code Sprint',
+      name: 'Round 2: Code Sprint',
       description: 'Timed programming problems graded against hidden tests.',
       type: RoundType.CODING,
       orderIndex: 1,

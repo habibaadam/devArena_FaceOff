@@ -276,7 +276,7 @@ function Display({ slug }: { slug: string }) {
       <header className="flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0">
           <h1 className="truncate text-4xl leading-tight xl:text-6xl">
-            {competition?.name ?? '—'}
+            {competition?.name ?? '-'}
           </h1>
           {round ? (
             <p className="mt-2 inline-flex items-center gap-2.5 font-mono text-sm uppercase tracking-[0.18em] text-live xl:text-base">

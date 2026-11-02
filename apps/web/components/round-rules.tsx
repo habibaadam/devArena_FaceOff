@@ -26,7 +26,7 @@ export function RoundRules({
   if (attempts !== null && round.type !== 'MCQ') {
     rules.push(
       attempts === 1
-        ? 'One graded submission per challenge — running your code first is free and unlimited.'
+        ? 'One graded submission per challenge. Running your code first is free and unlimited.'
         : `${attempts} graded submissions per challenge. Running your code first is free and unlimited.`,
     );
   }

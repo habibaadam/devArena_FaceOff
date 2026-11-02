@@ -173,7 +173,7 @@ function DashboardContent() {
                                   : 3
                       ] ?? 'th'
                   } of ${stats.bestPlacing.outOf}`
-                : '—',
+                : '-',
             detail: stats?.bestPlacing?.competitionName,
         },
         {
@@ -260,7 +260,7 @@ function DashboardContent() {
                             <p className="text-xs leading-relaxed text-ink-dim">{item.label}</p>
 
                             <p className="mt-2 text-2xl font-semibold tracking-tight">
-                                {statsLoading ? '—' : (item.value ?? 0)}
+                                {statsLoading ? '-' : (item.value ?? 0)}
                             </p>
 
                             {item.detail && (

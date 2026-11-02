@@ -259,7 +259,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5 px-1">
             <Avatar name={displayName ?? user?.email} src={profile?.profile?.avatarUrl} size={32} />
             <span className={cn('min-w-0 flex-1', expanded ? 'opacity-100 transition-opacity duration-150' : 'opacity-0 transition-opacity duration-150')}>
-              <span className="block truncate text-[13px] text-ink">{user?.email ?? '—'}</span>
+              <span className="block truncate text-[13px] text-ink">{user?.email ?? '-'}</span>
               <span className="block text-[11px] text-ink-faint">
                 {user ? (ROLE_LABEL[user.role] ?? user.role) : ''}
               </span>

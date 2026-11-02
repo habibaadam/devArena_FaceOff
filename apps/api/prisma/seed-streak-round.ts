@@ -18,7 +18,7 @@ import { ChallengeType, Category, Difficulty, PrismaClient, RevealMode, RoundTyp
 
 const prisma = new PrismaClient();
 
-const ROUND_NAME = 'Streak test — version control';
+const ROUND_NAME = 'Streak test: version control';
 
 /// Six questions, correct answers spread across the labels so a streak cannot
 /// be run by picking A every time.
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
     data: {
       competitionId: competition.id,
       name: ROUND_NAME,
-      description: 'Temporary round for testing the streak indicator. Weight 0 — scores nothing.',
+      description: 'Temporary round for testing the streak indicator. Weight 0, scores nothing.',
       type: RoundType.MCQ,
       orderIndex: (last?.orderIndex ?? -1) + 1,
       weight: 0,

@@ -102,7 +102,7 @@ export function McqStreak({
             )}
           >
             {event.kind === 'unlock'
-              ? `${event.tier.name} — ${event.tier.at} correct in a row`
+              ? `${event.tier.name}: ${event.tier.at} correct in a row`
               : `Streak broken at ${event.at}`}
           </motion.span>
         )}

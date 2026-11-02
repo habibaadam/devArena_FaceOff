@@ -167,7 +167,7 @@ export function verificationEmail(to: string, url: string): OutboundEmail {
       '',
       'If you did not sign up at faceoff.akwannya-hub.org, you can ignore this message.',
       '',
-      'An Akwannya Hub program — Opening Doors, Building Futures',
+      'An Akwannya Hub program · Opening Doors, Building Futures',
     ].join('\n'),
   };
 }
@@ -191,7 +191,7 @@ export function passwordResetEmail(to: string, url: string): OutboundEmail {
       '',
       'If you did not request this, ignore this message and your password will stay as it is.',
       '',
-      'An Akwannya Hub program — Opening Doors, Building Futures',
+      'An Akwannya Hub program · Opening Doors, Building Futures',
     ].join('\n'),
   };
 }

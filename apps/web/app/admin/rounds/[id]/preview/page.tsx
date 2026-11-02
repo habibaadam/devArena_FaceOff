@@ -219,6 +219,7 @@ function CodePreview({
   preview,
   challenge,
   remainingMs,
+  timeLabel,
 }: {
   preview: RoundPreview;
   challenge: Challenge;
@@ -226,6 +227,9 @@ function CodePreview({
   /// gets, so an organizer can see what the buzzer actually does rather than
   /// having to imagine it.
   remainingMs: number | null;
+  /// Formatted remaining time from the preview's local clock, or null when the
+  /// round is untimed or the clock has not been started.
+  timeLabel: string | null;
 }) {
   const [runResults, setRunResults] = useState<RunResult[] | null>(null);
   const [graded, setGraded] = useState<PreviewSubmitResponse | null>(null);
@@ -343,6 +347,8 @@ function CodePreview({
     submitting: submit.isPending,
     error: run.error ?? submit.error,
     autoSubmitted,
+    progress: { ran: runResults !== null, submitted: graded !== null },
+    timeLabel,
     verdict,
     notice: (
       <>
@@ -474,6 +480,7 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
               preview={data}
               challenge={active}
               remainingMs={clock.remainingMs}
+              timeLabel={clock.started && clock.remainingMs ? clock.label : null}
             />
           )}
         </>

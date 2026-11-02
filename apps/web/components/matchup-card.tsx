@@ -38,7 +38,7 @@ function Stat({
         level ? 'text-ink-dim' : leads ? 'text-ink' : 'text-ink-faint',
       )}
     >
-      {v === null ? '—' : v}
+      {v === null ? '-' : v}
     </span>
   );
 

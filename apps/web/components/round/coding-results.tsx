@@ -229,7 +229,7 @@ export function RunResults({
             {[
               ['Input', result.stdin],
               ['Expected', result.expectedOutput],
-              ['Yours', result.actualOutput ?? '—'],
+              ['Yours', result.actualOutput ?? '-'],
             ].map(([label, value]) => (
               <div key={label}>
                 <dt className="mb-1 text-[11px] uppercase tracking-wide text-ink-faint">

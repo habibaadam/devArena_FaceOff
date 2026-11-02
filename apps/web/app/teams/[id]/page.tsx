@@ -348,7 +348,7 @@ function TeamView({ id }: { id: string }) {
       <ConfirmDialog
         open={confirmDisband}
         title={`Disband ${team.name}?`}
-        description={`This removes the team and its ${team.members.length} members. Everyone keeps the points they have already scored — only the team itself goes.`}
+        description={`This removes the team and its ${team.members.length} members. Everyone keeps the points they have already scored. Only the team itself goes.`}
         confirmLabel="Disband team"
         loading={disband.isPending}
         onConfirm={() => disband.mutate()}
