@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { teamsInCompetition } from '../teams/team-scope';
 import { validatePairings } from './matchup-validation';
 import type { SetMatchupsDto } from './dto/matchup.dto';
 
@@ -116,8 +117,10 @@ export class MatchupsService {
     userId: string,
     roundId?: string | null,
   ): Promise<MatchupView | null> {
-    const membership = await this.prisma.teamMember.findFirst({
-      where: { userId, team: { competitionId } },
+    // Their team, full stop. It used to be "their team in this competition",
+    // which a team carrying across competitions makes meaningless.
+    const membership = await this.prisma.teamMember.findUnique({
+      where: { userId },
       select: { teamId: true },
     });
     if (!membership) return null;
@@ -142,8 +145,12 @@ export class MatchupsService {
       if (!round) throw new NotFoundException('That round is not in this competition');
     }
 
+    // The teams taking part, which is now derived from member enrolment rather
+    // than read off the team. Still the right set to validate pairings against:
+    // a fixture between two teams, one of which nobody entered, is not a
+    // fixture.
     const teams = await this.prisma.team.findMany({
-      where: { competitionId },
+      where: teamsInCompetition(competitionId),
       select: { id: true },
     });
 

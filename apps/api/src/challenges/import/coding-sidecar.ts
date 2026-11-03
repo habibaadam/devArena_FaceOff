@@ -75,7 +75,7 @@ export function parseSidecar(buffer: Buffer): SidecarResult {
   try {
     // Strips a byte-order mark, which a Windows editor adds silently and
     // JSON.parse refuses with an unhelpful message about position 0.
-    raw = JSON.parse(buffer.toString('utf8').replace(/^﻿/, ''));
+    raw = JSON.parse(buffer.toString('utf8').replace(/^\ufeff/, ''));
   } catch (error) {
     return { ok: false, reason: `The JSON file does not parse: ${(error as Error).message}` };
   }

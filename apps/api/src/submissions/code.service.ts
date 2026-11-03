@@ -2,7 +2,6 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import {
   ParticipationMode,
   Prisma,
-  RoundType,
   SubmissionKind,
   SubmissionStatus,
 } from '@prisma/client';
@@ -233,12 +232,6 @@ export class CodeService {
     // not look the same row up twice.
     const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
 
-    // Debugging rounds submit through this same path: identical execution,
-    // identical scoring — the difference is what the participant was shown.
-    if (round.type !== RoundType.CODING && round.type !== RoundType.DEBUGGING) {
-      throw new ForbiddenException('This round does not accept code submissions');
-    }
-
     if (!round.allowedLanguages.includes(dto.language)) {
       throw new ForbiddenException(
         `${dto.language} is not permitted in this round`,
@@ -255,8 +248,12 @@ export class CodeService {
     }
 
     if (round.participationMode !== ParticipationMode.INDIVIDUAL) {
+      // Any team, not a team in this competition. A team carries across
+      // competitions, so somebody who brought theirs into a new one is in a
+      // team here — which is exactly what the old per-competition lookup
+      // denied.
       const membership = await this.prisma.teamMember.findUnique({
-        where: { competitionId_userId: { competitionId: round.competitionId, userId } },
+        where: { userId },
         select: { id: true },
       });
 

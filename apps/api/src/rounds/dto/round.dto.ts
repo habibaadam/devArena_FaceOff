@@ -14,7 +14,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { Difficulty, Language, ParticipationMode, RevealMode, RoundType } from '@prisma/client';
+import { Difficulty, Language, ParticipationMode, RevealMode } from '@prisma/client';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -31,9 +31,6 @@ export class CreateRoundDto {
   @MaxLength(2000)
   @Transform(trim)
   description?: string;
-
-  @IsEnum(RoundType)
-  type!: RoundType;
 
   /// Optional, and a preference rather than a command: RoundsService.create
   /// appends after the last round when this is omitted or already taken. The
@@ -95,6 +92,29 @@ export class CreateRoundDto {
   @Max(100)
   negativeMarking?: number;
 
+  /// What the organizer says the round will hold, per kind of challenge. Null
+  /// or absent means the kind is not part of the round; a number is the target.
+  ///
+  /// A plan for the organizer UI, not a rule. Nothing here is checked against
+  /// the challenges actually attached by `setChallenges`: a round may still
+  /// hold anything, which is the point of a round no longer having a type.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedMcqCount?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedCodingCount?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedDebuggingCount?: number | null;
 }
 
 export class UpdateRoundDto {
@@ -162,6 +182,34 @@ export class UpdateRoundDto {
   @Max(100)
   negativeMarking?: number;
 
+  /// What the organizer says the round will hold, per kind of challenge. Null
+  /// or absent means the kind is not part of the round; a number is the target.
+  ///
+  /// A plan for the organizer UI, not a rule. Nothing here is checked against
+  /// the challenges actually attached by `setChallenges`: a round may still
+  /// hold anything, which is the point of a round no longer having a type.
+  ///
+  /// `@IsOptional()` admits null as well as absent, and the two mean different
+  /// things on an update: absent leaves the column alone, null clears it. That
+  /// is exactly how Prisma reads `undefined` and `null`, so both pass straight
+  /// through.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedMcqCount?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedCodingCount?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plannedDebuggingCount?: number | null;
 }
 
 export class SetRoundChallengesDto {

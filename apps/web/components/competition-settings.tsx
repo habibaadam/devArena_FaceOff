@@ -37,6 +37,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
   const [maxTeamSize, setMaxTeamSize] = useState(String(competition.maxTeamSize ?? ''));
   const [coverUrl, setCoverUrl] = useState(competition.coverUrl ?? '');
   const [publicStandings, setPublicStandings] = useState(Boolean(competition.publicStandings));
+  const [featured, setFeatured] = useState(Boolean(competition.featured));
 
   /// Built from the browser's own origin rather than a configured base URL, so
   /// it is right on localhost, on a preview deploy and in production without
@@ -69,6 +70,7 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           maxTeamSize: maxTeamSize ? Number(maxTeamSize) : undefined,
           coverUrl: coverUrl.trim() || null,
           publicStandings,
+          featured,
         },
       }),
     onSuccess: () => {
@@ -196,6 +198,25 @@ export function CompetitionSettings({ competition }: { competition: Competition 
                 }}
               />
             </div>
+          )}
+        </div>
+
+        {/* Which competition the platform leads with. Separate from the state
+            menu on purpose: going live is about whether a competition runs, and
+            this is about whether it is the one on the front page. They used to
+            be the same switch, so a second season going live took over the
+            landing band and the header chip with no way to say otherwise. */}
+        <div className="rounded-xl border border-line bg-surface-2/40 p-4">
+          <ToggleField
+            label="Feature on the front page"
+            hint="Makes this the competition the landing page, the header chip and the dashboard lead with. Only one can be featured, so turning it on here turns it off elsewhere. It changes nothing about who may see the competition: a draft stays hidden."
+            checked={featured}
+            onChange={setFeatured}
+          />
+          {featured && !Boolean(competition.featured) && (
+            <p className="mt-2.5 text-[12px] text-warn">
+              Saving this removes the feature flag from whichever competition currently has it.
+            </p>
           )}
         </div>
 

@@ -347,16 +347,14 @@ describe('NotificationsService.announce', () => {
 });
 
 describe('notification templates', () => {
-  const round = { id: 'r1', name: 'Bug Hunt', type: 'DEBUGGING' as const, competitionId: 'c1' };
+  const round = { id: 'r1', name: 'Bug Hunt', competitionId: 'c1' };
 
-  // There is no `/rounds/<id>` index page, only the three type-specific ones,
-  // so the type has to pick the path or the link 404s.
-  it('links a started round to the page for its type', () => {
-    expect(roundStarted(round, 'Season 1').linkUrl).toBe('/rounds/r1/debugging');
-    expect(roundStarted({ ...round, type: 'MCQ' }, 'Season 1').linkUrl).toBe('/rounds/r1/mcq');
-    expect(roundStarted({ ...round, type: 'CODING' }, 'Season 1').linkUrl).toBe(
-      '/rounds/r1/coding',
-    );
+  // One link for every round, because a round now holds challenges of any
+  // kind and the hub is the only page that can list all of them. The old
+  // link picked /mcq, /coding or /debugging from the round's type, which a
+  // mixed round has no answer for.
+  it('links a started round to its hub', () => {
+    expect(roundStarted(round, 'Season 1').linkUrl).toBe('/rounds/r1');
   });
 
   // The round page is a dead end once it has closed; the standings are what

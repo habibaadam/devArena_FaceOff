@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma, RoundState, RoundType } from '@prisma/client';
+import { Prisma, RoundState } from '@prisma/client';
 import { RoundsService } from './rounds.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -101,7 +101,6 @@ function makeWeightPrisma(opts: {
         weight: dec(opts.weight),
         startsAt: null,
         endsAt: null,
-        type: 'MCQ',
       }),
       findMany: jest.fn().mockResolvedValue(opts.siblingWeights.map((w) => ({ weight: dec(w) }))),
     },
@@ -270,7 +269,6 @@ describe('RoundsService.transition — participant notifications', () => {
   const round = {
     id: 'r1',
     name: 'Bug Hunt',
-    type: RoundType.DEBUGGING,
     competitionId: 'c1',
     // Widened, so an override can supply any state. Left as the literal it
     // would otherwise infer, every test below could only ever pass SCHEDULED.
@@ -309,7 +307,7 @@ describe('RoundsService.transition — participant notifications', () => {
       expect.objectContaining({
         type: 'ROUND_STARTED',
         title: 'Bug Hunt is open',
-        linkUrl: '/rounds/r1/debugging',
+        linkUrl: '/rounds/r1',
         dedupeKey: 'round:r1:started',
       }),
     );
@@ -401,7 +399,6 @@ describe('RoundsService.transition — the clock', () => {
   const base = {
     id: 'r1',
     name: 'Code Sprint',
-    type: RoundType.CODING,
     competitionId: 'c1',
     state: RoundState.SCHEDULED as RoundState,
     startsAt: null as Date | null,
@@ -471,7 +468,6 @@ describe('RoundsService — per-participant attempts', () => {
   const live = {
     id: 'r1',
     competitionId: 'c1',
-    type: RoundType.CODING,
     state: RoundState.LIVE as RoundState,
     startsAt: null as Date | null,
     endsAt: null as Date | null,
@@ -604,7 +600,6 @@ describe('RoundsService.create order placement', () => {
   const dto = (over: Record<string, unknown> = {}) =>
     ({
       name: 'Debugging',
-      type: RoundType.DEBUGGING,
       weight: 0.3,
       orderIndex: 0,
       ...over,

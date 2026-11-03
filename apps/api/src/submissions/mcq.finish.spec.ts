@@ -1,4 +1,4 @@
-import { Prisma, ParticipationMode, RevealMode, RoundState, RoundType } from '@prisma/client';
+import { Prisma, ParticipationMode, RevealMode, RoundState } from '@prisma/client';
 import { McqService } from './mcq.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RoundsService } from '../rounds/rounds.service';
@@ -21,7 +21,6 @@ function build({
   const round = {
     id: 'round-1',
     competitionId: 'comp-1',
-    type: RoundType.MCQ,
     state: RoundState.LIVE,
     startsAt: new Date(Date.now() - 60_000),
     endsAt: null,

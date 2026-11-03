@@ -3,7 +3,7 @@
 import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { asOptions, DIFFICULTIES } from '@/lib/taxonomy';
-import type { RoundType } from '@/lib/types';
+import { plansCode, plansQuestions, type RoundPlan } from '@/components/round-composition';
 
 /// What each tier suggests, in minutes. Beginner and Easy suggest nothing: a
 /// clock on an introductory round mostly adds stress to people still learning
@@ -41,10 +41,19 @@ export interface RoundScoringValues {
 
 /// Only sends a key when the organizer actually typed something, so clearing a
 /// box does not post a 0 the API would take literally.
-export function scoringBody(values: RoundScoringValues, type: RoundType) {
+///
+/// Takes the plan so it can drop a rule the round has nothing to apply it to.
+/// That matters because the fields are hidden in the same case: sending a value
+/// the organizer cannot see on the form would be a rule they have no way to
+/// find again. Note this is the plan, not the round's type — the old gate was
+/// on `Round.type` and refused an organizer the other half of a mixed round's
+/// rules.
+export function scoringBody(values: RoundScoringValues, plan: RoundPlan) {
   return {
-    ...(values.attemptLimit ? { attemptLimit: Number(values.attemptLimit) } : {}),
-    ...(type === 'MCQ' && values.negativeMarking
+    ...(values.attemptLimit && plansCode(plan)
+      ? { attemptLimit: Number(values.attemptLimit) }
+      : {}),
+    ...(values.negativeMarking && plansQuestions(plan)
       ? { negativeMarking: Number(values.negativeMarking) }
       : {}),
     // Sent in seconds, which is what the round stores. The box is in minutes
@@ -57,14 +66,19 @@ export function scoringBody(values: RoundScoringValues, type: RoundType) {
 }
 
 export function RoundScoringFields({
-  type,
   values,
   onChange,
+  plan,
 }: {
-  type: RoundType;
   values: RoundScoringValues;
   onChange: (values: RoundScoringValues) => void;
+  /// What the round is planned to hold. Decides which of the two rules is worth
+  /// asking about: an attempt cap means nothing without code to submit, and
+  /// negative marking means nothing without questions to get wrong.
+  plan: RoundPlan;
 }) {
+  const code = plansCode(plan);
+  const questions = plansQuestions(plan);
   /// Choosing a tier fills in a duration, but never overwrites one the
   /// organizer has already typed. Silently replacing a considered 20 with a
   /// suggested 45 is the kind of helpfulness people do not notice until the
@@ -112,44 +126,43 @@ export function RoundScoringFields({
         </div>
       </fieldset>
 
-    <fieldset className="rounded-xl border border-line bg-surface-1 p-4">
-      <legend className="px-1 text-[13px] font-medium text-ink-dim">Scoring rules</legend>
-      <p className="mb-3 text-[13px] text-ink-faint">
-        Both are optional and shown to participants before they answer. Leave blank for the
-        default.
-      </p>
+    {(code || questions) && (
+      <fieldset className="rounded-xl border border-line bg-surface-1 p-4">
+        <legend className="px-1 text-[13px] font-medium text-ink-dim">Scoring rules</legend>
+        <p className="mb-3 text-[13px] text-ink-faint">
+          Optional, and shown to participants before they start. Leave blank for the default.
+        </p>
 
       <div className="grid gap-4 sm:grid-cols-2">
+        {code && (
         <Field
           label="Attempt limit"
           type="number"
           min={1}
           max={50}
           placeholder="Unlimited"
-          hint={
-            type === 'MCQ'
-              ? 'MCQ answers are already one-per-question, so this changes nothing here.'
-              : 'Graded submissions per challenge. Running code stays free and unlimited.'
-          }
+          hint="Graded submissions per coding or debugging challenge. Running code stays free and unlimited, and answers are already one per question."
           value={values.attemptLimit}
           onChange={(e) => onChange({ ...values, attemptLimit: e.target.value })}
         />
+        )}
 
-        {type === 'MCQ' && (
-          <Field
-            label="Negative marking"
-            type="number"
-            step="0.5"
-            min={0}
-            max={100}
-            placeholder="0"
-            hint="Points lost per wrong answer. Never more than the question is worth, and the round floors at zero."
-            value={values.negativeMarking}
-            onChange={(e) => onChange({ ...values, negativeMarking: e.target.value })}
-          />
+        {questions && (
+        <Field
+          label="Negative marking"
+          type="number"
+          step="0.5"
+          min={0}
+          max={100}
+          placeholder="0"
+          hint="Points lost per wrong answer. Questions only. Never more than the question is worth, and the round floors at zero."
+          value={values.negativeMarking}
+          onChange={(e) => onChange({ ...values, negativeMarking: e.target.value })}
+        />
         )}
       </div>
-    </fieldset>
+      </fieldset>
+    )}
     </>
   );
 }

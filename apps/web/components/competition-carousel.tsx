@@ -9,7 +9,7 @@ import { CompetitionStateBadge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FaceOffRule } from '@/components/brand-mark';
 import { useCompetition } from '@/lib/hooks';
-import { ROUND_PATH } from '@/lib/taxonomy';
+import { describeContents } from '@/lib/taxonomy';
 import type { CompetitionListItem } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
@@ -74,7 +74,7 @@ function RoundStrip({
             <h3 className="text-[15px] font-medium text-ink">{focus.name}</h3>
             <RoundStateBadge state={focus.state} />
             <span className="text-[13px] text-ink-faint">
-              {focus._count.challenges} {focus.type === 'MCQ' ? 'questions' : 'problems'}
+              {describeContents(focus.challengeCounts, focus._count.challenges)}
             </span>
           </div>
         ) : (
@@ -83,7 +83,7 @@ function RoundStrip({
       </div>
 
       {focus?.state === 'LIVE' && data?.joined && (
-        <Link href={`/rounds/${focus.id}/${ROUND_PATH[focus.type]}`} className="w-full sm:w-auto">
+        <Link href={`/rounds/${focus.id}`} className="w-full sm:w-auto">
           <Button icon={<ArrowRight />} className="w-full">
             Enter round
           </Button>

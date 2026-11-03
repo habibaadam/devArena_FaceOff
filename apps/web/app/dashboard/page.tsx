@@ -20,7 +20,6 @@ import { useCompetition, useCompetitions, useMyStats, useMyTeams } from '@/lib/h
 import { useRoundProgress } from '@/components/round-progress'
 import { Trophy } from 'lucide-react'
 import type { CompetitionListItem } from '@/lib/types'
-import { ROUND_PATH } from '@/lib/taxonomy';
 
 
 /// Groups competitions by what a participant can actually do with them.
@@ -44,7 +43,18 @@ function DashboardContent() {
 
     const { data: myTeams } = useMyTeams()
 
-    const liveCompetition = (competitions ?? []).find((competition) => competition.state === 'LIVE')
+    // The featured competition when there is one, otherwise the first live one.
+    //
+    // The fallback is what this used to be on its own, and it made "the current
+    // competition" whichever LIVE row came back first — so a second season
+    // going live silently took over this hero. Featuring is now how an
+    // organizer says which, and the fallback keeps the hero working for a
+    // platform where nobody has featured anything.
+    const featuredLive = (competitions ?? []).find(
+        (competition) => competition.featured && competition.state === 'LIVE'
+    )
+    const liveCompetition =
+        featuredLive ?? (competitions ?? []).find((competition) => competition.state === 'LIVE')
 
     const { data: liveDetails } = useCompetition(liveCompetition?.id ?? '')
 
@@ -53,7 +63,6 @@ function DashboardContent() {
     const roundProgress = useRoundProgress(
         liveRound ?? {
             id: '',
-            type: 'MCQ',
             state: 'DRAFT',
             _count: { challenges: 0 },
         }
@@ -61,9 +70,14 @@ function DashboardContent() {
 
     const grouped = groupByState(competitions ?? [])
 
-    // Everything a participant can act on goes in the carousel, live first. The
-    // sections below are then only what is left: finished competitions.
-    const featured = [...grouped.live, ...grouped.open]
+    // Everything a participant can act on goes in the carousel, live first and
+    // the featured competition ahead of its peers. The sections below are then
+    // only what is left: finished competitions.
+    const byFeatured = (items: CompetitionListItem[]) => [
+        ...items.filter((c) => c.featured),
+        ...items.filter((c) => !c.featured),
+    ]
+    const featured = [...byFeatured(grouped.live), ...byFeatured(grouped.open)]
     const past = grouped.past
     const hasAny = (competitions?.length ?? 0) > 0
     const available = (competitions ?? []).filter(
@@ -101,7 +115,10 @@ function DashboardContent() {
         if (liveCompetition && liveDetails?.joined && liveRound) {
             if (
                 liveRound.participationMode === 'TEAM' &&
-                !(myTeams ?? []).some((team) => team.competitionId === liveCompetition.id)
+                // Any team at all. It used to look for a team in THIS
+                // competition, which is what told somebody who had brought
+                // their team into a new competition to go and find one.
+                (myTeams ?? []).length === 0
             ) {
                 return {
                     title: 'Join or create a team',
@@ -115,7 +132,7 @@ function DashboardContent() {
                 return {
                     title: 'Continue competing',
                     description: `Check your progress in ${liveRound.name}.`,
-                    href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
+                    href: `/rounds/${liveRound.id}`,
                     label: 'View round',
                 }
             }
@@ -124,7 +141,7 @@ function DashboardContent() {
                 return {
                     title: roundProgress.started ? 'Finish your round' : 'Start your round',
                     description: `${liveRound.name}: ${roundProgress.attempted} of ${roundProgress.total} challenges completed.`,
-                    href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
+                    href: `/rounds/${liveRound.id}`,
                     label: roundProgress.started ? 'Continue round' : 'Start round',
                 }
             }

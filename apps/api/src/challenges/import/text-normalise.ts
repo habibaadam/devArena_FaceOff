@@ -21,7 +21,7 @@ export function normaliseText(raw: string): string {
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[–—]/g, '-')
-    .replace(/ /g, ' ');
+    .replace(/\u00a0/g, ' ');
 }
 
 /// A page number or a running header sitting on its own line.

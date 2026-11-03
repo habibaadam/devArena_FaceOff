@@ -1,4 +1,4 @@
-import type { RoundSummary } from '@/lib/types';
+import type { ChallengeType, RoundSummary } from '@/lib/types';
 
 /// The rules a participant is judged by, stated before they commit to anything.
 ///
@@ -9,21 +9,28 @@ import type { RoundSummary } from '@/lib/types';
 ///
 /// Renders nothing when neither rule applies, so an ordinary round gains no
 /// chrome for constraints it does not have.
+/// `kinds` is which kinds of challenge this view covers, not the round's
+/// format — a round holds challenges of any kind, so each rule is stated where
+/// it can actually bite and nowhere else.
 export function RoundRules({
   round,
+  kinds,
 }: {
-  round: Pick<RoundSummary, 'type' | 'attemptLimit' | 'negativeMarking'>;
+  round: Pick<RoundSummary, 'attemptLimit' | 'negativeMarking'>;
+  kinds: ChallengeType[];
 }) {
   const penalty = Number(round.negativeMarking ?? 0);
   const attempts = round.attemptLimit ?? null;
 
   const rules: string[] = [];
 
-  // Skipped for MCQ. The wording is about running code before submitting it,
-  // which does not exist in a question round — and the question card already
-  // says there is one attempt, so repeating it in a warning box was telling a
-  // participant about a rule of a different round type.
-  if (attempts !== null && round.type !== 'MCQ') {
+  // The wording is about running code before submitting it, which does not
+  // exist in a question — and the question card already says there is one
+  // attempt, so repeating it in a warning box told a participant about a rule
+  // that does not apply to what is in front of them.
+  const hasCode = kinds.includes('CODING') || kinds.includes('DEBUGGING');
+
+  if (attempts !== null && hasCode) {
     rules.push(
       attempts === 1
         ? 'One graded submission per challenge. Running your code first is free and unlimited.'
@@ -31,7 +38,9 @@ export function RoundRules({
     );
   }
 
-  if (penalty > 0) {
+  // Negative marking is scored on MCQ answers only, so it is only a rule
+  // where there are questions.
+  if (penalty > 0 && kinds.includes('MCQ')) {
     rules.push(
       `A wrong answer costs ${penalty} point${penalty === 1 ? '' : 's'}. Your round score will not go below zero.`,
     );

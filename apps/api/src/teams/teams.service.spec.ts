@@ -20,6 +20,9 @@ interface Overrides {
   team?: unknown;
   membership?: unknown;
   memberCount?: number;
+  /// How many score events the team has. Nought means it has never competed,
+  /// so it can be deleted outright.
+  scoreEvents?: number;
 }
 
 function build(over: Overrides = {}) {
@@ -32,11 +35,36 @@ function build(over: Overrides = {}) {
   const requestUpdate = jest.fn().mockResolvedValue({});
   const requestUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
 
+  // One competition stands in for every question the service now asks about
+  // them, so a test that overrides `competition` still steers all three.
+  //
+  // A team no longer carries a competitionId, so the service reaches for
+  // competitions three ways: by id when creating, as a list when it needs the
+  // tightest size cap or the team's current competition, and as a search for
+  // any locked one before a roster change.
+  const competition = ('competition' in over ? over.competition : COMPETITION) as
+    | { id: string; state: CompetitionState; maxTeamSize: number | null }
+    | null;
+
   const prisma = {
     competition: {
-      findUnique: jest.fn().mockResolvedValue(
-        'competition' in over ? over.competition : COMPETITION,
-      ),
+      findUnique: jest.fn().mockResolvedValue(competition),
+      findMany: jest
+        .fn()
+        .mockResolvedValue(
+          competition ? [{ ...competition, name: 'Season One', slug: 'season-one' }] : [],
+        ),
+      // The search for a LIVE competition, which is the only state that locks
+      // a roster now. A finished one no longer does: leaving a team touches no
+      // score event, so `assertTeamDeletable` guards the standings by counting
+      // scores instead.
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          competition?.state === CompetitionState.LIVE
+            ? { name: 'Season One', state: competition.state }
+            : null,
+        ),
     },
     competitionParticipant: {
       findUnique: jest
@@ -51,20 +79,22 @@ function build(over: Overrides = {}) {
         .mockResolvedValue('profile' in over ? over.profile : { displayName: 'Ada Lovelace' }),
     },
     teamMember: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue('membership' in over ? over.membership : over.existingMembership ?? null),
-      // The one-team rule looks across competitions now, so the join check uses
-      // findFirst and needs the team and competition names for its message.
-      findFirst: jest.fn().mockResolvedValue(
-        over.existingMembership
-          ? {
-              teamId: 'other-team',
-              competitionId: 'comp-1',
-              team: { name: 'Team Elsewhere', competition: { name: 'Another Season' } },
-              ...over.existingMembership,
-            }
-          : null,
+      // One mock, three shapes, because `teamMember.findUnique` is now the
+      // unique lookup for all of them: `{ team: { name } }` when the service
+      // asks whether this person already has a team, `{ teamId }` when it
+      // resolves their team, and `{ id }` when it is about to delete a
+      // membership. `membership` steers the last two; `existingMembership`
+      // steers the first.
+      findUnique: jest.fn().mockResolvedValue(
+        'membership' in over
+          ? over.membership
+          : over.existingMembership
+            ? {
+                teamId: 'other-team',
+                team: { name: 'Team Elsewhere' },
+                ...(over.existingMembership as object),
+              }
+            : null,
       ),
       create: memberCreate,
       delete: memberDelete,
@@ -81,6 +111,12 @@ function build(over: Overrides = {}) {
       create: teamCreate,
       update: teamUpdate,
       delete: teamDelete,
+    },
+    // Whether the team has anything to lose by being deleted. `ScoreEvent.teamId`
+    // is SetNull, so deleting a team that scored erases it from standings that
+    // have already been published.
+    scoreEvent: {
+      count: jest.fn().mockResolvedValue(over.scoreEvents ?? 0),
     },
     teamJoinRequest: {
       findUnique: jest.fn().mockResolvedValue('request' in over ? over.request : null),
@@ -138,7 +174,9 @@ describe('TeamsService.create', () => {
 
     const data = teamCreate.mock.calls[0][0].data;
     expect(data.captainId).toBe('user-1');
-    expect(data.members.create).toMatchObject({ userId: 'user-1', competitionId: 'comp-1' });
+    // No competitionId: the team belongs to the platform, so the membership
+    // does too.
+    expect(data.members.create).toEqual({ userId: 'user-1' });
   });
 
   it('refuses when the participant has not joined the competition', async () => {
@@ -178,25 +216,22 @@ describe('TeamsService.create', () => {
     );
   });
 
-  it('names the team and competition that is blocking the join', async () => {
+  it('names the team that is blocking, and says it carries across competitions', async () => {
     const { service } = build({
-      existingMembership: {
-        teamId: 'team-9',
-        competitionId: 'other-comp',
-        team: { name: 'Team Cloud', competition: { name: 'Season 1' } },
-      },
+      existingMembership: { teamId: 'team-9', team: { name: 'Team Cloud' } },
     });
 
-    // Being told "you are already in a team" while looking at a competition you
-    // have never joined is what made this hard to diagnose in the first place.
+    // It used to have to name the competition too, because a team belonged to
+    // one and being told "you are already in a team" while looking at a
+    // competition you had never joined was the confusing part. Now the answer
+    // is simpler and the reason is the thing worth saying: the team they have
+    // already works here.
     await expect(service.create('comp-1', 'user-1', { name: 'X' })).rejects.toThrow(
-      /Team Cloud.*Season 1/,
+      /Team Cloud.*carries across competitions/,
     );
   });
 
-  it('ignores a team from a competition that has finished', async () => {
-    // Captaining last season's team must not lock anyone out of this one. The
-    // query filters finished competitions out, so nothing is found here.
+  it('lets somebody with no team create one', async () => {
     const { service, teamCreate } = build({ existingMembership: null });
 
     await expect(service.create('comp-1', 'user-1', { name: 'X' })).resolves.toBeTruthy();
@@ -239,7 +274,10 @@ describe('TeamsService.create', () => {
 
   it('does not swallow an unrelated unique violation as a code collision', async () => {
     const { service, teamCreate } = build();
-    teamCreate.mockRejectedValue(conflict(['competitionId', 'name']));
+    // Not `name`: that one is now translated deliberately, because team names
+    // became unique platform-wide and colliding with last season's team is a
+    // thing an organizer needs told plainly.
+    teamCreate.mockRejectedValue(conflict(['captainId']));
 
     await expect(service.create('comp-1', 'user-1', { name: 'Dupe' })).rejects.toThrow(
       Prisma.PrismaClientKnownRequestError,
@@ -467,20 +505,26 @@ describe('TeamsService — membership is locked while the competition is live', 
     members: [{ userId: 'user-1' }, { userId: 'user-2' }],
   };
 
+  const live = { ...COMPETITION, state: CompetitionState.LIVE };
+
   it('refuses leave', async () => {
-    const { service } = build({ team: liveTeam, membership: { id: 'tm-2' } });
+    const { service } = build({ team: liveTeam, competition: live, membership: { id: 'tm-2' } });
     await expect(service.leave('team-1', 'user-2')).rejects.toThrow(ForbiddenException);
     await expect(service.leave('team-1', 'user-2')).rejects.toThrow(/locked while/);
   });
 
   it('refuses disband', async () => {
-    const { service, teamDelete } = build({ team: liveTeam });
+    const { service, teamDelete } = build({ team: liveTeam, competition: live });
     await expect(service.disband('team-1', 'user-1')).rejects.toThrow(ForbiddenException);
     expect(teamDelete).not.toHaveBeenCalled();
   });
 
   it('refuses removing a member', async () => {
-    const { service, memberDelete } = build({ team: liveTeam, membership: { id: 'tm-2' } });
+    const { service, memberDelete } = build({
+      team: liveTeam,
+      competition: live,
+      membership: { id: 'tm-2' },
+    });
     await expect(service.removeMember('team-1', 'user-1', 'user-2')).rejects.toThrow(
       ForbiddenException,
     );
@@ -608,13 +652,17 @@ describe('TeamsService.requestToJoin', () => {
     expect(requestUpsert).not.toHaveBeenCalled();
   });
 
-  it('refuses when the requester has not joined the competition', async () => {
+  it('does not require the requester to have entered any competition', async () => {
+    // It used to refuse this: a team belonged to a competition, so asking to
+    // join one you had not entered could never be approved. A team is a
+    // platform object now, so people can form one before entering anything —
+    // and enrolment is still checked where it matters, at submission.
     const { service, requestUpsert } = build({ team: TEAM, enrolled: null });
 
-    await expect(service.requestToJoin('team-1', 'user-2')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    expect(requestUpsert).not.toHaveBeenCalled();
+    await expect(service.requestToJoin('team-1', 'user-2')).resolves.toMatchObject({
+      status: 'PENDING',
+    });
+    expect(requestUpsert).toHaveBeenCalled();
   });
 
   it('refuses a second pending request for the same team', async () => {
@@ -700,7 +748,7 @@ describe('TeamsService.approveRequest', () => {
     await service.approveRequest('req-1', 'captain-1');
 
     expect(memberCreate).toHaveBeenCalledWith({
-      data: { teamId: 'team-1', userId: 'user-2', competitionId: 'comp-1' },
+      data: { teamId: 'team-1', userId: 'user-2' },
     });
     expect(notifications.notifyUser).toHaveBeenCalledWith(
       'user-2',
@@ -903,18 +951,27 @@ describe('TeamsService.ensureSoloTeams', () => {
 
     await expect(service.ensureSoloTeams('comp-1')).resolves.toEqual({ created: 2 });
 
+    // Named after the participant plus a slice of their id. The suffix is not
+    // cosmetic: team names are unique platform-wide now, so two people sharing
+    // a display name would collide, be caught by the retry, and be regenerated
+    // identically for ever.
     const teams = teamCreateMany.mock.calls[0][0].data as Array<Record<string, string>>;
     expect(teams).toEqual([
-      expect.objectContaining({ competitionId: 'comp-1', name: 'Ama Mensah', captainId: 'u1' }),
-      expect.objectContaining({ competitionId: 'comp-1', name: 'Kofi Boateng', captainId: 'u2' }),
+      expect.objectContaining({ name: expect.stringMatching(/^Ama Mensah \w+$/), captainId: 'u1' }),
+      expect.objectContaining({
+        name: expect.stringMatching(/^Kofi Boateng \w+$/),
+        captainId: 'u2',
+      }),
     ]);
+    expect(teams[0].competitionId).toBeUndefined();
 
-    // Every team gets exactly its captain as a member, and the membership row
-    // carries the competition so the database can keep enforcing one team each.
+    // Every team gets exactly its captain as a member. No competition on the
+    // row: one team per person is enforced platform-wide now, by a unique on
+    // userId alone.
     const members = memberCreateMany.mock.calls[0][0].data as Array<Record<string, string>>;
     expect(members).toEqual([
-      { teamId: teams[0].id, userId: 'u1', competitionId: 'comp-1' },
-      { teamId: teams[1].id, userId: 'u2', competitionId: 'comp-1' },
+      { teamId: teams[0].id, userId: 'u1' },
+      { teamId: teams[1].id, userId: 'u2' },
     ]);
   });
 
@@ -932,8 +989,11 @@ describe('TeamsService.ensureSoloTeams', () => {
 
     await service.ensureSoloTeams('comp-1');
 
+    // Two people with no profile would both want this name, and names are
+    // unique platform-wide, so the discriminator is what stops the sweep
+    // deadlocking on itself.
     expect(teamCreateMany.mock.calls[0][0].data[0]).toEqual(
-      expect.objectContaining({ name: 'Solo competitor' }),
+      expect.objectContaining({ name: expect.stringMatching(/^Solo competitor \w+$/) }),
     );
   });
 
@@ -1008,57 +1068,90 @@ describe('TeamsService.ensureSoloTeams', () => {
   });
 });
 
-/// F-02: `assertMembershipMutable` tested only for LIVE, so once a competition
+/// F-02 revisited.
+///
+/// The original hole: the lock tested only for LIVE, so once a competition
 /// reached COMPLETED a captain could delete the team. `ScoreEvent.team` is
-/// `onDelete: SetNull` and the team board reads `FROM teams`, so the team
-/// vanished from the published standings while the members' own scores stayed.
-describe('TeamsService — membership after the event', () => {
-  const asCaptain = (state: CompetitionState) =>
+/// `onDelete: SetNull`, so the team vanished from the published standings while
+/// the members' own scores stayed.
+///
+/// Closing it by locking every finished competition went too far once teams
+/// began carrying across competitions: a person has one team now, so it would
+/// be frozen for ever after their first season — and `ensureSoloTeams` means
+/// everybody who entered alone is the captain of one. The rule is therefore
+/// about the scores themselves, which is what is actually at risk, rather than
+/// about competition states.
+describe('TeamsService — deleting a team that has competed', () => {
+  const captainOf = (scoreEvents: number, members = 1) =>
     build({
-      team: {
-        id: 'team-1',
-        captainId: 'user-1',
-        competitionId: 'comp-1',
-        _count: { members: 3 },
-        competition: { state },
-      },
-      competition: { id: 'comp-1', state, maxTeamSize: null },
+      team: { id: 'team-1', captainId: 'user-1', _count: { members } },
+      // Over, and deliberately so: a finished competition is exactly the case
+      // the old rule locked and this one does not.
+      competition: { id: 'comp-1', state: CompetitionState.COMPLETED, maxTeamSize: null },
       membership: { id: 'tm-1' },
+      scoreEvents,
     });
 
-  it.each([CompetitionState.COMPLETED, CompetitionState.ARCHIVED])(
-    'refuses to disband once the competition is %s',
-    async (state) => {
-      const { service, teamDelete } = asCaptain(state);
+  it('refuses to disband a team that has scored', async () => {
+    const { service, teamDelete } = captainOf(4);
 
-      await expect(service.disband('team-1', 'user-1')).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
-      await expect(service.disband('team-1', 'user-1')).rejects.toThrow(/has finished/i);
-      expect(teamDelete).not.toHaveBeenCalled();
-    },
-  );
+    await expect(service.disband('team-1', 'user-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    // Names leaving as the way out, because there is one now.
+    await expect(service.disband('team-1', 'user-1')).rejects.toThrow(/Leave the team/i);
+    expect(teamDelete).not.toHaveBeenCalled();
+  });
 
-  // Same hole by a second door: leaving a one-member team deletes it, and
-  // `ensureSoloTeams` means every solo competitor is the captain of one.
-  it.each([CompetitionState.COMPLETED, CompetitionState.ARCHIVED])(
-    'refuses to leave once the competition is %s',
-    async (state) => {
-      const { service, teamDelete, memberDelete } = asCaptain(state);
-
-      await expect(service.leave('team-1', 'user-1')).rejects.toBeInstanceOf(ForbiddenException);
-      expect(teamDelete).not.toHaveBeenCalled();
-      expect(memberDelete).not.toHaveBeenCalled();
-    },
-  );
-
-  it('still allows disbanding while registration is open', async () => {
-    const { service, teamDelete } = asCaptain(CompetitionState.REGISTRATION);
+  it('allows disbanding a team that never scored, even after the competition ended', async () => {
+    const { service, teamDelete } = captainOf(0);
 
     await expect(service.disband('team-1', 'user-1')).resolves.toEqual(
       expect.objectContaining({ disbanded: true }),
     );
     expect(teamDelete).toHaveBeenCalled();
+  });
+
+  /// The unlock, and the reason the rule changed shape.
+  ///
+  /// Somebody who competed alone last season is the sole member of a solo team
+  /// that scored. Under the old rule they could neither leave it nor disband
+  /// it, and a person has one team, so they could never join a real one. Now
+  /// the membership goes and the team stays — keeping its score events, and so
+  /// keeping its place in standings already published.
+  it('lets the last member leave a team that has scored, and keeps the team', async () => {
+    const { service, teamDelete, memberDelete } = captainOf(4);
+
+    await expect(service.leave('team-1', 'user-1')).resolves.toEqual({
+      left: true,
+      disbanded: false,
+    });
+    expect(memberDelete).toHaveBeenCalled();
+    expect(teamDelete).not.toHaveBeenCalled();
+  });
+
+  it('deletes the team when its last member leaves and it never scored', async () => {
+    const { service, teamDelete } = captainOf(0);
+
+    await expect(service.leave('team-1', 'user-1')).resolves.toEqual({
+      left: true,
+      disbanded: true,
+    });
+    expect(teamDelete).toHaveBeenCalled();
+  });
+
+  it('still refuses either while a competition is live', async () => {
+    const { service, teamDelete, memberDelete } = build({
+      team: { id: 'team-1', captainId: 'user-1', _count: { members: 1 } },
+      competition: { id: 'comp-1', state: CompetitionState.LIVE, maxTeamSize: null },
+      membership: { id: 'tm-1' },
+      scoreEvents: 0,
+    });
+
+    await expect(service.leave('team-1', 'user-1')).rejects.toThrow(/locked while/);
+    await expect(service.disband('team-1', 'user-1')).rejects.toThrow(/locked while/);
+    expect(teamDelete).not.toHaveBeenCalled();
+    expect(memberDelete).not.toHaveBeenCalled();
   });
 });
 
@@ -1119,5 +1212,85 @@ describe('TeamsService — team size under concurrency', () => {
     await service.joinByCode('user-9', { code: 'ABC234' });
 
     expect(memberCreate).toHaveBeenCalled();
+  });
+});
+
+/// The report this change exists for: a test account in team Nexus entered a
+/// second competition and the platform did not acknowledge it had a team.
+///
+/// The cause was that every "my team" question carried a competition. Team
+/// membership was unique on (competitionId, userId), so asking for a team in
+/// the new competition correctly found none — and the create and join paths
+/// then refused, because the one-team rule looked across competitions and did
+/// find the old one. Nothing could be done from there.
+describe('TeamsService — a team carries across competitions', () => {
+  const nexus = {
+    id: 'team-nexus',
+    name: 'Nexus',
+    code: 'NEX123',
+    avatarUrl: null,
+    captainId: 'user-1',
+    createdAt: new Date(),
+    members: [{ userId: 'user-1', joinedAt: new Date(), user: { id: 'user-1', profile: null } }],
+  };
+
+  it('answers "my team" without being told which competition', async () => {
+    const { service, prisma } = build({ membership: { teamId: 'team-nexus' } });
+    (prisma.team.findUnique as jest.Mock).mockResolvedValue(nexus);
+
+    // The whole signature change: there is no competition to get wrong.
+    await expect(service.myTeam('user-1')).resolves.toMatchObject({ name: 'Nexus' });
+  });
+
+  it('lists the one team, with the competitions it is taking part in', async () => {
+    const { service, prisma } = build({
+      membership: {
+        teamId: 'team-nexus',
+        team: { id: 'team-nexus', name: 'Nexus', avatarUrl: null },
+      },
+    });
+    (prisma.team.findUnique as jest.Mock).mockResolvedValue(nexus);
+
+    await expect(service.myTeams('user-1')).resolves.toEqual([
+      { id: 'team-nexus', name: 'Nexus', avatarUrl: null },
+    ]);
+
+    const team = (await service.findOne('team-nexus', 'user-1')) as {
+      competitions: { id: string }[];
+    };
+    expect(team.competitions).toEqual([
+      expect.objectContaining({ id: 'comp-1', state: CompetitionState.REGISTRATION }),
+    ]);
+  });
+
+  it('refuses a second team, naming the one they have rather than a competition', async () => {
+    const { service, teamCreate } = build({
+      existingMembership: { teamId: 'team-nexus', team: { name: 'Nexus' } },
+    });
+
+    // Entering a second competition and reaching for "create a team" now says
+    // why there is nothing to create, instead of blaming a competition the
+    // participant has never seen.
+    await expect(service.create('comp-2', 'user-1', { name: 'Nexus Two' })).rejects.toThrow(
+      /already in Nexus/,
+    );
+    expect(teamCreate).not.toHaveBeenCalled();
+  });
+
+  it('ranks a live competition ahead of a finished one', async () => {
+    // The team page shows one competition — its leaderboard link and its
+    // fixtures — so the order decides which, and "the one being played" is the
+    // only useful answer.
+    const { service, prisma } = build({ membership: { teamId: 'team-nexus' } });
+    (prisma.team.findUnique as jest.Mock).mockResolvedValue(nexus);
+    (prisma.competition.findMany as jest.Mock).mockResolvedValue([
+      { id: 'old', name: 'Season 1', slug: 's1', state: CompetitionState.ARCHIVED },
+      { id: 'now', name: 'Season 2', slug: 's2', state: CompetitionState.LIVE },
+    ]);
+
+    const team = (await service.findOne('team-nexus', 'user-1')) as {
+      competitions: { id: string }[];
+    };
+    expect(team.competitions.map((c) => c.id)).toEqual(['now', 'old']);
   });
 });

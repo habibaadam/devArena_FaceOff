@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
@@ -159,17 +160,29 @@ function DebuggingRound({ roundId }: { roundId: string }) {
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
   const { label, remainingMs } = useRoundClock(roundId);
+  const requested = useSearchParams().get('challenge');
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const { data: ids } = useQuery({
-    queryKey: ['round-question-ids', roundId],
-    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+    // Only this round's DEBUGGING challenges. A round holds challenges of any
+    // kind now, so an unfiltered manifest would page this workspace through
+    // problems it cannot render.
+    queryKey: ['round-question-ids', roundId, 'DEBUGGING'],
+    queryFn: () =>
+      api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids?type=DEBUGGING`),
     retry: false,
   });
 
+  // Opens on the problem the hub linked to, when it linked to one. Checked
+  // against the manifest rather than trusted: a stale link, or one for a
+  // challenge in another round, falls back to the first instead of rendering
+  // an empty workspace.
   useEffect(() => {
-    if (ids && ids.challengeIds.length > 0 && !activeId) setActiveId(ids.challengeIds[0]);
-  }, [ids, activeId]);
+    if (activeId || !ids || ids.challengeIds.length === 0) return;
+    setActiveId(
+      requested && ids.challengeIds.includes(requested) ? requested : ids.challengeIds[0],
+    );
+  }, [ids, activeId, requested]);
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -209,7 +222,7 @@ function DebuggingRound({ roundId }: { roundId: string }) {
         <RoundClosed competitionId={round.competitionId} state={round.state} />
       ) : (
         <>
-          <RoundRules round={round} />
+          <RoundRules round={round} kinds={['DEBUGGING']} />
 
       {ids && ids.challengeIds.length > 1 && (
         <nav aria-label="Bugs" className="mb-5 flex flex-wrap gap-2">

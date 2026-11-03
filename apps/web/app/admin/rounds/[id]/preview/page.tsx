@@ -22,7 +22,15 @@ import {
   RunResults,
 } from '@/components/round/coding-results';
 import { brokenFor, starterFor, useProblemEditor } from '@/lib/use-problem-editor';
-import { ROUND_TYPE_NAME } from '@/lib/taxonomy';
+import { CHALLENGE_TYPE_NAME } from '@/lib/taxonomy';
+import {
+  PROBLEM_NOUN,
+  RoundManifest,
+  splitManifest,
+  workspaceFor,
+  type ManifestEntry,
+  type RoundTarget,
+} from '@/components/round/round-manifest';
 import type {
   Challenge,
   Language,
@@ -116,23 +124,38 @@ function PreviewNotice() {
   );
 }
 
-/// An MCQ round, answered locally.
+/// The round's questions, answered locally.
 ///
 /// The answer key comes from the preview payload, so selecting an option
 /// synthesizes the response `POST /submissions/mcq` would have returned —
 /// including honouring revealMode, which is the part an organizer most needs to
 /// check before a round goes live.
-function McqPreview({ preview }: { preview: RoundPreview }) {
+///
+/// Answers are held by the page rather than here, because the hub has to show
+/// how far through the set the organizer is, exactly as a participant's hub
+/// reads it from `GET /submissions/mcq/progress`.
+function McqPreview({
+  preview,
+  challenges,
+  answers,
+  onAnswer,
+}: {
+  preview: RoundPreview;
+  /// The round's MCQ challenges, not `preview.challenges`: a mixed round's
+  /// coding problems are a different workspace.
+  challenges: Challenge[];
+  answers: Record<string, McqSubmitResponse>;
+  onAnswer: (challengeId: string, response: McqSubmitResponse) => void;
+}) {
   const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, McqSubmitResponse>>({});
 
-  const challenge = preview.challenges[index];
+  const challenge = challenges[index];
   const penalty = Math.abs(Number(preview.negativeMarking ?? 0));
 
   if (!challenge) {
     return (
       <p className="panel p-6 text-center text-[14px] text-ink-dim">
-        This round has no challenges attached yet.
+        This round has no questions attached yet.
       </p>
     );
   }
@@ -157,7 +180,7 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
           }
         : { recorded: true, answeredAt: new Date().toISOString(), revealed: false };
 
-    setAnswers((previous) => ({ ...previous, [challenge.id]: synthesized }));
+    onAnswer(challenge.id, synthesized);
   };
 
   const result = answers[challenge.id];
@@ -171,25 +194,25 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
           key={challenge.id}
           challenge={challenge}
           index={index}
-          total={preview.challenges.length}
+          total={challenges.length}
           answered={Boolean(result)}
           // McqFeedback is the revealed response itself, so the synthesized
           // one passes straight through: the component takes the identical
           // path a participant's answer would.
           feedback={result && result.revealed ? result : null}
-          isLast={index === preview.challenges.length - 1}
+          isLast={index === challenges.length - 1}
           direction={1}
           penalty={penalty}
           onSubmit={answer}
           submitting={false}
           submitError={null}
-          onNext={() => setIndex((i) => Math.min(i + 1, preview.challenges.length - 1))}
+          onNext={() => setIndex((i) => Math.min(i + 1, challenges.length - 1))}
         />
       </div>
 
-      {preview.challenges.length > 1 && (
+      {challenges.length > 1 && (
         <nav aria-label="Questions" className="mt-6 flex flex-wrap justify-center gap-2">
-          {preview.challenges.map((entry, i) => (
+          {challenges.map((entry, i) => (
             <button
               key={entry.id}
               type="button"
@@ -210,7 +233,7 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
   );
 }
 
-/// A coding or debugging round, played against the real judge.
+/// One coding or debugging problem, played against the real judge.
 ///
 /// Run and Submit go to the preview endpoints, which read the challenge's own
 /// test cases server-side. That is why Submit can report hidden cases at all:
@@ -220,6 +243,8 @@ function CodePreview({
   challenge,
   remainingMs,
   timeLabel,
+  graded,
+  onGraded,
 }: {
   preview: RoundPreview;
   challenge: Challenge;
@@ -230,11 +255,18 @@ function CodePreview({
   /// Formatted remaining time from the preview's local clock, or null when the
   /// round is untimed or the clock has not been started.
   timeLabel: string | null;
+  /// Held by the page, keyed by challenge, so leaving a problem and coming back
+  /// still shows its verdict — which is what a participant gets, because their
+  /// workspace refetches `my-submissions` on mount.
+  graded: PreviewSubmitResponse | null;
+  onGraded: (challengeId: string, result: PreviewSubmitResponse | null) => void;
 }) {
   const [runResults, setRunResults] = useState<RunResult[] | null>(null);
-  const [graded, setGraded] = useState<PreviewSubmitResponse | null>(null);
 
-  const debugging = preview.type === 'DEBUGGING';
+  // The challenge says what it is, not the round: a mixed round holds both
+  // coding problems and bug hunts, and each needs a different seed in the
+  // editor.
+  const debugging = challenge.type === 'DEBUGGING';
   const languages: Language[] =
     preview.allowedLanguages.length > 0 ? preview.allowedLanguages : ['PYTHON'];
 
@@ -267,9 +299,9 @@ function CodePreview({
         body: body(),
       }),
     onSuccess: (data) => {
-      setGraded(null);
+      onGraded(challenge.id, null);
       setRunResults(data.available ? data.results : null);
-      if (!data.available) setGraded(data);
+      if (!data.available) onGraded(challenge.id, data);
     },
   });
 
@@ -281,7 +313,7 @@ function CodePreview({
       }),
     onSuccess: (data) => {
       setRunResults(null);
-      setGraded(data);
+      onGraded(challenge.id, data);
     },
   });
 
@@ -367,9 +399,37 @@ function CodePreview({
   return debugging ? <DebuggingView {...shared} /> : <ProblemView {...shared} />;
 }
 
+/// A link back to the round, matching the step a participant takes to leave a
+/// workspace. Their route is the browser's back button and the hub's own URL;
+/// the preview has no routes, so this is the equivalent control.
+function BackToRound({ onBack }: { onBack: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onBack}
+      className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-dim hover:text-ink"
+    >
+      <ArrowLeft aria-hidden size={14} />
+      Back to the round
+    </button>
+  );
+}
+
 function RoundPreviewBody({ roundId }: { roundId: string }) {
   const { data: me } = useCurrentUser();
-  const [activeId, setActiveId] = useState<string | null>(null);
+
+  // Which screen of the round is open. Null is the hub, which is where a
+  // participant now starts: the preview used to put every challenge on one
+  // page, in two stacked sections, which is not a screen anybody competing
+  // has ever seen.
+  const [view, setView] = useState<RoundTarget | null>(null);
+
+  // Progress, held here because the hub shows it. These stand in for the two
+  // endpoints a participant's hub polls — `submissions/mcq/progress` and
+  // `my-submissions` — neither of which has anything to return for a preview,
+  // since a preview records nothing.
+  const [answers, setAnswers] = useState<Record<string, McqSubmitResponse>>({});
+  const [graded, setGraded] = useState<Record<string, PreviewSubmitResponse | null>>({});
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['round-preview', roundId],
@@ -379,10 +439,34 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
 
   const clock = usePreviewClock(data?.durationSeconds);
 
-  const active = useMemo(() => {
-    if (!data) return null;
-    return data.challenges.find((c) => c.id === activeId) ?? data.challenges[0] ?? null;
-  }, [data, activeId]);
+  // Memoised, not `data?.challenges ?? []` inline: the fallback array is a new
+  // identity on every render, which silently defeated both memos below.
+  const challenges = useMemo(() => data?.challenges ?? [], [data]);
+  const { questions, problems } = splitManifest(challenges);
+  const kinds = useMemo(() => [...new Set(challenges.map((c) => c.type))], [challenges]);
+
+  // The manifest rows, from the same shape the participant hub is given. The
+  // preview payload carries the whole challenge; the hub only ever needed four
+  // fields of it.
+  const entries: ManifestEntry[] = useMemo(
+    () =>
+      challenges.map((c) => ({
+        id: c.id,
+        type: c.type,
+        title: c.title,
+        points: c.points,
+      })),
+    [challenges],
+  );
+
+  const active = view?.kind === 'problem' ? problems.find((c) => c.id === view.id) ?? null : null;
+
+  // The problems in the SAME workspace as the open one. Coding and debugging
+  // are separate pages for a participant, so a bug hunt is not reachable from
+  // the coding workspace's problem nav and must not be reachable from the
+  // preview's either.
+  const workspace = active ? workspaceFor(active.type) : null;
+  const peers = workspace ? problems.filter((c) => workspaceFor(c.type) === workspace) : [];
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -399,6 +483,12 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
 
   if (!data) return null;
 
+  const submitted = new Set(
+    Object.entries(graded)
+      .filter(([, result]) => result !== null)
+      .map(([id]) => id),
+  );
+
   return (
     <>
       <header className="mb-5">
@@ -414,7 +504,12 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl">{data.name}</h1>
             <RoundStateBadge state={data.state} />
-            <Badge tone="neutral">{ROUND_TYPE_NAME[data.type] ?? data.type}</Badge>
+            {/* What the round holds, which is no longer one thing. */}
+            {kinds.map((kind) => (
+              <Badge key={kind} tone="neutral">
+                {CHALLENGE_TYPE_NAME[kind] ?? kind}
+              </Badge>
+            ))}
           </div>
 
           {clock.started && clock.remainingMs !== null && (
@@ -436,55 +531,92 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
           )}
         </div>
 
-        <p className="mt-2 max-w-prose text-[13.5px] leading-relaxed text-ink-faint">
-          This is the round as a participant sees it, including the question and option order they
-          would get. Answers and submissions here are not recorded.{' '}
-          {data.type === 'MCQ'
-            ? 'Option letters are shuffled per participant, so the A to D you see will not match any individual.'
-            : 'Code runs on the real judge against the challenge’s own test cases.'}
-        </p>
+        {/* Only on the hub. Inside a workspace the participant's own screen is
+            what should be on show, and PreviewNotice already labels it. */}
+        {view === null && (
+          <p className="mt-2 max-w-prose text-[13.5px] leading-relaxed text-ink-faint">
+            This is the round as a participant meets it, starting where they start and moving
+            the way they move. Nothing you do here is recorded.{' '}
+            {questions.length > 0 &&
+              'Option letters are shuffled per participant, so the A to D you see will not match any individual. '}
+            {problems.length > 0 &&
+              'Code runs on the real judge against the challenge’s own test cases.'}
+          </p>
+        )}
       </header>
-
-      <RoundRules round={data} />
 
       {clock.timed && !clock.started ? (
         <PreviewStartGate durationSeconds={data.durationSeconds ?? 0} onStart={clock.start} />
-      ) : data.challenges.length === 0 ? (
+      ) : challenges.length === 0 ? (
         <p className="panel p-6 text-center text-[14px] text-ink-dim">
           No challenges are attached to this round yet, so there is nothing to preview.
         </p>
-      ) : data.type === 'MCQ' ? (
-        <McqPreview preview={data} />
-      ) : (
+      ) : view === null ? (
         <>
-          {data.challenges.length > 1 && (
-            <nav aria-label="Problems" className="mb-5 flex flex-wrap gap-2">
-              {data.challenges.map((entry, index) => (
+          <RoundRules round={data} kinds={kinds} />
+          <PreviewNotice />
+          <div className="mt-4">
+            <RoundManifest
+              entries={entries}
+              onOpen={setView}
+              progress={{ answered: Object.keys(answers).length, total: questions.length }}
+              submitted={submitted}
+            />
+          </div>
+        </>
+      ) : view.kind === 'questions' ? (
+        <>
+          <BackToRound onBack={() => setView(null)} />
+          <RoundRules round={data} kinds={['MCQ']} />
+          <McqPreview
+            preview={data}
+            challenges={questions}
+            answers={answers}
+            onAnswer={(challengeId, response) =>
+              setAnswers((previous) => ({ ...previous, [challengeId]: response }))
+            }
+          />
+        </>
+      ) : active ? (
+        <>
+          <BackToRound onBack={() => setView(null)} />
+          <RoundRules round={data} kinds={[active.type]} />
+
+          {/* The same nav the participant's workspace renders, with the same
+              noun and the same "only when there is more than one" rule. */}
+          {workspace && workspace !== 'mcq' && peers.length > 1 && (
+            <nav
+              aria-label={`${PROBLEM_NOUN[workspace]}s`}
+              className="mb-5 flex flex-wrap gap-2"
+            >
+              {peers.map((entry, index) => (
                 <Button
                   key={entry.id}
                   size="sm"
-                  variant={active?.id === entry.id ? 'primary' : 'secondary'}
-                  onClick={() => setActiveId(entry.id)}
+                  variant={active.id === entry.id ? 'primary' : 'secondary'}
+                  onClick={() => setView({ kind: 'problem', id: entry.id, type: entry.type })}
                 >
-                  Problem {index + 1}
+                  {PROBLEM_NOUN[workspace]} {index + 1}
                 </Button>
               ))}
             </nav>
           )}
 
-          {active && (
-            // Keyed so switching problems resets the editor rather than
-            // carrying one problem's code into another.
-            <CodePreview
-              key={`${active.id}:${me?.id ?? 'anon'}`}
-              preview={data}
-              challenge={active}
-              remainingMs={clock.remainingMs}
-              timeLabel={clock.started && clock.remainingMs ? clock.label : null}
-            />
-          )}
+          {/* Keyed so switching problems resets the editor rather than
+              carrying one problem's code into another. */}
+          <CodePreview
+            key={`${active.id}:${me?.id ?? 'anon'}`}
+            preview={data}
+            challenge={active}
+            remainingMs={clock.remainingMs}
+            timeLabel={clock.started && clock.remainingMs ? clock.label : null}
+            graded={graded[active.id] ?? null}
+            onGraded={(challengeId, result) =>
+              setGraded((previous) => ({ ...previous, [challengeId]: result }))
+            }
+          />
         </>
-      )}
+      ) : null}
     </>
   );
 }

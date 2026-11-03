@@ -12,12 +12,10 @@ export type RoundState =
   | 'FINALIZED'
   | 'ARCHIVED';
 export type CompetitionState = 'DRAFT' | 'REGISTRATION' | 'LIVE' | 'COMPLETED' | 'ARCHIVED';
-export type RoundType = 'MCQ' | 'CODING' | 'DEBUGGING';
 
-/// Mirrors the ChallengeType enum. Deliberately a separate type from RoundType
-/// even though the members currently match: a round is a container with a
-/// lifecycle, a challenge is the thing inside it, and conflating them is what
-/// let a debugging round list coding problems.
+/// Mirrors the ChallengeType enum. There is no RoundType: a round is a
+/// container with a lifecycle that holds challenges of any kind, and the two
+/// were conflated for long enough that a round could only ever be one format.
 export type ChallengeType = 'MCQ' | 'CODING' | 'DEBUGGING';
 export type Language =
   | 'PYTHON'
@@ -61,9 +59,13 @@ export interface RoundSummary {
   id: string;
   name: string;
   description: string | null;
-  type: RoundType;
   state: RoundState;
   orderIndex: number;
+  /// How many challenges of each kind the round holds. Replaces the old
+  /// `type`, which answered "what is in this round" only because a round could
+  /// hold one kind. A client reads this to decide what to show and which
+  /// progress endpoints apply.
+  challengeCounts?: Record<ChallengeType, number>;
   startsAt: string | null;
   endsAt: string | null;
   /// How long the round runs once started. `endsAt` is derived from it at the
@@ -81,6 +83,16 @@ export interface RoundSummary {
   attemptLimit?: number | null;
   /// Points deducted per wrong MCQ answer. Decimal, so it arrives as a string.
   negativeMarking?: string | number | null;
+  /// What the organizer said the round would hold, per kind. Null means the
+  /// kind is not part of the round.
+  ///
+  /// Distinct from `challengeCounts`, which is what the round actually holds.
+  /// The plan exists because at the moment a round is created it holds nothing,
+  /// and the organizer UI still has to know which kinds to offer. Nothing on
+  /// the server checks one against the other.
+  plannedMcqCount?: number | null;
+  plannedCodingCount?: number | null;
+  plannedDebuggingCount?: number | null;
   _count: { challenges: number };
 }
 
@@ -99,6 +111,9 @@ export interface Competition {
   /// Whether the audience display at /competitions/<slug>/live is readable
   /// without an account.
   publicStandings?: boolean;
+  /// Whether this is the competition the platform leads with. At most one is,
+  /// and it is ordering only — it never makes a hidden competition visible.
+  featured?: boolean;
   rounds: RoundSummary[];
   joined?: boolean;
 }
@@ -109,6 +124,9 @@ export interface CompetitionListItem {
   name: string;
   description: string | null;
   state: CompetitionState;
+  /// Whether this is the competition the platform leads with. The list arrives
+  /// featured-first, so the dashboard can take the first row.
+  featured?: boolean;
   // Returned by the API's participant list but previously absent here, so the
   // dashboard had no way to tell anyone when registration actually closes.
   registrationOpensAt: string | null;
@@ -291,7 +309,11 @@ export interface TeamMemberSummary {
 
 export interface Team {
   id: string;
-  competitionId: string;
+  /// The competitions this team is taking part in, most relevant first (live,
+  /// then open, then over). It replaced a single `competitionId`: a team
+  /// belongs to the platform now and carries across competitions, so there is
+  /// no one competition to name. Empty when no member has entered anything yet.
+  competitions: { id: string; name: string; slug: string; state: CompetitionState }[];
   name: string;
   /// Present only when the viewer is a member — it is the join credential.
   code?: string;
@@ -396,13 +418,17 @@ export interface TeamJoinRequest {
 }
 
 /// A team the viewer belongs to, as returned by GET /teams/mine.
+/// The caller's team, as `GET /teams/mine` returns it: a list of nought or one.
+///
+/// It used to carry the competition, because a person had one team per
+/// competition and callers had to pick the right one out of the list. A person
+/// now has one team across everything, so "do I have a team" is the length of
+/// this list rather than a search through it for a matching competitionId —
+/// which is what used to tell somebody in a team that they had none.
 export interface MyTeam {
   id: string;
   name: string;
   avatarUrl: string | null;
-  competitionId: string;
-  competitionName: string;
-  competitionState: CompetitionState;
 }
 
 export type UserStats = {

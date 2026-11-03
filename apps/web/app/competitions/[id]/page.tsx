@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Field } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import { useCompetition, useCountdown } from '@/lib/hooks';
-import { ROUND_PATH } from '@/lib/taxonomy';
+import { describeContents } from '@/lib/taxonomy';
 import { registrationGate } from '@/lib/registration';
 import type { RoundSummary, Team, TeamListItem } from '@/lib/types';
 
@@ -30,7 +30,9 @@ function RoundCard({
     round.state === 'LIVE' ? round.endsAt : null,
   );
 
-  const href = `/rounds/${round.id}/${ROUND_PATH[round.type]}`;
+  // One page per round, whatever it holds. The hub lists its challenges
+  // and links into the workspace each one needs.
+  const href = `/rounds/${round.id}`;
   const open = round.state === 'LIVE' && competitionJoined;
 
   return (
@@ -56,8 +58,8 @@ function RoundCard({
           )}
 
           <p className="mt-2 text-[13px] text-ink-faint">
-            {round._count.challenges} {round.type === 'MCQ' ? 'questions' : 'problems'}
-            {round.type === 'CODING' && round.allowedLanguages.length > 0 && (
+            {describeContents(round.challengeCounts, round._count.challenges)}
+            {(round.challengeCounts?.CODING ?? 0) > 0 && round.allowedLanguages.length > 0 && (
               <> · {round.allowedLanguages.map((l) => l.toLowerCase()).join(', ')}</>
             )}
           </p>
@@ -79,8 +81,8 @@ function RoundCard({
             <Link href={href}>
               <Button size="sm">Enter</Button>
             </Link>
-          ) : round.state === 'COMPLETED' && round.type === 'MCQ' ? (
-            <Link href={`${href}?view=results`}>
+          ) : round.state === 'COMPLETED' && (round.challengeCounts?.MCQ ?? 0) > 0 ? (
+            <Link href={`/rounds/${round.id}/mcq?view=results`}>
               <Button size="sm" variant="secondary">Results</Button>
             </Link>
           ) : null}

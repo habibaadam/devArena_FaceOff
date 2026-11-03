@@ -78,6 +78,16 @@ export class UpdateCompetitionDto {
   @IsBoolean()
   publicStandings?: boolean;
 
+  /// Makes this the competition the platform leads with. Setting it clears the
+  /// flag on every other competition, so this is the one place "the current
+  /// competition" is decided rather than falling out of query order.
+  ///
+  /// Ordering, not access: a featured competition that is still DRAFT remains
+  /// invisible to participants.
+  @IsOptional()
+  @IsBoolean()
+  featured?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(3)

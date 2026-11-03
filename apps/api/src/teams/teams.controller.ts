@@ -36,12 +36,17 @@ export class TeamsController {
     return this.teams.listForCompetition(competitionId, viewerId);
   }
 
+  /// The caller's team. The competition stays in the path because this is
+  /// reached from a competition page and every client already calls it that
+  /// way, but it no longer narrows the answer: a team carries across
+  /// competitions, so asking "my team for competition X" is what used to
+  /// report no team to somebody who had one.
   @Get('competitions/:competitionId/teams/mine')
   mine(
-    @Param('competitionId', ParseUUIDPipe) competitionId: string,
+    @Param('competitionId', ParseUUIDPipe) _competitionId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.teams.myTeam(competitionId, userId);
+    return this.teams.myTeam(userId);
   }
 
   @Post('teams/join')

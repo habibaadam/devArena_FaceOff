@@ -6,12 +6,14 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Role, RoundState } from '@prisma/client';
+import { ChallengeType, Role, RoundState } from '@prisma/client';
 import { UseGuards } from '@nestjs/common';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../common/decorators';
 import { ROLE_RANK } from '../auth/guards/roles.guard';
@@ -76,13 +78,18 @@ export class RoundsController {
     return this.rounds.startAttempt(id, user.id);
   }
 
+  /// `?type=` narrows the manifest to one kind of challenge, which is how each
+  /// workspace asks for only its own. Omitted, it returns the whole round,
+  /// which is what the hub lists.
   @Get('rounds/:id/challenge-ids')
   @UseGuards(VerifiedEmailGuard)
   challengeIds(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @Query('type', new ParseEnumPipe(ChallengeType, { optional: true }))
+    type?: ChallengeType,
   ) {
-    return this.rounds.challengeIdsForParticipant(id, userId);
+    return this.rounds.challengeIdsForParticipant(id, userId, type);
   }
 
   /// The round as a participant would receive it, for an organizer to read

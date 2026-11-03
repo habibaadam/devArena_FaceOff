@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { ConsoleShell } from '@/components/console-shell';
 import { Button } from '@/components/ui/button';
-import { CompetitionStateBadge, RoundStateBadge } from '@/components/ui/badge';
+import { Badge, CompetitionStateBadge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { Field } from '@/components/ui/input';
 import { TextAreaField } from '@/components/ui/textarea';
@@ -69,7 +69,7 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
           <RoundStateBadge state={round.state} />
         </div>
         <p className="mt-0.5 text-[13px] text-ink-faint">
-          {round.type} · {round._count.challenges} challenges
+          {round._count.challenges} challenges
           {round.weight !== undefined && ` · weight ${Number(round.weight).toFixed(2)}`}
         </p>
         {transition.error && (
@@ -120,6 +120,9 @@ function CompetitionAdmin({ competition }: { competition: CompetitionListItem })
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="text-lg">{competition.name}</h2>
           <CompetitionStateBadge state={competition.state} />
+          {/* Which one the front page leads with. Only visible on the one that
+              has it, so the absence of a badge is the answer for the rest. */}
+          {competition.featured && <Badge tone="brand">Featured</Badge>}
         </div>
 
         <div className="flex gap-2">

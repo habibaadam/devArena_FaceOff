@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { Prisma, RevealMode, RoundState, RoundType } from '@prisma/client';
+import { Prisma, RevealMode, RoundState } from '@prisma/client';
 import { RoundsService } from './rounds.service';
 import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -22,7 +22,6 @@ const ROUND = {
   competitionId: 'c1',
   name: 'Round one',
   description: null,
-  type: RoundType.MCQ,
   state: RoundState.DRAFT,
   startsAt: null,
   endsAt: null,

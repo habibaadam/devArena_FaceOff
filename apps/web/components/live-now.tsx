@@ -5,7 +5,7 @@ import { ArrowRight, CalendarClock, Check, Radio, Tv } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCompetition, useCountdown } from '@/lib/hooks';
-import { ROUND_PATH, ROUND_TYPE_NAME } from '@/lib/taxonomy';
+import { describeContents } from '@/lib/taxonomy';
 import { useRoundProgress } from '@/components/round-progress';
 import { cn } from '@/lib/cn';
 import type { RoundSummary } from '@/lib/types';
@@ -19,8 +19,8 @@ const STARTED = new Intl.DateTimeFormat(undefined, {
 
 /// How far through the round you are.
 ///
-/// Works for every round type now: MCQ reports answered-of-total, and a coding
-/// round counts the challenges with at least one submission against them.
+/// Questions report answered-of-total; coding and debugging challenges count as
+/// attempted once they have a submission. A mixed round adds the two.
 function Progress({ round }: { round: RoundSummary }) {
   const { attempted, total, started, loading } = useRoundProgress(round);
 
@@ -28,7 +28,9 @@ function Progress({ round }: { round: RoundSummary }) {
   if (loading || !started || total === 0) return null;
 
   const pct = Math.round((attempted / total) * 100);
-  const noun = round.type === 'MCQ' ? 'answered' : 'attempted';
+  // "Attempted" covers both halves of a mixed round; "answered" would be
+  // wrong about a coding problem.
+  const noun = (round.challengeCounts?.MCQ ?? 0) === total ? 'answered' : 'attempted';
 
   return (
     <div className="mt-3.5 border-t border-line pt-3">
@@ -103,15 +105,11 @@ function Entry({ round }: { round: RoundSummary }) {
     );
   }
 
-  const label = started
-    ? `Resume, ${attempted} of ${total} done`
-    : round.type === 'MCQ'
-      ? 'Start answering'
-      : 'Enter round';
+  const label = started ? `Resume, ${attempted} of ${total} done` : 'Enter round';
 
   return (
     <Link
-      href={`/rounds/${round.id}/${ROUND_PATH[round.type]}`}
+      href={`/rounds/${round.id}`}
       className="mt-3.5 block sm:inline-block"
     >
       <Button icon={<ArrowRight />} className="w-full sm:w-auto">
@@ -166,8 +164,7 @@ export function LiveNow({ competitionId }: { competitionId: string }) {
           </p>
           <h2 className="mt-2 truncate text-lg leading-tight font-semibold tracking-[-0.02em]">{round.name}</h2>
           <p className="mt-0.5 text-[12px] text-ink-faint">
-            {ROUND_TYPE_NAME[round.type]} · {round._count.challenges}{' '}
-            {round.type === 'MCQ' ? 'questions' : 'problems'}
+            {describeContents(round.challengeCounts, round._count.challenges)}
           </p>
         </div>
 

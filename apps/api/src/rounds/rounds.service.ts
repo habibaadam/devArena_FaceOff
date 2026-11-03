@@ -6,7 +6,7 @@ import {
     Logger,
     NotFoundException,
 } from '@nestjs/common'
-import { ChallengeType, Prisma, RoundState, RoundType } from '@prisma/client'
+import { ChallengeType, Prisma, RoundState } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { roundEnded, roundStarted } from '../notifications/notification-templates'
@@ -15,12 +15,6 @@ import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
 import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
-
-const CHALLENGE_TYPE_FOR: Record<RoundType, ChallengeType> = {
-    [RoundType.MCQ]: ChallengeType.MCQ,
-    [RoundType.CODING]: ChallengeType.CODING,
-    [RoundType.DEBUGGING]: ChallengeType.DEBUGGING,
-}
 
 @Injectable()
 export class RoundsService {
@@ -47,16 +41,18 @@ export class RoundsService {
                 competitionId,
                 name: dto.name,
                 description: dto.description,
-                type: dto.type,
                 orderIndex,
                 weight: new Prisma.Decimal(dto.weight),
                 durationSeconds: dto.durationSeconds ?? null,
                 difficulty: dto.difficulty ?? null,
-                allowedLanguages: dto.type === RoundType.MCQ ? [] : (dto.allowedLanguages ?? []),
+                allowedLanguages: dto.allowedLanguages ?? [],
                 revealMode: dto.revealMode,
                 participationMode: dto.participationMode,
                 attemptLimit: dto.attemptLimit,
                 negativeMarking: dto.negativeMarking,
+                plannedMcqCount: dto.plannedMcqCount ?? null,
+                plannedCodingCount: dto.plannedCodingCount ?? null,
+                plannedDebuggingCount: dto.plannedDebuggingCount ?? null,
             },
         })
     }
@@ -79,14 +75,16 @@ export class RoundsService {
                 weight: dto.weight !== undefined ? new Prisma.Decimal(dto.weight) : undefined,
                 durationSeconds: dto.durationSeconds,
                 difficulty: dto.difficulty,
-                allowedLanguages:
-                    dto.allowedLanguages !== undefined && round.type !== RoundType.MCQ
-                        ? dto.allowedLanguages
-                        : undefined,
+                allowedLanguages: dto.allowedLanguages,
                 revealMode: dto.revealMode,
                 participationMode: dto.participationMode,
                 attemptLimit: dto.attemptLimit,
                 negativeMarking: dto.negativeMarking,
+                // Passed through as given, so absent leaves the plan alone and
+                // an explicit null drops a kind from it.
+                plannedMcqCount: dto.plannedMcqCount,
+                plannedCodingCount: dto.plannedCodingCount,
+                plannedDebuggingCount: dto.plannedDebuggingCount,
             },
         })
     }
@@ -253,7 +251,7 @@ export class RoundsService {
     /// could not be read either. The whole hook is the boundary, not just the
     /// insert.
     private async announceTransition(
-        round: { id: string; name: string; type: RoundType; competitionId: string },
+        round: { id: string; name: string; competitionId: string },
         // `typeof`, because Prisma generates RoundState as a const object: the
         // members are values, not types.
         to: (typeof RoundState)['LIVE'] | (typeof RoundState)['COMPLETED']
@@ -388,22 +386,13 @@ export class RoundsService {
             throw new ForbiddenException('The challenge set is fixed once a round goes live')
         }
 
-        const expectedType = CHALLENGE_TYPE_FOR[round.type]
-
         const challenges = await this.prisma.challenge.findMany({
             where: { id: { in: dto.challengeIds } },
-            select: { id: true, type: true, isPublished: true },
+            select: { id: true, isPublished: true },
         })
 
         if (challenges.length !== dto.challengeIds.length) {
             throw new BadRequestException('One or more challenges do not exist')
-        }
-
-        const wrongType = challenges.filter((c) => c.type !== expectedType)
-        if (wrongType.length > 0) {
-            throw new BadRequestException(
-                `A ${round.type} round accepts only ${expectedType} challenges`
-            )
         }
 
         const unpublished = challenges.filter((c) => !c.isPublished)
@@ -463,7 +452,6 @@ export class RoundsService {
                 competitionId: true,
                 name: true,
                 description: true,
-                type: true,
                 state: true,
                 startsAt: true,
                 endsAt: true,
@@ -537,7 +525,6 @@ export class RoundsService {
                 competitionId: true,
                 name: true,
                 description: true,
-                type: true,
                 state: true,
                 startsAt: true,
                 endsAt: true,
@@ -606,10 +593,15 @@ export class RoundsService {
         }
     }
 
-    /// The ordered challenge ids in a round, without any challenge content. A
-    /// participant needs this to know what to fetch; the content itself still goes
-    /// through the per-challenge authorization in ChallengesService.
-    async challengeIdsForParticipant(roundId: string, userId: string) {
+    /// What a round holds, in the participant's own order, with no challenge
+    /// content. The round hub lists this; each workspace passes `type` to get
+    /// only its own. The content itself still goes through the per-challenge
+    /// authorization in ChallengesService.
+    ///
+    /// `type`, `title` and `points` are all in PARTICIPANT_CHALLENGE_SELECT
+    /// already, so naming them here reveals nothing a participant could not
+    /// fetch one challenge at a time.
+    async challengeIdsForParticipant(roundId: string, userId: string, type?: ChallengeType) {
         const round = await this.requireLiveRound(roundId)
 
         const enrolled = await this.prisma.competitionParticipant.findUnique({
@@ -626,19 +618,28 @@ export class RoundsService {
         const links = await this.prisma.roundChallenge.findMany({
             where: { roundId },
             orderBy: { orderIndex: 'asc' },
-            select: { challengeId: true },
+            select: {
+                challenge: { select: { id: true, type: true, title: true, points: true } },
+            },
         })
 
         // Per-participant question order, seeded so a refresh does not reshuffle
         // mid-round. Combined with the per-participant option order already in
         // ChallengesService, two people sitting together share neither a question
         // number nor an option letter — so "number 4 is B" carries no information.
+        //
+        // Shuffled BEFORE the type filter, deliberately. Filtering first would
+        // shuffle a different-sized array and so a different permutation, and
+        // the hub's third coding problem would not be the coding workspace's
+        // third. The hub exists to be navigated from, so those two have to agree.
         const ordered = seededShuffle(
-            links.map((l) => l.challengeId),
+            links.map((l) => l.challenge),
             `${userId}:${roundId}`
         )
 
-        return { challengeIds: ordered }
+        const challenges = type ? ordered.filter((c) => c.type === type) : ordered
+
+        return { challengeIds: challenges.map((c) => c.id), challenges }
     }
 
     async requireLiveRound(roundId: string) {
@@ -647,7 +648,6 @@ export class RoundsService {
             select: {
                 id: true,
                 competitionId: true,
-                type: true,
                 state: true,
                 startsAt: true,
                 endsAt: true,

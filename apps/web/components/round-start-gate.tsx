@@ -100,11 +100,11 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
     };
   }, [waiting, roundId, queryClient]);
 
-  // `myTeams` covers every competition, so this is the one in front of us. Left
-  // undecided until both have arrived rather than assumed false, which would
-  // flash the solo notice at somebody who does have a team.
-  const teamless =
-    round && myTeams ? !myTeams.some((team) => team.competitionId === round.competitionId) : false;
+  // A team carries across competitions, so having one is the whole question —
+  // this used to ask for a team in THIS competition and showed the solo notice
+  // to somebody who already had one. Left undecided until the list has arrived
+  // rather than assumed false, which would flash the notice at a team member.
+  const teamless = round && myTeams ? myTeams.length === 0 : false;
 
   // Waits for the team list as well as the attempt. Deciding without it would
   // render the round, then replace it with this gate a moment later when the
@@ -189,7 +189,7 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
             they press the button. */}
         <ul className="mt-6 space-y-2.5 border-t border-line pt-6">
           {[
-            'Your clock starts when you press Start, not before.',
+            'Your clock starts when you press Start.',
             'It keeps running whether or not this page is open.',
             'At zero, whatever you have is submitted and the round closes.',
           ].map((term) => (

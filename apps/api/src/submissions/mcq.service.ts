@@ -6,10 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ChallengeType,
   ParticipationMode,
   Prisma,
   RevealMode,
-  RoundType,
   ScoreSource,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,10 +32,6 @@ export class McqService {
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
     const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
-
-    if (round.type !== RoundType.MCQ) {
-      throw new ForbiddenException('This round does not accept MCQ answers');
-    }
 
     await this.assertEnrolled(round.competitionId, userId);
     await this.assertTeamIfRequired(round.competitionId, userId, round.participationMode);
@@ -179,7 +175,9 @@ export class McqService {
     try {
       const [answered, total] = await Promise.all([
         this.prisma.mCQAttempt.count({ where: { userId, roundId } }),
-        this.prisma.roundChallenge.count({ where: { roundId } }),
+        this.prisma.roundChallenge.count({
+          where: { roundId, challenge: { type: ChallengeType.MCQ } },
+        }),
       ]);
 
       if (total === 0 || answered < total) return;
@@ -205,7 +203,11 @@ export class McqService {
       select: { challengeId: true, questionId: true, answeredAt: true },
     });
 
-    const total = await this.prisma.roundChallenge.count({ where: { roundId } });
+    // Only the questions. A mixed round's coding and debugging challenges are
+    // not part of "how many questions have I answered".
+    const total = await this.prisma.roundChallenge.count({
+      where: { roundId, challenge: { type: ChallengeType.MCQ } },
+    });
 
     return { answered: attempts, answeredCount: attempts.length, totalQuestions: total };
   }
@@ -277,14 +279,16 @@ export class McqService {
   /// submit work that lands nowhere. Better to refuse clearly than to silently
   /// drop their score.
   private async assertTeamIfRequired(
-    competitionId: string,
+    _competitionId: string,
     userId: string,
     mode: ParticipationMode,
   ): Promise<void> {
     if (mode === ParticipationMode.INDIVIDUAL) return;
 
+    // Any team, not a team in this competition: a team carries across
+    // competitions now, so the competition does not narrow the answer.
     const membership = await this.prisma.teamMember.findUnique({
-      where: { competitionId_userId: { competitionId, userId } },
+      where: { userId },
       select: { id: true },
     });
 

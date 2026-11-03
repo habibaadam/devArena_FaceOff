@@ -179,17 +179,48 @@ export const ALL_LANGUAGES = [
   'CSHARP',
 ] as const;
 
-/// Which participant page serves each round type. Central so adding a format
-/// does not mean hunting down every `type === 'MCQ' ? … : …` ternary.
-export const ROUND_PATH: Record<string, string> = {
+/// What each kind of challenge is called in the interface, rather than its enum
+/// name. A round holds challenges of any kind, so this labels the challenge,
+/// never the round: a round is named by the organizer.
+export const CHALLENGE_TYPE_NAME: Record<string, string> = {
+  MCQ: 'Question',
+  CODING: 'Coding problem',
+  DEBUGGING: 'Bug hunt',
+};
+
+/// Which workspace serves each kind of challenge. The round hub links out to
+/// these; nothing else should need to know the mapping.
+export const CHALLENGE_PATH: Record<string, string> = {
   MCQ: 'mcq',
   CODING: 'coding',
   DEBUGGING: 'debugging',
 };
 
-/// What each round format is called in the interface, rather than its enum name.
-export const ROUND_TYPE_NAME: Record<string, string> = {
-  MCQ: 'Multiple choice',
-  CODING: 'Code sprint',
-  DEBUGGING: 'Bug hunt',
-};
+/// What a round holds, in words: "6 questions · 2 coding problems".
+///
+/// A round is a list of challenges of any kind, so there is no single noun for
+/// its contents any more. Falls back to a bare count when the server has not
+/// sent the breakdown, which keeps older cached responses readable rather than
+/// rendering "undefined".
+///
+/// Keyed on strings rather than ChallengeType because lib/types.ts imports from
+/// this file, and the other direction would be a cycle.
+export function describeContents(
+  counts: Partial<Record<string, number>> | undefined,
+  total: number,
+): string {
+  const parts: string[] = [];
+
+  const push = (n: number | undefined, one: string, many: string) => {
+    if (!n) return;
+    parts.push(`${n} ${n === 1 ? one : many}`);
+  };
+
+  push(counts?.MCQ, 'question', 'questions');
+  push(counts?.CODING, 'coding problem', 'coding problems');
+  push(counts?.DEBUGGING, 'bug hunt', 'bug hunts');
+
+  if (parts.length === 0) return `${total} ${total === 1 ? 'challenge' : 'challenges'}`;
+
+  return parts.join(' · ');
+}

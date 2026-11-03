@@ -17,7 +17,10 @@ export function TeamJoinRequests({
   isCaptain,
 }: {
   teamId: string;
-  competitionId: string;
+  /// The competition whose team lists to refresh after an answer. Optional,
+  /// because a team now exists independently of any competition and may be in
+  /// none — approving a request then has no competition view to invalidate.
+  competitionId?: string;
   isCaptain: boolean;
 }) {
   const { data: requests, isLoading } = useTeamJoinRequests(teamId, isCaptain);

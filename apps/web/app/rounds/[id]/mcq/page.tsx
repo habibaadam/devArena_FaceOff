@@ -61,8 +61,12 @@ function McqRound({ roundId }: { roundId: string }) {
   );
 
   const questions = useQuery({
-    queryKey: ['round-question-ids', roundId],
-    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+    // Only this round's MCQ challenges. A round holds challenges of any
+    // kind now, so an unfiltered manifest would page this workspace through
+    // problems it cannot render.
+    queryKey: ['round-question-ids', roundId, 'MCQ'],
+    queryFn: () =>
+      api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids?type=MCQ`),
     retry: false,
   });
 
@@ -194,7 +198,7 @@ function McqRound({ roundId }: { roundId: string }) {
         />
       )}
 
-      <RoundRules round={round} />
+      <RoundRules round={round} kinds={['MCQ']} />
 
       {/* The round ending is a different thing from finishing every question,
           and only the second was handled. Someone whose round was ended by the

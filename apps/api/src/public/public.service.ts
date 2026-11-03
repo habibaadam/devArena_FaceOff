@@ -45,7 +45,12 @@ export class PublicService {
   async watchable() {
     const competitions = await this.prisma.competition.findMany({
       where: { publicStandings: true, state: CompetitionState.LIVE },
-      orderBy: { name: 'asc' },
+      // Featured first. Every landing surface — the band, the header chip, the
+      // arena — shows the first row and calls it "the" competition, so the
+      // order here is what decides which one that is. It was `name: 'asc'`,
+      // which meant a second live season could take the front page by being
+      // named earlier in the alphabet.
+      orderBy: [{ featured: 'desc' }, { name: 'asc' }],
       select: {
         slug: true,
         name: true,
@@ -55,7 +60,7 @@ export class PublicService {
           where: { state: RoundState.LIVE },
           orderBy: { orderIndex: 'asc' },
           take: 1,
-          select: { name: true, type: true },
+          select: { name: true },
         },
       },
     });
@@ -84,7 +89,6 @@ export class PublicService {
       select: {
         id: true,
         name: true,
-        type: true,
         state: true,
         orderIndex: true,
         durationSeconds: true,
