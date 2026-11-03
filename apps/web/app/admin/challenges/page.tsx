@@ -759,8 +759,15 @@ function ChallengesContent() {
         subtitle="Author questions and problems, then publish them for use in rounds."
         actions={
           <>
+            {/* Two importers, because the two formats need different files. The
+                MCQ one takes a single document; coding and debugging need the
+                prose and the code separately, since PDF extraction mangles
+                code. Labelled by what they import rather than by how. */}
             <Link href="/admin/challenges/import">
-              <Button variant="secondary">Import from document</Button>
+              <Button variant="secondary">Import questions</Button>
+            </Link>
+            <Link href="/admin/challenges/import-coding">
+              <Button variant="secondary">Import problems</Button>
             </Link>
             <Button
               variant={creating === 'MCQ' ? 'primary' : 'secondary'}
