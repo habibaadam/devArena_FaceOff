@@ -152,45 +152,6 @@ export class RoundsController {
     return this.previewRuns.submit(id, dto);
   }
 
-  /// The round as a participant would receive it, for an organizer to read
-  /// before anyone competes on it.
-  ///
-  /// Organizer-only and read-only. It writes nothing: no attempt, no submission,
-  /// no score event. Distinct from `GET rounds/:id`, which returns the
-  /// organizer's own view of the round's configuration; this returns the
-  /// participant's view of its content.
-  @Get('rounds/:id/preview')
-  @Roles(Role.ORGANIZER)
-  preview(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.rounds.previewForOrganizer(id, userId);
-  }
-
-  /// Trial run from the preview, against the visible cases only.
-  @Post('rounds/:id/preview/run')
-  @Roles(Role.ORGANIZER)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  previewRun(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: PreviewRunDto,
-  ) {
-    return this.previewRuns.run(id, dto);
-  }
-
-  /// Graded run from the preview, against every case including hidden ones.
-  /// Persists nothing: no submission row, no score event.
-  @Post('rounds/:id/preview/submit')
-  @Roles(Role.ORGANIZER)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  previewSubmit(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: PreviewRunDto,
-  ) {
-    return this.previewRuns.submit(id, dto);
-  }
-
   @Patch('rounds/:id')
   @Roles(Role.ORGANIZER)
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoundDto) {
