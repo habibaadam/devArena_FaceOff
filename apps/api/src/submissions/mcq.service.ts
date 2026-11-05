@@ -31,7 +31,14 @@ export class McqService {
   ) {}
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
-    const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
+    // The questions part specifically. A round's parts are timed separately
+    // now, so a round with timed questions and an untimed coding problem
+    // enforces a clock here and not there.
+    const { round } = await this.rounds.requireRunningAttempt(
+      dto.roundId,
+      userId,
+      ChallengeType.MCQ,
+    );
 
     await this.assertEnrolled(round.competitionId, userId);
     await this.assertTeamIfRequired(round.competitionId, userId, round.participationMode);
@@ -182,8 +189,12 @@ export class McqService {
 
       if (total === 0 || answered < total) return;
 
+      // The QUESTIONS part only. A round's parts are timed separately, so
+      // answering the last question must not stop a coding clock that is
+      // running beside it — and closing this part is what frees the
+      // participant to start the next one.
       await this.prisma.roundAttempt.updateMany({
-        where: { roundId, userId, endedAt: null },
+        where: { roundId, userId, segment: ChallengeType.MCQ, endedAt: null },
         data: { endedAt: new Date() },
       });
     } catch (error) {

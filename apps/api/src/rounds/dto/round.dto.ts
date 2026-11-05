@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  IsBoolean,
   ArrayUnique,
   IsArray,
   IsEnum,
@@ -115,6 +116,48 @@ export class CreateRoundDto {
   @Min(1)
   @Max(100)
   plannedDebuggingCount?: number | null;
+
+  /// How long each PART of the round gets, in seconds. Null or absent means
+  /// that part is untimed.
+  ///
+  /// Per kind because a round holds challenges of several kinds and each is
+  /// timed on its own: one clock for the whole round gave 15 questions and a
+  /// bug hunt 30 minutes between them. Untimed is a real setting rather than an
+  /// absence — a round may hold untimed questions and a 45-minute coding
+  /// problem, since difficulty need not match across kinds — so nothing falls
+  /// back to `durationSeconds`.
+  ///
+  /// Same floor and ceiling as `durationSeconds`: a part of thirty seconds is a
+  /// misconfiguration rather than a format, and one over eight hours is not a
+  /// round.
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  mcqDurationSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  codingDurationSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  debuggingDurationSeconds?: number | null;
+
+  /// Draw the round's challenges from the published library at random, to the
+  /// planned counts above, instead of picking them by hand.
+  ///
+  /// Create-only, and best effort: a library with four published questions
+  /// cannot satisfy a plan for six, and the round is still created. Challenges
+  /// already used by another round in the same competition are excluded, so a
+  /// draw cannot ask the same question twice in one competition.
+  @IsOptional()
+  @IsBoolean()
+  autoFillFromLibrary?: boolean;
 }
 
 export class UpdateRoundDto {
@@ -210,6 +253,37 @@ export class UpdateRoundDto {
   @Min(1)
   @Max(100)
   plannedDebuggingCount?: number | null;
+
+  /// How long each PART of the round gets, in seconds. Null or absent means
+  /// that part is untimed.
+  ///
+  /// Per kind because a round holds challenges of several kinds and each is
+  /// timed on its own: one clock for the whole round gave 15 questions and a
+  /// bug hunt 30 minutes between them. Untimed is a real setting rather than an
+  /// absence — a round may hold untimed questions and a 45-minute coding
+  /// problem, since difficulty need not match across kinds — so nothing falls
+  /// back to `durationSeconds`.
+  ///
+  /// Same floor and ceiling as `durationSeconds`: a part of thirty seconds is a
+  /// misconfiguration rather than a format, and one over eight hours is not a
+  /// round.
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  mcqDurationSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  codingDurationSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(28_800)
+  debuggingDurationSeconds?: number | null;
 }
 
 export class SetRoundChallengesDto {

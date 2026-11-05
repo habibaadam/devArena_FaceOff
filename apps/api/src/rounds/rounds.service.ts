@@ -6,6 +6,7 @@ import {
     Logger,
     NotFoundException,
 } from '@nestjs/common'
+import { randomUUID } from 'node:crypto'
 import { ChallengeType, Prisma, RoundState } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
@@ -13,6 +14,7 @@ import { roundEnded, roundStarted } from '../notifications/notification-template
 import { seededShuffle, withShuffledOptions } from '../common/shuffle'
 import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
 import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
+import { SEGMENT_NAME, SEGMENT_ORDER, durationForSegment } from './challenge-counts'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
 
@@ -36,7 +38,7 @@ export class RoundsService {
 
         const orderIndex = await this.placeInOrder(competitionId, dto.orderIndex)
 
-        return this.prisma.round.create({
+        const round = await this.prisma.round.create({
             data: {
                 competitionId,
                 name: dto.name,
@@ -53,8 +55,103 @@ export class RoundsService {
                 plannedMcqCount: dto.plannedMcqCount ?? null,
                 plannedCodingCount: dto.plannedCodingCount ?? null,
                 plannedDebuggingCount: dto.plannedDebuggingCount ?? null,
+                mcqDurationSeconds: dto.mcqDurationSeconds ?? null,
+                codingDurationSeconds: dto.codingDurationSeconds ?? null,
+                debuggingDurationSeconds: dto.debuggingDurationSeconds ?? null,
             },
         })
+
+        if (dto.autoFillFromLibrary) {
+            await this.autoFillFromLibrary(round.id, competitionId, dto)
+        }
+
+        return round
+    }
+
+    /// Draws the round's challenges at random from the published library,
+    /// matching the counts the organizer planned.
+    ///
+    /// Best effort by design. It runs after the round exists, and a library
+    /// with four published questions cannot satisfy a plan for six — reporting
+    /// that as a failure would mean the organizer loses a round they correctly
+    /// created, over something they can fix by hand in the picker. So it takes
+    /// what it can and leaves the rest for them.
+    ///
+    /// Challenges already used by another round in the SAME competition are
+    /// excluded. Asking the same question twice in one competition is a mistake
+    /// rather than a choice, and it is the one an automatic draw would make
+    /// most often.
+    private async autoFillFromLibrary(
+        roundId: string,
+        competitionId: string,
+        plan: {
+            plannedMcqCount?: number | null
+            plannedCodingCount?: number | null
+            plannedDebuggingCount?: number | null
+        }
+    ): Promise<void> {
+        const wanted: Partial<Record<ChallengeType, number>> = {
+            [ChallengeType.MCQ]: plan.plannedMcqCount ?? 0,
+            [ChallengeType.CODING]: plan.plannedCodingCount ?? 0,
+            [ChallengeType.DEBUGGING]: plan.plannedDebuggingCount ?? 0,
+        }
+
+        const total = Object.values(wanted).reduce((sum, n) => sum + (n ?? 0), 0)
+        if (total === 0) return
+
+        try {
+            const used = await this.prisma.roundChallenge.findMany({
+                where: { round: { competitionId } },
+                select: { challengeId: true },
+            })
+
+            const pool = await this.prisma.challenge.findMany({
+                where: {
+                    isPublished: true,
+                    id: { notIn: used.map((u) => u.challengeId) },
+                },
+                select: { id: true, type: true },
+            })
+
+            // Seeded on a fresh uuid rather than on the round, so creating two
+            // rounds from the same library gives two different draws.
+            const drawn = seededShuffle(pool, randomUUID())
+
+            const picked: string[] = []
+            for (const [type, n] of Object.entries(wanted) as [ChallengeType, number][]) {
+                if (!n) continue
+                picked.push(
+                    ...drawn
+                        .filter((c) => c.type === type)
+                        .slice(0, n)
+                        .map((c) => c.id)
+                )
+            }
+
+            if (picked.length === 0) return
+
+            await this.prisma.roundChallenge.createMany({
+                data: picked.map((challengeId, orderIndex) => ({
+                    roundId,
+                    challengeId,
+                    orderIndex,
+                })),
+            })
+
+            this.logger.log(
+                `Round ${roundId}: drew ${picked.length} of ${total} planned challenge(s) ` +
+                    `from the library`
+            )
+        } catch (error) {
+            // The round is already created and is perfectly usable; the
+            // organizer picks its challenges by hand. Failing the request here
+            // would destroy work over an optional convenience.
+            this.logger.error(
+                `Round ${roundId}: could not draw challenges from the library: ${
+                    (error as Error).message
+                }`
+            )
+        }
     }
 
     async update(roundId: string, dto: UpdateRoundDto) {
@@ -85,6 +182,11 @@ export class RoundsService {
                 plannedMcqCount: dto.plannedMcqCount,
                 plannedCodingCount: dto.plannedCodingCount,
                 plannedDebuggingCount: dto.plannedDebuggingCount,
+                // Absent leaves a part's clock alone; an explicit null makes
+                // that part untimed.
+                mcqDurationSeconds: dto.mcqDurationSeconds,
+                codingDurationSeconds: dto.codingDurationSeconds,
+                debuggingDurationSeconds: dto.debuggingDurationSeconds,
             },
         })
     }
@@ -142,88 +244,165 @@ export class RoundsService {
         return updated
     }
 
-    /// What a participant would get if they started right now, without
-    /// starting them. The round page shows this before the Start button, so
-    /// nobody commits to a clock without being told how long it is.
+    /// Each part of the round, how long it gets, and this participant's clock
+    /// for it. Shown before any Start button, so nobody commits to a clock
+    /// without being told how long it is.
+    ///
+    /// Returns a part per kind of challenge the round actually holds, in a
+    /// fixed order. `durationSeconds: null` on a part means that part is
+    /// untimed, which is a setting rather than an absence — a round may hold
+    /// untimed questions and a timed coding problem.
     async attemptPreview(roundId: string, userId: string) {
         const round = await this.requireRound(roundId)
-        const existing = await this.prisma.roundAttempt.findUnique({
-            where: { roundId_userId: { roundId, userId } },
+
+        const [links, attempts] = await Promise.all([
+            this.prisma.roundChallenge.findMany({
+                where: { roundId },
+                select: { challenge: { select: { type: true } } },
+            }),
+            this.prisma.roundAttempt.findMany({ where: { roundId, userId } }),
+        ])
+
+        const held = new Set(links.map((l) => l.challenge.type))
+        const now = new Date()
+
+        const segments = SEGMENT_ORDER.filter((kind) => held.has(kind)).map((kind) => {
+            const attempt = attempts.find((a) => a.segment === kind) ?? null
+            const durationSeconds = durationForSegment(round, kind)
+
+            return {
+                segment: kind,
+                challengeCount: links.filter((l) => l.challenge.type === kind).length,
+                durationSeconds,
+                attempt,
+                /// Null once they have started, or when the part is untimed.
+                wouldExpireAt:
+                    attempt || !durationSeconds
+                        ? null
+                        : new Date(now.getTime() + durationSeconds * 1000),
+                /// Whether this part is finished for them: the clock ran out or
+                /// they were marked done.
+                closed: attempt
+                    ? Boolean(attempt.endedAt) || attempt.expiresAt.getTime() <= now.getTime()
+                    : false,
+            }
         })
 
         return {
-            durationSeconds: round.durationSeconds,
-            /// Null for an untimed round, or once they have already started.
-            wouldExpireAt: existing ? null : this.deadlineFor(round, new Date()),
-            attempt: existing,
-            serverNow: new Date(),
+            segments,
+            /// The part whose clock is running, if any. Only one may run at a
+            /// time, so this is what blocks starting another.
+            runningSegment: segments.find((s) => s.attempt && !s.closed)?.segment ?? null,
+            serverNow: now,
         }
     }
 
-    /// Starts this participant's clock, or hands back the one already running.
+    /// Starts this participant's clock for one part of the round, or hands back
+    /// the one already running for it.
     ///
     /// Idempotent on purpose. A double click, a refresh, or a reconnect must
     /// never mint a second attempt — that would hand out a fresh deadline and
-    /// make the time limit worthless. The unique index on (roundId, userId) is
-    /// the backstop if two requests race.
-    async startAttempt(roundId: string, userId: string) {
+    /// make the time limit worthless. The unique index on
+    /// (roundId, userId, segment) is the backstop if two requests race.
+    async startAttempt(roundId: string, userId: string, segment: ChallengeType) {
         const round = await this.requireLiveRound(roundId)
 
-        const existing = await this.prisma.roundAttempt.findUnique({
-            where: { roundId_userId: { roundId, userId } },
+        const held = await this.prisma.roundChallenge.count({
+            where: { roundId, challenge: { type: segment } },
         })
-        if (existing) return existing
-
-        const now = new Date()
-        const expiresAt = this.deadlineFor(round, now)
-
-        if (!expiresAt) {
-            throw new BadRequestException('This round is untimed and does not need to be started')
+        if (held === 0) {
+            throw new BadRequestException('This round holds no challenges of that kind')
         }
 
-        if (expiresAt <= now) {
-            throw new ForbiddenException('There is no time left in this round')
+        const attempts = await this.prisma.roundAttempt.findMany({
+            where: { roundId, userId },
+        })
+
+        const mine = attempts.find((a) => a.segment === segment)
+        if (mine) return mine
+
+        const now = new Date()
+
+        // One clock at a time. Nobody can work on two parts at once, so a
+        // second running clock would be spending time they are not using — and
+        // a participant who opened the coding part "to look at it" would come
+        // back to find it half gone.
+        const running = attempts.find(
+            (a) => !a.endedAt && a.expiresAt.getTime() > now.getTime()
+        )
+        if (running) {
+            throw new ConflictException(
+                `Finish the ${SEGMENT_NAME[running.segment]} part before starting another. ` +
+                    `Only one part of a round is timed at a time.`
+            )
+        }
+
+        const durationSeconds = durationForSegment(round, segment)
+        if (!durationSeconds) {
+            throw new BadRequestException(
+                'That part of this round is untimed and does not need to be started'
+            )
         }
 
         return this.prisma.roundAttempt.create({
-            data: { roundId, userId, startedAt: now, expiresAt },
+            data: {
+                roundId,
+                userId,
+                segment,
+                startedAt: now,
+                expiresAt: new Date(now.getTime() + durationSeconds * 1000),
+            },
         })
     }
 
-    /// When a participant starting at `from` would run out.
+    /// Ends this participant's clock for a part, early and deliberately.
     ///
-    /// Nothing caps it but the allowance itself. Rounds have no scheduled close
-    /// — an organizer ends a round by pressing End, which stops everyone at
-    /// once regardless of what their personal clock said.
-    private deadlineFor(
-        round: { durationSeconds: number | null },
-        from: Date
-    ): Date | null {
-        if (!round.durationSeconds) return null
-        return new Date(from.getTime() + round.durationSeconds * 1000)
+    /// Without it, somebody who finishes the questions in ten minutes of their
+    /// thirty cannot start the coding part for twenty minutes — the
+    /// one-at-a-time rule would hold them there. Submitting the last question
+    /// closes the part automatically (see `McqService.closeAttemptIfFinished`);
+    /// this is the manual door, for a part they do not intend to finish.
+    async finishSegment(roundId: string, userId: string, segment: ChallengeType) {
+        const { count } = await this.prisma.roundAttempt.updateMany({
+            where: { roundId, userId, segment, endedAt: null },
+            data: { endedAt: new Date() },
+        })
+
+        if (count === 0) {
+            throw new NotFoundException('No running clock for that part of the round')
+        }
+
+        return { finished: true, segment }
     }
 
-    /// The round and this participant's clock, both judged, in one pass.
+    /// The round and this participant's clock for the part a challenge belongs
+    /// to, both judged, in one pass.
     ///
     /// Returns the round as well as the attempt so callers do not look it up a
     /// second time. They did at first, and on a database 200ms away that
     /// duplicate round-trip was pure waste on the hottest path in the product.
-    async requireRunningAttempt(roundId: string, userId: string) {
+    async requireRunningAttempt(roundId: string, userId: string, segment: ChallengeType) {
         const round = await this.requireLiveRound(roundId)
 
-        // An untimed round has no attempts and needs none.
-        if (!round.durationSeconds) return { round, attempt: null }
+        // An untimed part has no attempt and needs none. Judged per part, not
+        // per round: a round with timed questions and untimed coding problems
+        // enforces a clock on the first and not the second.
+        if (!durationForSegment(round, segment)) return { round, attempt: null }
 
         const attempt = await this.prisma.roundAttempt.findUnique({
-            where: { roundId_userId: { roundId, userId } },
+            where: { roundId_userId_segment: { roundId, userId, segment } },
         })
 
         if (!attempt) {
-            throw new ForbiddenException('Start the round before submitting to it')
+            throw new ForbiddenException(
+                `Start the ${SEGMENT_NAME[segment]} part of this round before submitting to it`
+            )
         }
 
         if (Date.now() > attempt.expiresAt.getTime() + SUBMIT_GRACE_MS) {
-            throw new ForbiddenException('Your time for this round has run out')
+            throw new ForbiddenException(
+                `Your time for the ${SEGMENT_NAME[segment]} part of this round has run out`
+            )
         }
 
         return { round, attempt }
@@ -456,6 +635,11 @@ export class RoundsService {
                 startsAt: true,
                 endsAt: true,
                 durationSeconds: true,
+                // The per-part allowances, which is what the hub shows against
+                // each part before anybody starts one.
+                mcqDurationSeconds: true,
+                codingDurationSeconds: true,
+                debuggingDurationSeconds: true,
                 difficulty: true,
                 allowedLanguages: true,
                 attemptLimit: true,
@@ -529,6 +713,11 @@ export class RoundsService {
                 startsAt: true,
                 endsAt: true,
                 durationSeconds: true,
+                // The per-part allowances, which is what the hub shows against
+                // each part before anybody starts one.
+                mcqDurationSeconds: true,
+                codingDurationSeconds: true,
+                debuggingDurationSeconds: true,
                 difficulty: true,
                 allowedLanguages: true,
                 attemptLimit: true,
@@ -652,6 +841,11 @@ export class RoundsService {
                 startsAt: true,
                 endsAt: true,
                 durationSeconds: true,
+                // The three that decide a clock. `durationSeconds` is kept only
+                // as the record of what was set; it governs nothing.
+                mcqDurationSeconds: true,
+                codingDurationSeconds: true,
+                debuggingDurationSeconds: true,
                 weight: true,
                 allowedLanguages: true,
                 revealMode: true,

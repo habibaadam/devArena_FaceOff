@@ -132,27 +132,33 @@ export class PublicService {
       this.prisma.competitionParticipant.count({ where: { competitionId } }),
       this.prisma.roundAttempt.findMany({
         where: { roundId },
-        select: { expiresAt: true, endedAt: true },
+        select: { userId: true, expiresAt: true, endedAt: true },
       }),
     ]);
 
-    const working = attempts.filter((a) => !a.endedAt && a.expiresAt > now);
-    const finished = attempts.length - working.length;
+    // Counted by PERSON, not by attempt row. A round's parts are timed
+    // separately, so one participant working through a three-part round has
+    // three rows — counting rows would report them as three competitors, and
+    // `notStarted` as a negative number clamped to zero.
+    const working = new Set(
+      attempts.filter((a) => !a.endedAt && a.expiresAt > now).map((a) => a.userId),
+    );
+    const started = new Set(attempts.map((a) => a.userId));
+    const finished = started.size - working.size;
 
     // The longest clock still running, which is the closest thing to "time left
     // in this round" that a per-participant model can honestly report.
-    const longestRemainingMs = working.reduce(
-      (most, a) => Math.max(most, a.expiresAt.getTime() - now.getTime()),
-      0,
-    );
+    const longestRemainingMs = attempts
+      .filter((a) => !a.endedAt && a.expiresAt > now)
+      .reduce((most, a) => Math.max(most, a.expiresAt.getTime() - now.getTime()), 0);
 
     return {
       enrolled,
-      started: attempts.length,
-      working: working.length,
+      started: started.size,
+      working: working.size,
       finished,
-      notStarted: Math.max(0, enrolled - attempts.length),
-      longestRemainingMs: working.length > 0 ? longestRemainingMs : null,
+      notStarted: Math.max(0, enrolled - started.size),
+      longestRemainingMs: working.size > 0 ? longestRemainingMs : null,
     };
   }
 

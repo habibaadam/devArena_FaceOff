@@ -2,6 +2,7 @@ import { ChallengeType, Prisma, RoundState } from '@prisma/client';
 import { RoundsService } from './rounds.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import { durationForSegment } from './challenge-counts';
 
 /// `challengeIdsForParticipant` is what the round hub lists and what each
 /// workspace pages through, so the two have to agree about order. They agree
@@ -112,5 +113,41 @@ describe('RoundsService.challengeIdsForParticipant', () => {
     const again = await service.challengeIdsForParticipant('r1', 'u1');
 
     expect(first.challengeIds).toEqual(again.challengeIds);
+  });
+});
+
+/// The report this exists for: a round holding 15 questions, a coding problem
+/// and a bug hunt showed one 30-minute clock covering all three.
+///
+/// `Round.durationSeconds` plus one RoundAttempt per (round, user) made that
+/// inevitable — there was exactly one clock per round by construction. These
+/// pin the three properties that replaced it.
+describe('durationForSegment — a clock per part', () => {
+  const round = {
+    mcqDurationSeconds: 1800,
+    codingDurationSeconds: 2700,
+    debuggingDurationSeconds: null,
+  };
+
+  it('gives each part its own allowance', () => {
+    // 30 minutes for the questions and 45 for the coding, not 30 shared.
+    expect(durationForSegment(round, ChallengeType.MCQ)).toBe(1800);
+    expect(durationForSegment(round, ChallengeType.CODING)).toBe(2700);
+  });
+
+  it('treats a missing allowance as untimed rather than inherited', () => {
+    // The clarification that shaped this: an organizer may want untimed
+    // questions beside a timed coding problem, because difficulty does not have
+    // to match across kinds. A fallback would need null to mean both "inherit"
+    // and "no clock".
+    expect(durationForSegment(round, ChallengeType.DEBUGGING)).toBeNull();
+  });
+
+  it('never falls back to the round-level duration', () => {
+    // `durationSeconds` is kept as the record of what was set and governs
+    // nothing. If it leaked back in, an untimed part would silently gain a
+    // clock.
+    const withRoundLevel = { ...round, durationSeconds: 600 } as typeof round;
+    expect(durationForSegment(withRoundLevel, ChallengeType.DEBUGGING)).toBeNull();
   });
 });

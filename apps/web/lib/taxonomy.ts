@@ -188,6 +188,18 @@ export const CHALLENGE_TYPE_NAME: Record<string, string> = {
   DEBUGGING: 'Bug hunt',
 };
 
+/// What a PART of a round is called: the group of challenges of one kind that
+/// a participant starts, and times, together.
+///
+/// Distinct from CHALLENGE_TYPE_NAME, which names one challenge. A round holds
+/// up to three parts, each with its own clock, so the plural is what a
+/// participant reads on the hub and on a Start panel.
+export const SEGMENT_LABEL: Record<string, string> = {
+  MCQ: 'Question set',
+  CODING: 'Coding problems',
+  DEBUGGING: 'Bug hunts',
+};
+
 /// Which workspace serves each kind of challenge. The round hub links out to
 /// these; nothing else should need to know the mapping.
 export const CHALLENGE_PATH: Record<string, string> = {

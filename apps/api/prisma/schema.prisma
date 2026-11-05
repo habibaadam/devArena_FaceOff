@@ -409,13 +409,33 @@ model Round {
   startsAt DateTime?
   endsAt   DateTime?
 
-  /// How long EACH PARTICIPANT gets, not how long the round lasts.
+  /// What the organizer originally set as the round's length, in seconds.
   ///
-  /// The clock is personal: it starts when that participant presses Start, so
-  /// two people entering ten minutes apart each get the full allowance. A round
-  /// -wide deadline would punish anyone who happened to arrive late, which is
-  /// not what a time limit is for. Null means untimed.
+  /// **No longer decides any clock.** A round holds challenges of several kinds
+  /// and each kind is timed separately, so the per-kind columns below are what
+  /// a participant's clock comes from. This is kept as the record of what was
+  /// set, and as what the create form's difficulty tier prefills; the migration
+  /// that added the per-kind columns copied it into every kind each round
+  /// actually holds, so no existing round changed length.
   durationSeconds Int?
+
+  /// How long EACH PARTICIPANT gets for each PART of the round, in seconds.
+  ///
+  /// The clock is personal and now also per part: it starts when that
+  /// participant starts that part, so two people entering ten minutes apart
+  /// each get the full allowance, and the questions and the coding problems are
+  /// timed independently. One round-wide clock meant 15 questions and a bug
+  /// hunt shared 30 minutes between them, which is not what an organizer
+  /// setting "30 minutes" for each of them means.
+  ///
+  /// Null means that part is **untimed**, and it is a real setting rather than
+  /// an absence: a round may hold untimed questions and a 45-minute coding
+  /// problem, because difficulty does not have to match across kinds. Nothing
+  /// falls back to `durationSeconds` — a fallback would need null to mean both
+  /// "inherit" and "no clock" at once.
+  mcqDurationSeconds       Int?
+  codingDurationSeconds    Int?
+  debuggingDurationSeconds Int?
 
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this
@@ -703,10 +723,27 @@ model SubmissionResult {
 /// when it runs out. Created the moment they press Start and never recreated —
 /// closing the tab and coming back resumes the same attempt with the same
 /// deadline, because wall-clock time is the thing being measured.
+/// One participant's clock for one PART of a round.
+///
+/// It used to be one row per participant per round, which is why a mixed round
+/// had a single clock covering every kind of challenge in it. A round is a list
+/// of challenges of any kind, each kind timed on its own, so the clock is per
+/// kind too.
+///
+/// Only one may be running at a time for a given participant and round. That is
+/// enforced in `startAttempt` rather than by the schema: it is a rule about
+/// `endedAt` and `expiresAt` across rows, which no constraint can express. The
+/// reason is simply that nobody can work on two parts at once, so a second
+/// clock would be burning time they are not using.
 model RoundAttempt {
   id      String @id @default(uuid()) @db.Uuid
   roundId String @db.Uuid
   userId  String @db.Uuid
+
+  /// Which part of the round this clock belongs to. Parts are the kinds of
+  /// challenge the round holds, so this is a challenge type rather than an
+  /// index: a participant chooses which part to start, and the order is theirs.
+  segment ChallengeType
 
   startedAt DateTime @default(now())
 
@@ -723,10 +760,11 @@ model RoundAttempt {
   round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// One attempt per person per round. Re-entering must never hand out a fresh
-  /// clock — that would make the time limit meaningless.
-  @@unique([roundId, userId])
+  /// One attempt per person per PART of a round. Re-entering must never hand
+  /// out a fresh clock — that would make the time limit meaningless.
+  @@unique([roundId, userId, segment])
   @@index([expiresAt])
+  @@index([roundId, userId])
   @@map("round_attempts")
 }
 

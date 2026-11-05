@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, Bug, Check, Code2, ListChecks } from 'lucide-react';
-import { CHALLENGE_TYPE_NAME } from '@/lib/taxonomy';
+import { ArrowRight, Bug, Check, Clock, Code2, ListChecks, Lock } from 'lucide-react';
+import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL } from '@/lib/taxonomy';
 import type { ChallengeType } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
@@ -38,6 +38,35 @@ export const PROBLEM_NOUN: Record<'coding' | 'debugging', string> = {
   coding: 'Problem',
   debugging: 'Bug',
 };
+
+/// The order parts of a round are listed in. Fixed, so the hub, the preview and
+/// the organizer form agree; a participant chooses which to start, so this is
+/// presentation rather than policy.
+export const SEGMENT_ORDER: readonly ChallengeType[] = ['MCQ', 'CODING', 'DEBUGGING'];
+
+/// Where a participant stands on one part of a round.
+///
+/// Built from `GET /rounds/:id/attempt` by the caller, because the hub reads it
+/// from the API and the organizer preview keeps it in local state.
+export interface PartState {
+  /// Null means this part is untimed, which is a setting rather than an
+  /// absence: a round may hold untimed questions and a timed coding problem.
+  durationSeconds: number | null;
+  started: boolean;
+  /// Finished for them: the clock ran out, or they were marked done.
+  closed: boolean;
+  /// Formatted time left, when their clock for this part is running.
+  timeLabel: string | null;
+  /// Another part's clock is running, so this one cannot be started yet.
+  blocked: boolean;
+}
+
+function partSummary(part: PartState | undefined, count: number, kind: ChallengeType): string {
+  const what = `${count} ${count === 1 ? CHALLENGE_TYPE_NAME[kind]?.toLowerCase() ?? kind : (CHALLENGE_TYPE_NAME[kind] ?? kind).toLowerCase() + 's'}`;
+  if (!part) return what;
+  if (part.durationSeconds === null) return `${what} · untimed`;
+  return `${what} · ${Math.round(part.durationSeconds / 60)} min`;
+}
 
 export function splitManifest<T extends { type: ChallengeType }>(entries: readonly T[]) {
   return {
@@ -141,21 +170,74 @@ function Row({
   );
 }
 
-/// The round, as a list of what it holds.
+/// The clock line for one part: what it gets, and where this participant is in
+/// it.
+///
+/// A part is the group of challenges of one kind, and it is the unit that is
+/// timed. One clock covered the whole round before, so 15 questions and a bug
+/// hunt shared 30 minutes; each part now has its own, and only one runs at a
+/// time.
+function PartHeader({
+  kind,
+  count,
+  part,
+}: {
+  kind: ChallengeType;
+  count: number;
+  part: PartState | undefined;
+}) {
+  const state = (() => {
+    if (!part || part.durationSeconds === null) return null;
+    if (part.closed) return { tone: 'text-ink-faint', icon: Lock, text: 'Finished' };
+    if (part.started)
+      return { tone: 'text-live', icon: Clock, text: part.timeLabel ?? 'Running' };
+    if (part.blocked)
+      return { tone: 'text-warn', icon: Lock, text: 'Another part is running' };
+    return { tone: 'text-ink-dim', icon: Clock, text: 'Not started' };
+  })();
+
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+        {SEGMENT_LABEL[kind] ?? kind}
+        <span className="ml-2 normal-case tracking-normal text-ink-faint">
+          {partSummary(part, count, kind)}
+        </span>
+      </h2>
+
+      {state && (
+        <span className={cn('flex items-center gap-1.5 text-[13px] tabular-nums', state.tone)}>
+          <state.icon aria-hidden size={13} strokeWidth={1.8} />
+          {state.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/// The round, as a list of what it holds, grouped by part.
 ///
 /// Shared by the participant hub and the organizer preview, deliberately. The
 /// preview's job is to show the round as a participant meets it, and the way it
 /// stops being able to do that is by growing its own copy of this list — which
 /// is what it had: questions in one section and problems in another, on one
 /// page, which is not a screen any participant has ever seen.
+///
+/// Grouped by part rather than one flat list, because each part carries its own
+/// clock and a participant has to be able to see all of them before choosing
+/// which to start.
 export function RoundManifest({
   entries,
+  parts,
   hrefFor,
   onOpen,
   progress,
   submitted,
 }: {
   entries: readonly ManifestEntry[];
+  /// Where this participant stands on each part, keyed by kind. Parts a round
+  /// does not hold are simply absent.
+  parts?: Partial<Record<ChallengeType, PartState>>;
   /// Where a target leads, when the caller navigates. Omit it and the rows
   /// become buttons calling `onOpen`.
   hrefFor?: (target: RoundTarget) => string;
@@ -168,51 +250,80 @@ export function RoundManifest({
   /// unknown. A challenge submitted twice is still one challenge attempted.
   submitted: ReadonlySet<string> | null;
 }) {
-  const { questions, problems } = splitManifest(entries);
+  const { questions } = splitManifest(entries);
   const questionPoints = questions.reduce((sum, q) => sum + q.points, 0);
 
   const target = (t: RoundTarget) =>
     hrefFor ? { href: hrefFor(t) } : { onOpen: () => onOpen?.(t) };
 
+  const held = SEGMENT_ORDER.filter((kind) => entries.some((e) => e.type === kind));
+
   return (
     <>
-      <ul className="space-y-2.5">
-        {/* The question set is one entry, not one per question: the MCQ
-            workspace is a pager over all of them and splitting it here would
-            send somebody to the same page six times. */}
-        {questions.length > 0 && (
-          <Row
-            {...target({ kind: 'questions' })}
-            icon={ICON.MCQ}
-            kind={`${questions.length} ${questions.length === 1 ? 'question' : 'questions'}`}
-            title="Question set"
-            points={questionPoints}
-            status={progress ? `${progress.answered}/${progress.total}` : null}
-            done={progress !== null && progress.total > 0 && progress.answered >= progress.total}
-          />
-        )}
+      <div className="space-y-6">
+        {held.map((kind) => {
+          const ofKind = entries.filter((e) => e.type === kind);
+          const part = parts?.[kind];
 
-        {problems.map((problem) => (
-          <Row
-            key={problem.id}
-            {...target({ kind: 'problem', id: problem.id, type: problem.type })}
-            icon={ICON[problem.type]}
-            kind={CHALLENGE_TYPE_NAME[problem.type] ?? problem.type}
-            title={problem.title}
-            points={problem.points}
-            status={submitted ? (submitted.has(problem.id) ? 'Submitted' : null) : null}
-            done={submitted?.has(problem.id) ?? false}
-          />
-        ))}
-      </ul>
+          return (
+            <section key={kind} aria-labelledby={`part-${kind}`}>
+              <PartHeader kind={kind} count={ofKind.length} part={part} />
+
+              <ul className="space-y-2.5">
+                {kind === 'MCQ' ? (
+                  // The question set is one entry, not one per question: the
+                  // MCQ workspace is a pager over all of them and splitting it
+                  // here would send somebody to the same page six times.
+                  <Row
+                    {...target({ kind: 'questions' })}
+                    icon={ICON.MCQ}
+                    kind={`${questions.length} ${questions.length === 1 ? 'question' : 'questions'}`}
+                    title="Question set"
+                    points={questionPoints}
+                    status={progress ? `${progress.answered}/${progress.total}` : null}
+                    done={
+                      progress !== null &&
+                      progress.total > 0 &&
+                      progress.answered >= progress.total
+                    }
+                  />
+                ) : (
+                  ofKind.map((problem) => (
+                    <Row
+                      key={problem.id}
+                      {...target({ kind: 'problem', id: problem.id, type: problem.type })}
+                      icon={ICON[problem.type]}
+                      kind={CHALLENGE_TYPE_NAME[problem.type] ?? problem.type}
+                      title={problem.title}
+                      points={problem.points}
+                      status={
+                        submitted ? (submitted.has(problem.id) ? 'Submitted' : null) : null
+                      }
+                      done={submitted?.has(problem.id) ?? false}
+                    />
+                  ))
+                )}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
 
       {/* Said once, on the page that lists the round rather than on each
           workspace: the order is this participant's own, so "number three"
           means nothing to a teammate. */}
       {entries.length > 1 && (
-        <p className="mt-4 text-[13px] leading-relaxed text-ink-faint">
+        <p className="mt-5 text-[13px] leading-relaxed text-ink-faint">
           This order is yours. Teammates see the same challenges in a different order, so refer
           to them by name.
+        </p>
+      )}
+
+      {/* The rule, stated where the parts are listed rather than discovered by
+          pressing Start on a second one. */}
+      {held.length > 1 && (
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-faint">
+          Each part has its own clock and only one runs at a time.
         </p>
       )}
     </>

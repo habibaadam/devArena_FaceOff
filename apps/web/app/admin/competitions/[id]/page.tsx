@@ -126,7 +126,6 @@ function NewRoundForm({
   const [scoring, setScoring] = useState<RoundScoringValues>({
     attemptLimit: '',
     negativeMarking: '',
-    durationMinutes: '',
     difficulty: '',
   });
 
@@ -134,7 +133,12 @@ function NewRoundForm({
   // An empty plan is legal — it reads as "not decided yet" and the picker then
   // offers every kind — but opening there makes every organizer answer a
   // question they usually have the same answer to.
-  const [plan, setPlan] = useState<RoundPlan>({ MCQ: 5 });
+  const [plan, setPlan] = useState<RoundPlan>({ MCQ: { count: 5, durationMinutes: '' } });
+
+  // Off by default. Drawing challenges automatically is a convenience, and an
+  // organizer who has a specific set in mind should not have to undo a draw
+  // they did not ask for.
+  const [autoFill, setAutoFill] = useState(false);
 
   const create = useMutation({
     mutationFn: () =>
@@ -156,10 +160,16 @@ function NewRoundForm({
           allowedLanguages: plansCode(plan) ? form.allowedLanguages : [],
           ...planBody(plan),
           ...scoringBody(scoring, plan),
+          ...(autoFill ? { autoFillFromLibrary: true } : {}),
         },
       }),
     onSuccess: () => {
-      toast.success('Round created', form.name);
+      toast.success(
+        'Round created',
+        autoFill
+          ? `${form.name}. Check the challenges it drew before starting it.`
+          : form.name,
+      );
       onDone();
     },
   });
@@ -188,6 +198,34 @@ function NewRoundForm({
 
       {/* First, because it decides what the rest of the form asks. */}
       <RoundComposition plan={plan} onChange={setPlan} />
+
+      {/* Offered here rather than in the picker because this is where the
+          counts are, and the counts are what it draws against. */}
+      {Object.keys(plan).length > 0 && (
+        <label
+          className={cn(
+            'flex cursor-pointer items-start gap-2.5 rounded-xl border px-4 py-3 transition-colors',
+            autoFill ? 'border-brand bg-brand/[0.07]' : 'border-line bg-surface-1',
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={autoFill}
+            onChange={(e) => setAutoFill(e.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-[14px] text-ink">
+              Fill it from the library for me
+            </span>
+            <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-faint">
+              Draws published challenges at random to the counts above, skipping any already
+              used by another round in this competition. Change them afterwards with
+              Challenges. If the library is short, it takes what it can.
+            </span>
+          </span>
+        </label>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <SelectField
@@ -234,7 +272,12 @@ function NewRoundForm({
         )}
       </div>
 
-      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
+      <RoundScoringFields
+        values={scoring}
+        onChange={setScoring}
+        plan={plan}
+        onPlanChange={setPlan}
+      />
 
       {/* Only when the round plans code. Shown unconditionally before, which
           meant a question round carried a language list that nothing in it
@@ -386,7 +429,7 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
             {kinds.map((kind) => {
               const ofKind = published.filter((c) => c.type === kind);
               const chosen = ofKind.filter((c) => selected.includes(c.id)).length;
-              const target = plan[kind];
+              const target = plan[kind]?.count;
 
               return (
                 <section key={kind}>
@@ -394,17 +437,39 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
                     <h4 className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
                       {CHALLENGE_TYPE_NAME[kind] ?? kind}
                     </h4>
-                    <span
-                      className={cn(
-                        'font-mono text-[12px] tabular-nums',
-                        target !== undefined && chosen !== target
-                          ? 'text-warn'
-                          : 'text-ink-faint',
+                    <span className="flex items-center gap-3">
+                      {/* Only when it would change something: a target that is
+                          already met needs no button, and one with nothing left
+                          in the library cannot be met. */}
+                      {target !== undefined && chosen < target && ofKind.length > chosen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const spare = ofKind.filter((c) => !selected.includes(c.id));
+                            const drawn = spare
+                              .map((c) => ({ c, k: Math.random() }))
+                              .sort((a, b) => a.k - b.k)
+                              .slice(0, target - chosen)
+                              .map(({ c }) => c.id);
+                            setOverride([...selected, ...drawn]);
+                          }}
+                          className="text-[12px] text-brand-bright underline underline-offset-4 hover:text-ink"
+                        >
+                          Fill to {target} at random
+                        </button>
                       )}
-                    >
-                      {target === undefined
-                        ? `${chosen} chosen`
-                        : `${chosen} of ${target} chosen`}
+                      <span
+                        className={cn(
+                          'font-mono text-[12px] tabular-nums',
+                          target !== undefined && chosen !== target
+                            ? 'text-warn'
+                            : 'text-ink-faint',
+                        )}
+                      >
+                        {target === undefined
+                          ? `${chosen} chosen`
+                          : `${chosen} of ${target} chosen`}
+                      </span>
                     </span>
                   </div>
 
@@ -500,9 +565,6 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
   const [scoring, setScoring] = useState<RoundScoringValues>({
     // A null attemptLimit means unlimited, which is an empty box — not a "0".
     attemptLimit: round.attemptLimit == null ? '' : String(round.attemptLimit),
-    // Stored in seconds, shown in minutes. Untimed stays an empty box so that
-    // saving an untimed round does not quietly give it a duration.
-    durationMinutes: round.durationSeconds ? String(Math.round(round.durationSeconds / 60)) : '',
     difficulty: round.difficulty ?? '',
     negativeMarking:
       round.negativeMarking == null || Number(round.negativeMarking) === 0
@@ -596,7 +658,12 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
         )}
       </div>
 
-      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
+      <RoundScoringFields
+        values={scoring}
+        onChange={setScoring}
+        plan={plan}
+        onPlanChange={setPlan}
+      />
 
       {plansCode(plan) && (
         <RoundLanguageFields

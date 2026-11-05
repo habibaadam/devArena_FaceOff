@@ -29,3 +29,50 @@ export function countByType(
 
     return counts
 }
+
+/// The order parts of a round are listed in, everywhere.
+///
+/// Fixed so the hub, the preview and the organizer form agree. A participant
+/// chooses which part to start, so this is presentation rather than policy.
+export const SEGMENT_ORDER: readonly ChallengeType[] = [
+    ChallengeType.MCQ,
+    ChallengeType.CODING,
+    ChallengeType.DEBUGGING,
+]
+
+/// What a part is called when a message has to name one.
+export const SEGMENT_NAME: Record<ChallengeType, string> = {
+    [ChallengeType.MCQ]: 'questions',
+    [ChallengeType.CODING]: 'coding',
+    [ChallengeType.DEBUGGING]: 'bug hunt',
+}
+
+/// Which column holds each part's allowance.
+///
+/// Three columns rather than one table, matching `planned*Count`: a round has
+/// exactly three possible parts, so a row per part would be a join for data
+/// that is always present and never grows.
+const SEGMENT_DURATION_FIELD = {
+    [ChallengeType.MCQ]: 'mcqDurationSeconds',
+    [ChallengeType.CODING]: 'codingDurationSeconds',
+    [ChallengeType.DEBUGGING]: 'debuggingDurationSeconds',
+} as const
+
+export interface SegmentDurations {
+    mcqDurationSeconds: number | null
+    codingDurationSeconds: number | null
+    debuggingDurationSeconds: number | null
+}
+
+/// How long one part of a round gets, or null when that part is untimed.
+///
+/// Deliberately does NOT fall back to `Round.durationSeconds`. That column no
+/// longer decides a clock: a fallback would need null to mean both "inherit the
+/// round's length" and "this part has no clock", and the second is a setting an
+/// organizer needs — untimed questions beside a timed coding problem.
+export function durationForSegment(
+    round: SegmentDurations,
+    segment: ChallengeType
+): number | null {
+    return round[SEGMENT_DURATION_FIELD[segment]] ?? null
+}

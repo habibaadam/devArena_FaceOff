@@ -68,10 +68,16 @@ export interface RoundSummary {
   challengeCounts?: Record<ChallengeType, number>;
   startsAt: string | null;
   endsAt: string | null;
-  /// How long the round runs once started. `endsAt` is derived from it at the
-  /// moment the round goes live, so before that this is the only thing that
-  /// says how long participants will get. Null means untimed.
+  /// What the organizer originally set as the round's length. **Decides no
+  /// clock**: each part of the round is timed separately, by the three fields
+  /// below. Kept as the record of what was set.
   durationSeconds?: number | null;
+  /// How long each part of the round gets, in seconds. Null means that part is
+  /// untimed — a setting, not an absence, so a round can hold untimed questions
+  /// and a 45-minute coding problem. Nothing falls back to `durationSeconds`.
+  mcqDurationSeconds?: number | null;
+  codingDurationSeconds?: number | null;
+  debuggingDurationSeconds?: number | null;
   /// Advisory tier. Prefills a suggested duration in the organizer form and is
   /// not enforced anywhere.
   difficulty?: Difficulty | null;
@@ -219,20 +225,39 @@ export interface RoundAttempt {
   id: string;
   roundId: string;
   userId: string;
+  /// Which part of the round this clock belongs to.
+  segment: ChallengeType;
   startedAt: string;
   expiresAt: string;
   endedAt: string | null;
 }
 
-/// What starting would cost, asked before committing to it.
-export interface AttemptPreview {
-  /// Null on an untimed round, where there is nothing to start.
+/// One part of a round, and this participant's clock for it.
+export interface AttemptSegment {
+  segment: ChallengeType;
+  challengeCount: number;
+  /// Null means this part is untimed, which is a setting rather than an
+  /// absence: a round may hold untimed questions and a timed coding problem.
   durationSeconds: number | null;
-  /// When they would run out if they started now — already capped by the
-  /// round's own close time. Null once they have started, or if untimed.
+  /// When they would run out if they started this part now. Null once started,
+  /// or when the part is untimed.
   wouldExpireAt: string | null;
-  /// Their attempt, if the clock is already running.
+  /// Their clock for this part, if it has been started.
   attempt: RoundAttempt | null;
+  /// Finished for them: the clock ran out, or they were marked done.
+  closed: boolean;
+}
+
+/// Every part of the round, what each one gets, and where this participant is.
+///
+/// It used to describe one clock for the whole round, which is why 15 questions
+/// and a bug hunt shared 30 minutes. Each part is timed on its own now, and
+/// only one may run at a time — `runningSegment` is what blocks starting
+/// another.
+export interface AttemptPreview {
+  segments: AttemptSegment[];
+  /// The part whose clock is running, if any.
+  runningSegment: ChallengeType | null;
   serverNow: string;
 }
 

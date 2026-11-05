@@ -5,13 +5,22 @@ import { Field } from '@/components/ui/input';
 import type { ChallengeType, RoundSummary } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
-/// Which kinds of challenge a round is planned to hold, and how many of each.
+/// One planned part of a round: how many challenges, and how long it gets.
+export interface PlannedPart {
+  count: number;
+  /// Minutes, as typed. **Empty means this part is untimed**, which is a
+  /// setting rather than an absence — a round may hold untimed questions and a
+  /// 45-minute coding problem, because difficulty need not match across kinds.
+  durationMinutes: string;
+}
+
+/// Which kinds of challenge a round is planned to hold, and the terms for each.
 ///
 /// A kind absent from the record is not part of the round. An empty plan means
 /// nothing has been declared, which is not the same as "an empty round": it is
 /// how every round created before this existed reads, and callers treat it as
 /// "offer everything" rather than "offer nothing".
-export type RoundPlan = Partial<Record<ChallengeType, number>>;
+export type RoundPlan = Partial<Record<ChallengeType, PlannedPart>>;
 
 export const PLAN_KINDS: readonly ChallengeType[] = ['MCQ', 'CODING', 'DEBUGGING'];
 
@@ -38,9 +47,15 @@ type PlannedFields = Pick<
   | 'plannedMcqCount'
   | 'plannedCodingCount'
   | 'plannedDebuggingCount'
+  | 'mcqDurationSeconds'
+  | 'codingDurationSeconds'
+  | 'debuggingDurationSeconds'
   | 'challengeCounts'
   | '_count'
 >;
+
+const minutesOf = (seconds: number | null | undefined) =>
+  seconds ? String(Math.round(seconds / 60)) : '';
 
 /// The round's declared plan, or its actual contents when it has none.
 ///
@@ -50,28 +65,61 @@ type PlannedFields = Pick<
 /// claiming their populated round was empty.
 export function planFromRound(round: PlannedFields): RoundPlan {
   const declared: RoundPlan = {};
-  if (round.plannedMcqCount != null) declared.MCQ = round.plannedMcqCount;
-  if (round.plannedCodingCount != null) declared.CODING = round.plannedCodingCount;
-  if (round.plannedDebuggingCount != null) declared.DEBUGGING = round.plannedDebuggingCount;
+  if (round.plannedMcqCount != null)
+    declared.MCQ = {
+      count: round.plannedMcqCount,
+      durationMinutes: minutesOf(round.mcqDurationSeconds),
+    };
+  if (round.plannedCodingCount != null)
+    declared.CODING = {
+      count: round.plannedCodingCount,
+      durationMinutes: minutesOf(round.codingDurationSeconds),
+    };
+  if (round.plannedDebuggingCount != null)
+    declared.DEBUGGING = {
+      count: round.plannedDebuggingCount,
+      durationMinutes: minutesOf(round.debuggingDurationSeconds),
+    };
 
   if (Object.keys(declared).length > 0) return declared;
 
   const actual: RoundPlan = {};
   for (const kind of PLAN_KINDS) {
     const held = round.challengeCounts?.[kind];
-    if (held) actual[kind] = held;
+    if (!held) continue;
+    actual[kind] = {
+      count: held,
+      durationMinutes: minutesOf(
+        kind === 'MCQ'
+          ? round.mcqDurationSeconds
+          : kind === 'CODING'
+            ? round.codingDurationSeconds
+            : round.debuggingDurationSeconds,
+      ),
+    };
   }
   return actual;
 }
 
-/// Always sends all three keys, nulling the kinds that are not planned, so that
+/// Always sends all six keys, nulling the kinds that are not planned, so that
 /// unchecking a kind on the edit form actually clears it. Sending only the
 /// chosen ones would leave a dropped kind in place for ever.
+///
+/// A blank duration sends null, which is what makes "untimed" expressible.
 export function planBody(plan: RoundPlan) {
+  const seconds = (kind: ChallengeType) => {
+    const typed = plan[kind]?.durationMinutes;
+    if (plan[kind] === undefined || !typed) return null;
+    return Number(typed) * 60;
+  };
+
   return {
-    plannedMcqCount: plan.MCQ ?? null,
-    plannedCodingCount: plan.CODING ?? null,
-    plannedDebuggingCount: plan.DEBUGGING ?? null,
+    plannedMcqCount: plan.MCQ?.count ?? null,
+    plannedCodingCount: plan.CODING?.count ?? null,
+    plannedDebuggingCount: plan.DEBUGGING?.count ?? null,
+    mcqDurationSeconds: seconds('MCQ'),
+    codingDurationSeconds: seconds('CODING'),
+    debuggingDurationSeconds: seconds('DEBUGGING'),
   };
 }
 
@@ -93,7 +141,22 @@ export function plansQuestions(plan: RoundPlan): boolean {
   return plan.MCQ !== undefined;
 }
 
-/// What the round will hold, asked before anything else.
+/// Fills in any part that has no duration yet, without touching one the
+/// organizer has already typed. Used by the difficulty tier, which suggests a
+/// length rather than imposing one.
+export function prefillDurations(plan: RoundPlan, minutes: number): RoundPlan {
+  const next: RoundPlan = {};
+  for (const kind of PLAN_KINDS) {
+    const part = plan[kind];
+    if (!part) continue;
+    next[kind] = part.durationMinutes
+      ? part
+      : { ...part, durationMinutes: String(minutes) };
+  }
+  return next;
+}
+
+/// What the round will hold, and on what terms, asked before anything else.
 ///
 /// This is the section that replaced the round's `type` dropdown, and it is a
 /// different question: `type` asked "which one format is this round", and the
@@ -101,6 +164,10 @@ export function plansQuestions(plan: RoundPlan): boolean {
 /// is meant to contain and constrains nothing — it decides which form sections
 /// are worth showing, which challenges the picker offers, and what the picker
 /// counts "4 of 6 chosen" against.
+///
+/// Each part also carries its own time limit, because a round is timed per part
+/// rather than as a whole. One clock for the round gave 15 questions and a bug
+/// hunt 30 minutes between them.
 export function RoundComposition({
   plan,
   onChange,
@@ -111,11 +178,17 @@ export function RoundComposition({
   const toggle = (kind: ChallengeType) => {
     const next = { ...plan };
     if (next[kind] === undefined) {
-      next[kind] = 1;
+      next[kind] = { count: 1, durationMinutes: '' };
     } else {
       delete next[kind];
     }
     onChange(next);
+  };
+
+  const edit = (kind: ChallengeType, part: Partial<PlannedPart>) => {
+    const current = plan[kind];
+    if (!current) return;
+    onChange({ ...plan, [kind]: { ...current, ...part } });
   };
 
   const setCount = (kind: ChallengeType, raw: string) => {
@@ -123,9 +196,8 @@ export function RoundComposition({
     // clearing the field to retype a number has not changed their mind about
     // what the round holds. It reads as 1 until they type something.
     const parsed = Number(raw);
-    onChange({
-      ...plan,
-      [kind]: raw === '' || Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(100, parsed)),
+    edit(kind, {
+      count: raw === '' || Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(100, parsed)),
     });
   };
 
@@ -135,15 +207,15 @@ export function RoundComposition({
         What this round holds
       </legend>
       <p className="mb-3 text-[13px] text-ink-faint">
-        A round may mix these freely. What you choose here decides which options this form
-        asks about and which challenges the picker offers you — it is a plan, not a
-        restriction, so you can still attach anything later.
+        A round may mix these freely, and each part is timed on its own. What you choose here
+        decides which options this form asks about and which challenges the picker offers you —
+        it is a plan, not a restriction, so you can still attach anything later.
       </p>
 
       <div className="space-y-2">
         {PLAN_KINDS.map((kind) => {
-          const count = plan[kind];
-          const checked = count !== undefined;
+          const part = plan[kind];
+          const checked = part !== undefined;
           const Icon = KIND_ICON[kind];
 
           return (
@@ -175,19 +247,31 @@ export function RoundComposition({
                 </span>
               </label>
 
-              {checked && (
-                <div className="border-t border-line/60 px-3 py-2.5">
-                  <div className="max-w-44">
-                    <Field
-                      label="How many"
-                      type="number"
-                      min={1}
-                      max={100}
-                      hint="A target the picker counts against."
-                      value={String(count)}
-                      onChange={(e) => setCount(kind, e.target.value)}
-                    />
-                  </div>
+              {part && (
+                <div className="grid gap-4 border-t border-line/60 px-3 py-2.5 sm:grid-cols-2">
+                  <Field
+                    label="How many"
+                    type="number"
+                    min={1}
+                    max={100}
+                    hint="A target the picker counts against."
+                    value={String(part.count)}
+                    onChange={(e) => setCount(kind, e.target.value)}
+                  />
+                  <Field
+                    label="Time limit (minutes)"
+                    type="number"
+                    min={1}
+                    max={480}
+                    placeholder="Untimed"
+                    // Blank is a real answer, not a missing one. Each part gets
+                    // its own clock, and leaving this empty means this part has
+                    // none — which an organizer wants when the questions are
+                    // reading practice and only the coding problem is raced.
+                    hint="Its own clock, separate from the other parts. Blank for untimed."
+                    value={part.durationMinutes}
+                    onChange={(e) => edit(kind, { durationMinutes: e.target.value })}
+                  />
                 </div>
               )}
             </div>
@@ -198,6 +282,13 @@ export function RoundComposition({
       {Object.keys(plan).length === 0 && (
         <p className="mt-2.5 text-[13px] text-warn">
           Choose at least one, or the challenge picker has nothing to narrow down.
+        </p>
+      )}
+
+      {Object.keys(plan).length > 1 && (
+        <p className="mt-3 text-[13px] leading-relaxed text-ink-faint">
+          Participants start each part separately and only one is timed at a time, so they can
+          take them in any order without a clock running on a part they are not working on.
         </p>
       )}
     </fieldset>

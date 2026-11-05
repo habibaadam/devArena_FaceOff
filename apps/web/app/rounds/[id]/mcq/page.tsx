@@ -7,7 +7,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
-import { RoundStartGate } from '@/components/round-start-gate';
+import { RoundSegmentGate } from '@/components/round-start-gate';
 import { useRoundClock } from '@/lib/use-round-clock';
 import { Button } from '@/components/ui/button';
 import { Badge, RoundStateBadge } from '@/components/ui/badge';
@@ -15,7 +15,8 @@ import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
 import { useMcqProgress, useRound } from '@/lib/hooks';
 import { RoundRules } from '@/components/round-rules';
-import { RoundClosed, isRoundClosed } from '@/components/round-exit';
+import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
+import { FinishPart } from '@/components/round/finish-part';
 import { McqHud } from '@/components/mcq-hud';
 import { McqPager } from '@/components/mcq-pager';
 import { McqStreakSummary } from '@/components/mcq-streak';
@@ -31,7 +32,7 @@ function McqRound({ roundId }: { roundId: string }) {
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
-  const { label, remainingMs } = useRoundClock(roundId);
+  const { label, remainingMs } = useRoundClock(roundId, 'MCQ');
 
   const results = useSearchParams().get('view') === 'results';
 
@@ -250,6 +251,15 @@ function McqRound({ roundId }: { roundId: string }) {
             current={current}
             onJump={go}
           />
+
+          {/* Only one part of a round is timed at a time. Answering the last
+              question closes this part by itself, so this is for somebody
+              leaving questions unanswered to go and do another part. */}
+          <div className="mt-6 flex justify-center">
+            <FinishPart roundId={roundId} segment="MCQ" />
+          </div>
+
+          <RoundExitLinks competitionId={round.competitionId} roundId={roundId} />
         </>
       )}
     </>
@@ -474,9 +484,9 @@ export default function McqRoundPage({ params }: { params: Promise<{ id: string 
         {/* The clock is personal and starts on a button, so the round itself
             does not render until this participant has chosen to begin. Untimed
             rounds pass straight through. */}
-        <RoundStartGate roundId={id}>
+        <RoundSegmentGate roundId={id} segment="MCQ">
           <McqRound roundId={id} />
-        </RoundStartGate>
+        </RoundSegmentGate>
       </Shell>
     </AuthGate>
   );

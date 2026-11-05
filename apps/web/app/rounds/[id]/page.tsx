@@ -4,20 +4,22 @@ import { use } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
-import { RoundStartGate } from '@/components/round-start-gate';
+import { RoundEntryGate } from '@/components/round-start-gate';
 import { RoundStateBadge } from '@/components/ui/badge';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/api';
-import { useMcqProgress, useMyCodeSubmissions, useRound } from '@/lib/hooks';
-import { useRoundClock } from '@/lib/use-round-clock';
+import { useCountdown, useMcqProgress, useMyCodeSubmissions, useRound, useRoundAttempt } from '@/lib/hooks';
 import { RoundRules } from '@/components/round-rules';
+import { SEGMENT_LABEL } from '@/lib/taxonomy';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
 import {
   RoundManifest,
   splitManifest,
   workspaceFor,
   type ManifestEntry,
+  type PartState,
 } from '@/components/round/round-manifest';
+import type { ChallengeType } from '@/lib/types';
 
 /// The round, as a list of what it holds.
 ///
@@ -31,7 +33,15 @@ import {
 /// second rendering of it.
 function RoundHub({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
-  const { label, remainingMs } = useRoundClock(roundId);
+
+  // Every part's clock, in one request. The hub is the screen that has to show
+  // all of them at once — which part is running, which are waiting, and how
+  // long each gets — so it reads the attempt preview directly rather than
+  // calling a per-part hook three times.
+  const { data: clocks } = useRoundAttempt(roundId);
+
+  const running = clocks?.segments.find((part) => part.attempt && !part.closed) ?? null;
+  const { label: runningLabel, remainingMs } = useCountdown(running?.attempt?.expiresAt ?? null);
 
   const manifest = useQuery({
     // The whole round, unfiltered. Each workspace asks for its own kind with
@@ -56,6 +66,17 @@ function RoundHub({ roundId }: { roundId: string }) {
   const submitted = new Set((submissions ?? []).map((s) => s.challengeId));
 
   const kinds = [...new Set(entries.map((c) => c.type))];
+
+  const parts: Partial<Record<ChallengeType, PartState>> = {};
+  for (const part of clocks?.segments ?? []) {
+    parts[part.segment] = {
+      durationSeconds: part.durationSeconds,
+      started: Boolean(part.attempt),
+      closed: part.closed,
+      timeLabel: part.segment === running?.segment ? runningLabel : null,
+      blocked: Boolean(clocks?.runningSegment && clocks.runningSegment !== part.segment),
+    };
+  }
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -90,11 +111,16 @@ function RoundHub({ roundId }: { roundId: string }) {
           )}
         </div>
 
-        {remainingMs !== null && remainingMs > 0 && (
+        {running && remainingMs !== null && remainingMs > 0 && (
           <div className="shrink-0 text-right">
-            <p className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">Time left</p>
+            {/* Names the part. A round can have three clocks and only one runs
+                at a time, so an unlabelled "Time left" would be ambiguous about
+                which. */}
+            <p className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">
+              {SEGMENT_LABEL[running.segment] ?? running.segment} · time left
+            </p>
             <p aria-hidden className="tabular font-mono text-2xl text-live">
-              {label}
+              {runningLabel}
             </p>
           </div>
         )}
@@ -124,6 +150,7 @@ function RoundHub({ roundId }: { roundId: string }) {
           ) : (
             <RoundManifest
               entries={entries}
+              parts={parts}
               hrefFor={(target) =>
                 target.kind === 'questions'
                   ? `/rounds/${roundId}/mcq`
@@ -151,13 +178,13 @@ export default function RoundHubPage({ params }: { params: Promise<{ id: string 
   return (
     <AuthGate>
       <Shell>
-        {/* Same gate as every workspace. The clock is personal and starts on a
-            button, and the gate passes straight through once an attempt is
-            open — so a participant presses Start once, here, and then moves
-            between challenges freely. */}
-        <RoundStartGate roundId={id}>
+        {/* No clock here, deliberately. Each part of the round is timed
+            separately and started from its own workspace, so the hub has to be
+            readable before anybody's time is running — this gate only says the
+            one thing a solo competitor needs told first. */}
+        <RoundEntryGate roundId={id}>
           <RoundHub roundId={id} />
-        </RoundStartGate>
+        </RoundEntryGate>
       </Shell>
     </AuthGate>
   );

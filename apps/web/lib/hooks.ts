@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/toast';
 import type { UserStats, Matchup } from './types';
 import type {
   Challenge,
+  ChallengeType,
   Competition,
   CompetitionListItem,
   CurrentUser,
@@ -103,13 +104,37 @@ export function useRoundAttempt(roundId: string) {
   });
 }
 
-/// Starts the clock. The API is idempotent, so a double click or a retry after
-/// a dropped connection returns the attempt already running.
+/// Starts the clock for one part of the round. The API is idempotent, so a
+/// double click or a retry after a dropped connection returns the attempt
+/// already running.
+///
+/// Takes the part, because a round no longer has a single clock to start. The
+/// server refuses a second part while one is running.
 export function useStartAttempt(roundId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => api<RoundAttempt>(`/rounds/${roundId}/attempt`, { method: 'POST' }),
+    mutationFn: (segment: ChallengeType) =>
+      api<RoundAttempt>(`/rounds/${roundId}/attempt?segment=${segment}`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['round-attempt', roundId] });
+    },
+  });
+}
+
+/// Ends a part early, so the next one can be started.
+///
+/// Only one part is timed at a time, so somebody who finishes the questions in
+/// ten of their thirty minutes would otherwise be held there until the clock
+/// ran out.
+export function useFinishSegment(roundId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (segment: ChallengeType) =>
+      api<{ finished: boolean }>(`/rounds/${roundId}/attempt/finish?segment=${segment}`, {
+        method: 'POST',
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['round-attempt', roundId] });
     },

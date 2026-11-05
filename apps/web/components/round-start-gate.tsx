@@ -1,45 +1,37 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SoloTeamNotice } from '@/components/solo-team-notice';
-import { useCurrentUser, useMyTeams, useRound, useRoundAttempt, useStartAttempt } from '@/lib/hooks';
+import {
+  useCurrentUser,
+  useMyTeams,
+  useRound,
+  useRoundAttempt,
+  useStartAttempt,
+} from '@/lib/hooks';
 import { api, describeError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
-import type { Challenge } from '@/lib/types';
+import { SEGMENT_LABEL } from '@/lib/taxonomy';
+import type { Challenge, ChallengeType } from '@/lib/types';
 
 function minutes(seconds: number): string {
   const m = Math.round(seconds / 60);
   return `${m} ${m === 1 ? 'minute' : 'minutes'}`;
 }
 
-/// Stands between a participant and a timed round until they say they are ready.
+/// The one thing a solo competitor needs told before they commit to anything,
+/// asked once a sitting rather than on every visit.
 ///
-/// The clock is personal and starts on this button, so it must be pressed
-/// deliberately. Starting on page load instead would mean a misclick, a
-/// mistyped URL or a curious look at the problem costs real time that cannot be
-/// given back — and nobody would know their clock had started.
-///
-/// Untimed rounds pass straight through: there is nothing to start.
-export function RoundStartGate({ roundId, children }: { roundId: string; children: ReactNode }) {
-  const { data, isLoading } = useRoundAttempt(roundId);
-  const { data: round, isLoading: roundLoading } = useRound(roundId);
-  const { data: myTeams, isLoading: teamsLoading } = useMyTeams();
+/// Per user and per competition, in sessionStorage: nagging somebody who has
+/// already decided to go it alone is worse than not asking.
+function useSoloAcknowledgement(competitionId: string | undefined) {
   const { data: me } = useCurrentUser();
-  const start = useStartAttempt(roundId);
-  const toast = useToast();
-  const queryClient = useQueryClient();
-
-  const waiting = Boolean(data?.durationSeconds) && !data?.attempt;
-
-  // An untimed round has no clock to start, so its gate exists only to say the
-  // one thing, and asking again on every visit would be nagging rather than
-  // informing. Remembered for the sitting, per user and per competition.
-  const ackKey =
-    me?.id && round ? `faceoff:solo-ack:${me.id}:${round.competitionId}` : null;
+  const ackKey = me?.id && competitionId ? `faceoff:solo-ack:${me.id}:${competitionId}` : null;
   const [acknowledged, setAcknowledged] = useState(false);
 
   useEffect(() => {
@@ -61,11 +53,105 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
     }
   }, [ackKey]);
 
-  // Warm the round's content while the participant is still reading this
-  // panel, so pressing Start lands on a rendered question instead of on a
-  // skeleton. The clock begins the instant the button is pressed, and the few
-  // hundred milliseconds of fetching afterwards came straight out of their
-  // time — on a database this far away that is not a rounding error.
+  return { acknowledged, acknowledge };
+}
+
+/// Whether this participant is competing without a team.
+///
+/// A team carries across competitions, so having one is the whole question —
+/// this used to ask for a team in a specific competition and showed the notice
+/// to somebody who already had one. Left undecided until the list has arrived
+/// rather than assumed false, which would flash the notice at a team member.
+function useTeamless() {
+  const { data: myTeams, isLoading } = useMyTeams();
+  return { teamless: myTeams ? myTeams.length === 0 : false, isLoading };
+}
+
+/// Stands between a participant and the round hub only long enough to say the
+/// one thing they would otherwise find out too late.
+///
+/// No clock here. A round's parts are timed separately and each is started from
+/// the hub, so there is nothing to start on the way in — which is the point:
+/// the hub has to be readable before anybody's time is running.
+export function RoundEntryGate({ roundId, children }: { roundId: string; children: ReactNode }) {
+  const { data: round, isLoading: roundLoading } = useRound(roundId);
+  const { teamless, isLoading: teamsLoading } = useTeamless();
+  const { acknowledged, acknowledge } = useSoloAcknowledgement(round?.competitionId);
+
+  // `isLoading` rather than `isPending`: a disabled query (the team list waits
+  // on the current user) is pending forever, and that would deadlock here.
+  if (roundLoading || teamsLoading) {
+    return <Skeleton className="h-48 w-full rounded-xl" />;
+  }
+
+  if (!teamless || acknowledged || !round) return <>{children}</>;
+
+  return (
+    <div className="flex min-h-[62vh] items-center justify-center py-8">
+      <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 sm:p-8">
+        <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
+          Before you start
+        </p>
+
+        <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
+          Nothing is timed until you start a part of this round. There is one thing worth
+          knowing first.
+        </p>
+
+        <div className="mt-5">
+          <SoloTeamNotice competitionId={round.competitionId} />
+        </div>
+
+        <div className="mt-7">
+          <Button className="w-full" onClick={acknowledge}>
+            Continue on my own
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/// Stands between a participant and one PART of a timed round until they say
+/// they are ready.
+///
+/// The clock is personal, per part, and starts on this button, so it must be
+/// pressed deliberately. Starting on page load instead would mean a misclick, a
+/// mistyped URL or a curious look at the problem costs real time that cannot be
+/// given back — and nobody would know their clock had started.
+///
+/// An untimed part passes straight through: there is nothing to start. So does
+/// a part already running, which must never be interrupted.
+export function RoundSegmentGate({
+  roundId,
+  segment,
+  children,
+}: {
+  roundId: string;
+  segment: ChallengeType;
+  children: ReactNode;
+}) {
+  const { data, isLoading } = useRoundAttempt(roundId);
+  const { data: round, isLoading: roundLoading } = useRound(roundId);
+  const { teamless, isLoading: teamsLoading } = useTeamless();
+  const start = useStartAttempt(roundId);
+  const toast = useToast();
+  const queryClient = useQueryClient();
+
+  const part = data?.segments.find((s) => s.segment === segment) ?? null;
+  const waiting = Boolean(part?.durationSeconds) && !part?.attempt;
+
+  // Another part's clock is running. Only one part of a round is timed at a
+  // time, because nobody can work on two at once and a second clock would be
+  // spending time they are not using.
+  const blockedBy =
+    data?.runningSegment && data.runningSegment !== segment ? data.runningSegment : null;
+
+  // Warm this part's content while the participant is still reading the panel,
+  // so pressing Start lands on a rendered question instead of on a skeleton.
+  // The clock begins the instant the button is pressed, and the few hundred
+  // milliseconds of fetching afterwards came straight out of their time — on a
+  // database this far away that is not a rounding error.
   //
   // Safe to do before starting: challenge content is authorized on enrolment
   // and round state, never on having an attempt open.
@@ -76,8 +162,13 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
     void (async () => {
       const ids = await queryClient
         .fetchQuery({
-          queryKey: ['round-question-ids', roundId],
-          queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+          // This part's challenges, not the whole round's: the first challenge
+          // of the round may belong to a part they are not starting.
+          queryKey: ['round-question-ids', roundId, segment],
+          queryFn: () =>
+            api<{ challengeIds: string[] }>(
+              `/rounds/${roundId}/challenge-ids?type=${segment}`,
+            ),
         })
         .catch(() => null);
 
@@ -98,71 +189,56 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
     return () => {
       cancelled = true;
     };
-  }, [waiting, roundId, queryClient]);
+  }, [waiting, roundId, segment, queryClient]);
 
-  // A team carries across competitions, so having one is the whole question —
-  // this used to ask for a team in THIS competition and showed the solo notice
-  // to somebody who already had one. Left undecided until the list has arrived
-  // rather than assumed false, which would flash the notice at a team member.
-  const teamless = round && myTeams ? myTeams.length === 0 : false;
-
-  // Waits for the team list as well as the attempt. Deciding without it would
-  // render the round, then replace it with this gate a moment later when the
-  // teams arrived — yanking away a page somebody had already started reading.
-  //
-  // `isLoading` rather than `isPending`: a disabled query (the team list waits
-  // on the current user) is pending forever, and that would deadlock here.
   if (isLoading || roundLoading || teamsLoading) {
     return <Skeleton className="h-48 w-full rounded-xl" />;
   }
 
-  // Mid-round with a clock already running: never interrupt that.
-  if (data?.attempt) return <>{children}</>;
+  // Mid-part with a clock already running: never interrupt that. Also covers a
+  // part whose clock has run out, so somebody can still read what they did.
+  if (part?.attempt) return <>{children}</>;
 
-  // Untimed. There is no clock to start, so the only reason to stand in the way
-  // is the one thing they would otherwise find out too late.
-  if (!data?.durationSeconds) {
-    if (!teamless || acknowledged || !round) return <>{children}</>;
+  // Untimed, or a kind this round does not hold at all. Nothing to stand in the
+  // way of.
+  if (!part?.durationSeconds) return <>{children}</>;
 
+  if (blockedBy) {
     return (
       <div className="flex min-h-[62vh] items-center justify-center py-8">
-        <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 sm:p-8">
-          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
-            Before you start
+        <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 text-center sm:p-8">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-warn">
+            One part at a time
           </p>
-
           <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
-            This round is not timed, so there is no clock to worry about. There is one thing worth
-            knowing first.
+            Your {SEGMENT_LABEL[blockedBy].toLowerCase()} clock is still running. Finish that
+            part before starting this one — only one part of a round is timed at a time, so
+            nothing is counting down while you are not on it.
           </p>
-
-          <div className="mt-5">
-            <SoloTeamNotice competitionId={round.competitionId} />
-          </div>
-
-          <div className="mt-7">
-            <Button className="w-full" onClick={acknowledge}>
-              Continue on my own
+          <Link href={`/rounds/${roundId}`} className="mt-6 block">
+            <Button variant="secondary" className="w-full">
+              Back to the round
             </Button>
-          </div>
+          </Link>
         </section>
       </div>
     );
   }
 
-  // Capped by the round's own close time, so somebody arriving late is told
-  // what they will actually get rather than the headline allowance.
-  const full = data.durationSeconds;
-  const available = data.wouldExpireAt
-    ? Math.max(0, Math.round((new Date(data.wouldExpireAt).getTime() - Date.now()) / 1000))
+  const full = part.durationSeconds;
+  const available = part.wouldExpireAt
+    ? Math.max(0, Math.round((new Date(part.wouldExpireAt).getTime() - Date.now()) / 1000))
     : full;
   const shortened = available < full - 60;
 
   return (
     <div className="flex min-h-[62vh] items-center justify-center py-8">
       <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 sm:p-8">
+        {/* Names the part, not the round. A round can hold three of these, each
+            with its own allowance, so "Timed round" would be telling somebody
+            about the wrong clock. */}
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
-          Timed round
+          {SEGMENT_LABEL[segment]} · timed
         </p>
 
         {/* The number is the point of this panel, so it is the largest thing on
@@ -185,13 +261,14 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
         )}
 
         {/* Terms, as a list of facts. Prose here read as reassurance; what a
-            competitor actually needs is the three things that are true once
-            they press the button. */}
+            competitor actually needs is the things that are true once they press
+            the button. */}
         <ul className="mt-6 space-y-2.5 border-t border-line pt-6">
           {[
-            'Your clock starts when you press Start.',
-            'It keeps running whether or not this page is open.',
-            'At zero, whatever you have is submitted and the round closes.',
+            `This clock covers the ${SEGMENT_LABEL[segment].toLowerCase()} only.`,
+            'It starts when you press Start, and keeps running whether or not this page is open.',
+            'At zero, whatever you have is submitted and this part closes.',
+            'Other parts of the round have their own clocks, and none of them is running yet.',
           ].map((term) => (
             <li key={term} className="flex gap-3 text-[13.5px] leading-relaxed text-ink-dim">
               <span aria-hidden className="mt-[0.55em] size-1 shrink-0 rounded-full bg-brand" />
@@ -213,9 +290,9 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
             loading={start.isPending}
             disabled={available <= 0}
             onClick={() =>
-              start.mutate(undefined, {
+              start.mutate(segment, {
                 onError: (error) => {
-                  const { title, detail } = describeError(error, 'Could not start the round');
+                  const { title, detail } = describeError(error, 'Could not start this part');
                   toast.error(title, detail);
                 },
               })
@@ -223,7 +300,9 @@ export function RoundStartGate({ roundId, children }: { roundId: string; childre
           >
             {/* The label carries the choice, so proceeding alone is a decision
                 rather than something that merely happened. */}
-            {teamless ? 'Start on my own' : 'Start the round'}
+            {teamless
+              ? `Start the ${SEGMENT_LABEL[segment].toLowerCase()} on my own`
+              : `Start the ${SEGMENT_LABEL[segment].toLowerCase()}`}
           </Button>
         </div>
       </section>

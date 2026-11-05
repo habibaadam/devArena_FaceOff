@@ -3,7 +3,12 @@
 import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { asOptions, DIFFICULTIES } from '@/lib/taxonomy';
-import { plansCode, plansQuestions, type RoundPlan } from '@/components/round-composition';
+import {
+  plansCode,
+  plansQuestions,
+  prefillDurations,
+  type RoundPlan,
+} from '@/components/round-composition';
 
 /// What each tier suggests, in minutes. Beginner and Easy suggest nothing: a
 /// clock on an introductory round mostly adds stress to people still learning
@@ -33,8 +38,6 @@ const SUGGESTED_MINUTES: Record<string, number | null> = {
 export interface RoundScoringValues {
   attemptLimit: string;
   negativeMarking: string;
-  /// Minutes, as typed. Empty means untimed, which is every round today.
-  durationMinutes: string;
   /// Empty means no tier.
   difficulty: string;
 }
@@ -56,11 +59,6 @@ export function scoringBody(values: RoundScoringValues, plan: RoundPlan) {
     ...(values.negativeMarking && plansQuestions(plan)
       ? { negativeMarking: Number(values.negativeMarking) }
       : {}),
-    // Sent in seconds, which is what the round stores. The box is in minutes
-    // because no organizer thinks about a round in seconds.
-    ...(values.durationMinutes
-      ? { durationSeconds: Number(values.durationMinutes) * 60 }
-      : {}),
     ...(values.difficulty ? { difficulty: values.difficulty } : {}),
   };
 }
@@ -69,6 +67,7 @@ export function RoundScoringFields({
   values,
   onChange,
   plan,
+  onPlanChange,
 }: {
   values: RoundScoringValues;
   onChange: (values: RoundScoringValues) => void;
@@ -76,52 +75,46 @@ export function RoundScoringFields({
   /// asking about: an attempt cap means nothing without code to submit, and
   /// negative marking means nothing without questions to get wrong.
   plan: RoundPlan;
+  /// Needed because the difficulty tier suggests a length, and lengths now live
+  /// on the parts rather than on the round.
+  onPlanChange: (plan: RoundPlan) => void;
 }) {
   const code = plansCode(plan);
   const questions = plansQuestions(plan);
-  /// Choosing a tier fills in a duration, but never overwrites one the
-  /// organizer has already typed. Silently replacing a considered 20 with a
-  /// suggested 45 is the kind of helpfulness people do not notice until the
-  /// round is running.
+  /// Choosing a tier fills in a duration for each PART that has none, but never
+  /// overwrites one the organizer has already typed. Silently replacing a
+  /// considered 20 with a suggested 45 is the kind of helpfulness people do not
+  /// notice until the round is running.
+  ///
+  /// It used to fill one round-level box. Lengths belong to the parts now,
+  /// because a round is timed per part — so the suggestion goes to each of
+  /// them.
   const pickDifficulty = (difficulty: string) => {
+    onChange({ ...values, difficulty });
+
     const suggested = SUGGESTED_MINUTES[difficulty];
-    onChange({
-      ...values,
-      difficulty,
-      durationMinutes:
-        values.durationMinutes || suggested === null || suggested === undefined
-          ? values.durationMinutes
-          : String(suggested),
-    });
+    if (suggested) onPlanChange(prefillDurations(plan, suggested));
   };
 
   return (
     <>
       <fieldset className="mb-4 rounded-xl border border-line bg-surface-1 p-4">
-        <legend className="px-1 text-[13px] font-medium text-ink-dim">Time limit</legend>
+        <legend className="px-1 text-[13px] font-medium text-ink-dim">Difficulty</legend>
+        {/* The duration box that used to sit here is gone. A round is timed per
+            part now, so there is nowhere for one round-level length to apply —
+            the boxes are in "What this round holds", beside the counts. */}
         <p className="mb-3 text-[13px] text-ink-faint">
-          The clock starts when you start the round, not when it was scheduled. Leave the
-          duration blank for an untimed round.
+          Advisory. It suggests a time limit for each part of the round, filling in only the
+          ones you have left blank, and is not enforced anywhere.
         </p>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="max-w-xs">
           <SelectField
             label="Difficulty tier"
             options={[{ value: '', label: 'No tier' }, ...asOptions(DIFFICULTIES)]}
-            hint="Only suggests a duration. Nothing is enforced."
+            hint="Only suggests a length. Nothing is enforced."
             value={values.difficulty}
             onChange={(e) => pickDifficulty(e.target.value)}
-          />
-
-          <Field
-            label="Duration (minutes)"
-            type="number"
-            min={1}
-            max={480}
-            placeholder="Untimed"
-            hint="Participants are warned near the end, and unsubmitted code is sent automatically."
-            value={values.durationMinutes}
-            onChange={(e) => onChange({ ...values, durationMinutes: e.target.value })}
           />
         </div>
       </fieldset>

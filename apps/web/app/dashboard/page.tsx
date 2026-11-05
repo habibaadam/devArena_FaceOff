@@ -73,11 +73,25 @@ function DashboardContent() {
     // Everything a participant can act on goes in the carousel, live first and
     // the featured competition ahead of its peers. The sections below are then
     // only what is left: finished competitions.
+    //
+    // Named `actionable`, not `featured`. It used to be `featured`, which is
+    // also the name of the organizer's flag, and that collision is what made
+    // `featured[0]` in the hero below read as "the featured competition" when
+    // it only ever meant "the first one you can do something with".
     const byFeatured = (items: CompetitionListItem[]) => [
         ...items.filter((c) => c.featured),
         ...items.filter((c) => !c.featured),
     ]
-    const featured = [...byFeatured(grouped.live), ...byFeatured(grouped.open)]
+    const actionable = [...byFeatured(grouped.live), ...byFeatured(grouped.open)]
+
+    // The hero is reserved for a competition an organizer has chosen to feature.
+    //
+    // It used to render `actionable[0]`, so opening registration on anything
+    // took over the top of every participant's dashboard the moment it was
+    // saved. Nothing promotes itself now: an unfeatured competition still shows
+    // in the carousel and in Happening now, which is where a participant can
+    // find it without it being presented as the thing to do.
+    const heroCompetition = actionable.find((competition) => competition.featured) ?? null
     const past = grouped.past
     const hasAny = (competitions?.length ?? 0) > 0
     const available = (competitions ?? []).filter(
@@ -103,7 +117,12 @@ function DashboardContent() {
             }
         }
 
-        if (liveCompetition && liveDetails?.joined === false) {
+        // Only for a FEATURED competition. Otherwise this card named a
+        // competition the participant had not joined and had not been shown
+        // anywhere else on the page, which is the same promotion the hero was
+        // doing. Unfeatured ones fall through to the generic card below, and
+        // are still reachable from the carousel.
+        if (liveCompetition?.featured && liveDetails?.joined === false) {
             return {
                 title: 'Enter the live competition',
                 description: `Register for ${liveCompetition.name} to take part in its rounds.`,
@@ -203,7 +222,7 @@ function DashboardContent() {
     // the carousel instead of being pinned to the first competition.
     const [activeId, setActiveId] = useState<string | null>(null)
     const handleActive = useCallback((c: CompetitionListItem) => setActiveId(c.id), [])
-    const teamCompetitionId = activeId ?? featured[0]?.id ?? null
+    const teamCompetitionId = activeId ?? actionable[0]?.id ?? null
 
     return (
         <>
@@ -234,7 +253,7 @@ function DashboardContent() {
                 competition is the reason a participant opened this; the
                 carousel below still carries the rest. Live outranks one
                 merely taking registrations. */}
-            {!isLoading && featured[0] && <CompetitionHero competition={featured[0]} />}
+            {!isLoading && heroCompetition && <CompetitionHero competition={heroCompetition} />}
 
             <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
                 <div className="mb-5">
@@ -312,7 +331,7 @@ function DashboardContent() {
                 </div>
             ) : (
                 <>
-                    {featured.length > 0 && teamCompetitionId && (
+                    {actionable.length > 0 && teamCompetitionId && (
                         // Two columns from lg up. Collapsing the three old sections into the
                         // carousel left the page about one screen tall with a lot of air
                         // under it; the rail puts the standings and the team beside the
@@ -324,7 +343,7 @@ function DashboardContent() {
                   boxes rather than as a denser layout. */}
                             <div className="space-y-4">
                                 <CompetitionCarousel
-                                    competitions={featured}
+                                    competitions={actionable}
                                     onActiveChange={handleActive}
                                 />
                                 {/* Directly under the competition: during an event this is the

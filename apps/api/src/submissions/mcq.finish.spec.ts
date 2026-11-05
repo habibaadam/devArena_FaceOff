@@ -1,4 +1,4 @@
-import { Prisma, ParticipationMode, RevealMode, RoundState } from '@prisma/client';
+import { ChallengeType, Prisma, ParticipationMode, RevealMode, RoundState } from '@prisma/client';
 import { McqService } from './mcq.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RoundsService } from '../rounds/rounds.service';
@@ -98,7 +98,16 @@ describe('McqService — stopping the clock', () => {
     expect(updateMany).toHaveBeenCalledWith({
       // Guarded on `endedAt: null` so two answers landing together cannot both
       // stamp the clock, and so a re-run never moves an already-recorded finish.
-      where: { roundId: 'round-1', userId: 'user-1', endedAt: null },
+      //
+      // Scoped to the MCQ part. A round's parts are timed separately, so
+      // answering the last question must stop the question clock and leave a
+      // coding clock running beside it alone.
+      where: {
+        roundId: 'round-1',
+        userId: 'user-1',
+        segment: ChallengeType.MCQ,
+        endedAt: null,
+      },
       data: { endedAt: expect.any(Date) },
     });
   });

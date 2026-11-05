@@ -22,17 +22,19 @@ import {
   RunResults,
 } from '@/components/round/coding-results';
 import { brokenFor, starterFor, useProblemEditor } from '@/lib/use-problem-editor';
-import { CHALLENGE_TYPE_NAME } from '@/lib/taxonomy';
+import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL } from '@/lib/taxonomy';
 import {
   PROBLEM_NOUN,
   RoundManifest,
   splitManifest,
   workspaceFor,
   type ManifestEntry,
+  type PartState,
   type RoundTarget,
 } from '@/components/round/round-manifest';
 import type {
   Challenge,
+  ChallengeType,
   Language,
   McqSubmitResponse,
   PreviewRunResponse,
@@ -49,35 +51,71 @@ function previewMcqScore(correct: boolean, points: number, penalty: number): num
   return deducted === 0 ? 0 : -deducted;
 }
 
-/// The round's clock, run entirely in the browser.
+/// One clock per PART of the round, run entirely in the browser.
 ///
-/// A participant's clock comes from their RoundAttempt row, via useRoundClock.
-/// The preview has no attempt and must not create one, so the countdown starts
-/// from `durationSeconds` when the organizer presses Start and ticks locally.
+/// A participant's clocks come from their RoundAttempt rows, via useRoundClock.
+/// The preview has none and must not create any, so each part's countdown
+/// starts from that part's own allowance when the organizer starts it, and
+/// ticks locally.
 ///
 /// It reuses `useCountdown` rather than formatting its own, so the digits read
-/// the same as a participant's. What it cannot reproduce is a clock that
-/// survives a refresh: a participant's expiry is stored server-side, and this
-/// one restarts. Said on the panel rather than left to be discovered.
-function usePreviewClock(durationSeconds: number | null | undefined) {
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const { remainingMs, label } = useCountdown(expiresAt);
+/// the same as a participant's, and it enforces the same one-at-a-time rule —
+/// otherwise the preview would let an organizer do something no participant
+/// can. What it cannot reproduce is a clock that survives a refresh: a
+/// participant's expiry is stored server-side, and these restart. Said on the
+/// panel rather than left to be discovered.
+function usePreviewClocks(round: RoundPreview | undefined) {
+  const [expiries, setExpiries] = useState<Partial<Record<ChallengeType, string>>>({});
+  const [ended, setEnded] = useState<Partial<Record<ChallengeType, true>>>({});
+
+  const durationOf = (segment: ChallengeType): number | null =>
+    (segment === 'MCQ'
+      ? round?.mcqDurationSeconds
+      : segment === 'CODING'
+        ? round?.codingDurationSeconds
+        : round?.debuggingDurationSeconds) ?? null;
+
+  // The part whose clock is running, if any. Read before the countdown so the
+  // hook order never changes with the data.
+  const now = Date.now();
+  const running =
+    (Object.keys(expiries) as ChallengeType[]).find(
+      (segment) =>
+        !ended[segment] && new Date(expiries[segment] ?? 0).getTime() > now,
+    ) ?? null;
+
+  const { remainingMs, label } = useCountdown(running ? expiries[running] ?? null : null);
 
   return {
-    timed: Boolean(durationSeconds),
-    started: expiresAt !== null,
+    running,
     remainingMs,
     label,
-    start: () =>
-      setExpiresAt(new Date(Date.now() + (durationSeconds ?? 0) * 1000).toISOString()),
+    durationOf,
+    startedAt: (segment: ChallengeType) => expiries[segment] ?? null,
+    closed: (segment: ChallengeType) =>
+      Boolean(ended[segment]) ||
+      (expiries[segment] !== undefined &&
+        new Date(expiries[segment] ?? 0).getTime() <= now),
+    start: (segment: ChallengeType) => {
+      const seconds = durationOf(segment);
+      if (!seconds) return;
+      setExpiries((previous) => ({
+        ...previous,
+        [segment]: new Date(Date.now() + seconds * 1000).toISOString(),
+      }));
+    },
+    finish: (segment: ChallengeType) =>
+      setEnded((previous) => ({ ...previous, [segment]: true })),
   };
 }
 
-/// The Start panel, mirroring what a participant meets on a timed round.
+/// The Start panel, mirroring what a participant meets on a timed part.
 function PreviewStartGate({
+  segment,
   durationSeconds,
   onStart,
 }: {
+  segment: ChallengeType;
   durationSeconds: number;
   onStart: () => void;
 }) {
@@ -87,7 +125,7 @@ function PreviewStartGate({
     <div className="flex min-h-[48vh] items-center justify-center py-8">
       <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 sm:p-8">
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
-          Timed round
+          {SEGMENT_LABEL[segment] ?? segment} · timed
         </p>
 
         <p className="mt-5 font-mono text-[clamp(2.75rem,12vw,3.5rem)] font-semibold leading-none tabular-nums">
@@ -98,8 +136,9 @@ function PreviewStartGate({
         </p>
 
         <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
-          This is what a participant gets once they press Start. Starting here runs a clock in
-          this tab only: nothing is recorded, and a refresh resets it.
+          This is what a participant gets for this part once they press Start. The other parts
+          of the round have their own clocks. Starting here runs a clock in this tab only:
+          nothing is recorded, and a refresh resets it.
         </p>
 
         <Button className="mt-6 w-full" onClick={onStart}>
@@ -437,7 +476,7 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
     retry: false,
   });
 
-  const clock = usePreviewClock(data?.durationSeconds);
+  const clocks = usePreviewClocks(data);
 
   // Memoised, not `data?.challenges ?? []` inline: the fallback array is a new
   // identity on every render, which silently defeated both memos below.
@@ -458,6 +497,20 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
       })),
     [challenges],
   );
+
+  // The same PartState the participant hub builds, from local clocks instead of
+  // from the API. The manifest is shared, so the preview's hub shows each
+  // part's allowance and state exactly as a participant's does.
+  const parts: Partial<Record<ChallengeType, PartState>> = {};
+  for (const kind of kinds) {
+    parts[kind] = {
+      durationSeconds: clocks.durationOf(kind),
+      started: clocks.startedAt(kind) !== null,
+      closed: clocks.closed(kind),
+      timeLabel: clocks.running === kind ? clocks.label : null,
+      blocked: Boolean(clocks.running && clocks.running !== kind),
+    };
+  }
 
   const active = view?.kind === 'problem' ? problems.find((c) => c.id === view.id) ?? null : null;
 
@@ -512,20 +565,20 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
             ))}
           </div>
 
-          {clock.started && clock.remainingMs !== null && (
+          {clocks.running && clocks.remainingMs !== null && (
             <div className="text-right">
               <p className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">
-                Time left
+                {SEGMENT_LABEL[clocks.running] ?? clocks.running} · time left
               </p>
               <p
                 aria-hidden
                 className={
-                  clock.remainingMs === 0
+                  clocks.remainingMs === 0
                     ? 'tabular font-mono text-2xl text-danger'
                     : 'tabular font-mono text-2xl text-live'
                 }
               >
-                {clock.remainingMs === 0 ? "Time's up" : clock.label}
+                {clocks.remainingMs === 0 ? "Time's up" : clocks.label}
               </p>
             </div>
           )}
@@ -545,9 +598,7 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
         )}
       </header>
 
-      {clock.timed && !clock.started ? (
-        <PreviewStartGate durationSeconds={data.durationSeconds ?? 0} onStart={clock.start} />
-      ) : challenges.length === 0 ? (
+      {challenges.length === 0 ? (
         <p className="panel p-6 text-center text-[14px] text-ink-dim">
           No challenges are attached to this round yet, so there is nothing to preview.
         </p>
@@ -558,6 +609,7 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
           <div className="mt-4">
             <RoundManifest
               entries={entries}
+              parts={parts}
               onOpen={setView}
               progress={{ answered: Object.keys(answers).length, total: questions.length }}
               submitted={submitted}
@@ -567,6 +619,16 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
       ) : view.kind === 'questions' ? (
         <>
           <BackToRound onBack={() => setView(null)} />
+          {/* Gated on THIS part's clock, which is what a participant meets:
+              they start the question set, not the round. */}
+          {clocks.durationOf('MCQ') && !clocks.startedAt('MCQ') ? (
+            <PreviewStartGate
+              segment="MCQ"
+              durationSeconds={clocks.durationOf('MCQ') ?? 0}
+              onStart={() => clocks.start('MCQ')}
+            />
+          ) : (
+        <>
           <RoundRules round={data} kinds={['MCQ']} />
           <McqPreview
             preview={data}
@@ -577,9 +639,19 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
             }
           />
         </>
+          )}
+        </>
       ) : active ? (
         <>
           <BackToRound onBack={() => setView(null)} />
+          {clocks.durationOf(active.type) && !clocks.startedAt(active.type) ? (
+            <PreviewStartGate
+              segment={active.type}
+              durationSeconds={clocks.durationOf(active.type) ?? 0}
+              onStart={() => clocks.start(active.type)}
+            />
+          ) : (
+        <>
           <RoundRules round={data} kinds={[active.type]} />
 
           {/* The same nav the participant's workspace renders, with the same
@@ -608,13 +680,19 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
             key={`${active.id}:${me?.id ?? 'anon'}`}
             preview={data}
             challenge={active}
-            remainingMs={clock.remainingMs}
-            timeLabel={clock.started && clock.remainingMs ? clock.label : null}
+            // This part's clock, not the round's. Only the running part has a
+            // countdown, so auto-submit fires against the right one.
+            remainingMs={clocks.running === active.type ? clocks.remainingMs : null}
+            timeLabel={
+              clocks.running === active.type && clocks.remainingMs ? clocks.label : null
+            }
             graded={graded[active.id] ?? null}
             onGraded={(challengeId, result) =>
               setGraded((previous) => ({ ...previous, [challengeId]: result }))
             }
           />
+        </>
+          )}
         </>
       ) : null}
     </>

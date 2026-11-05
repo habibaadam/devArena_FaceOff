@@ -292,6 +292,9 @@ export class CompetitionsService {
             // So the dashboard can say "45 minutes" about a round that has not
             // started yet, and count down once it has.
             durationSeconds: true,
+            mcqDurationSeconds: true,
+            codingDurationSeconds: true,
+            debuggingDurationSeconds: true,
             difficulty: true,
             allowedLanguages: true,
             // A participant needs to know a round scores through their team

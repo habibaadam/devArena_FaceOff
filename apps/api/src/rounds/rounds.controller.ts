@@ -65,17 +65,38 @@ export class RoundsController {
     return this.rounds.attemptPreview(id, user.id);
   }
 
-  /// Starts this participant's clock. Idempotent: pressing it twice, or
-  /// refreshing mid-round, returns the attempt already running rather than
-  /// handing out a second deadline.
+  /// Starts this participant's clock for one part of the round. Idempotent:
+  /// pressing it twice, or refreshing mid-part, returns the attempt already
+  /// running rather than handing out a second deadline.
+  ///
+  /// `segment` is required. A round's parts are timed separately, so there is
+  /// no such thing as starting "the round" any more.
   @Post('rounds/:id/attempt')
   @HttpCode(HttpStatus.OK)
   @UseGuards(VerifiedEmailGuard)
   startAttempt(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
   ) {
-    return this.rounds.startAttempt(id, user.id);
+    return this.rounds.startAttempt(id, user.id, segment);
+  }
+
+  /// Ends a part early, so the next one can be started.
+  ///
+  /// Only one part is timed at a time, so somebody who finishes the questions
+  /// in ten of their thirty minutes would otherwise be held there. Answering
+  /// the last question closes the part by itself; this is the door for a part
+  /// they do not intend to finish.
+  @Post('rounds/:id/attempt/finish')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(VerifiedEmailGuard)
+  finishSegment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
+  ) {
+    return this.rounds.finishSegment(id, user.id, segment);
   }
 
   /// `?type=` narrows the manifest to one kind of challenge, which is how each

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
-import { RoundStartGate } from '@/components/round-start-gate';
+import { RoundSegmentGate } from '@/components/round-start-gate';
 import { RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/api';
@@ -14,6 +14,7 @@ import { useCurrentUser, useRound } from '@/lib/hooks';
 import { useAutoSubmit, useRoundClock } from '@/lib/use-round-clock';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
+import { FinishPart } from '@/components/round/finish-part';
 import { RunResults, SubmissionPanel } from '@/components/round/coding-results';
 import { ProblemView } from '@/components/round/problem-view';
 import { starterFor, useProblemEditor } from '@/lib/use-problem-editor';
@@ -90,7 +91,7 @@ function Problem({
   // The clock, read here rather than passed down: the round is already in the
   // query cache, so this costs nothing, and the component that holds the code
   // is the only one that can submit it.
-  const { remainingMs, label: timeLabel } = useRoundClock(roundId);
+  const { remainingMs, label: timeLabel } = useRoundClock(roundId, 'CODING');
 
   const autoSubmitted = useAutoSubmit({
     remainingMs,
@@ -145,7 +146,7 @@ function CodingRound({ roundId }: { roundId: string }) {
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
-  const { label, remainingMs } = useRoundClock(roundId);
+  const { label, remainingMs } = useRoundClock(roundId, 'CODING');
   const requested = useSearchParams().get('challenge');
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -241,7 +242,13 @@ function CodingRound({ roundId }: { roundId: string }) {
         </>
       )}
 
-      <RoundExitLinks competitionId={round.competitionId} />
+      {/* Only one part of a round is timed at a time, so finishing this one is
+          how a participant reaches the next without waiting out its clock. */}
+      <div className="mt-6 flex justify-center">
+        <FinishPart roundId={roundId} segment="CODING" />
+      </div>
+
+      <RoundExitLinks competitionId={round.competitionId} roundId={roundId} />
     </>
   );
 }
@@ -254,9 +261,9 @@ export default function CodingRoundPage({ params }: { params: Promise<{ id: stri
         {/* The clock is personal and starts on a button, so the round itself
             does not render until this participant has chosen to begin. Untimed
             rounds pass straight through. */}
-        <RoundStartGate roundId={id}>
+        <RoundSegmentGate roundId={id} segment="CODING">
           <CodingRound roundId={id} />
-        </RoundStartGate>
+        </RoundSegmentGate>
       </Shell>
     </AuthGate>
   );
