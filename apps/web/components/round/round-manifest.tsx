@@ -309,21 +309,13 @@ export function RoundManifest({
         })}
       </div>
 
-      {/* Said once, on the page that lists the round rather than on each
-          workspace: the order is this participant's own, so "number three"
-          means nothing to a teammate. */}
+      {/* One line, not two paragraphs. Each part's clock is already shown
+          against the part above, and the ordering caveat only matters when
+          there is more than one challenge to refer to. */}
       {entries.length > 1 && (
-        <p className="mt-5 text-[13px] leading-relaxed text-ink-faint">
-          This order is yours. Teammates see the same challenges in a different order, so refer
-          to them by name.
-        </p>
-      )}
-
-      {/* The rule, stated where the parts are listed rather than discovered by
-          pressing Start on a second one. */}
-      {held.length > 1 && (
-        <p className="mt-2 text-[13px] leading-relaxed text-ink-faint">
-          Each part has its own clock and only one runs at a time.
+        <p className="mt-5 text-[13px] text-ink-faint">
+          Your order differs from your teammates&apos;, so refer to challenges by name.
+          {held.length > 1 && ' One part is timed at a time.'}
         </p>
       )}
     </>

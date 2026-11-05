@@ -45,7 +45,6 @@ function meta(competition: CompetitionListItem): string[] {
   if (typeof entrants === 'number') {
     out.push(`${entrants} ${entrants === 1 ? 'entrant' : 'entrants'}`);
   }
-  if (competition.maxTeamSize) out.push(`Teams of up to ${competition.maxTeamSize}`);
 
   return out;
 }

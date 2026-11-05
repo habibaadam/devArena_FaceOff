@@ -16,7 +16,15 @@ export function RoundRules({
   round,
   kinds,
 }: {
-  round: Pick<RoundSummary, 'attemptLimit' | 'negativeMarking'>;
+  round: Pick<
+    RoundSummary,
+    | 'attemptLimit'
+    | 'negativeMarking'
+    | 'participationMode'
+    | 'mcqTeamAttempts'
+    | 'codingTeamAttempts'
+    | 'debuggingTeamAttempts'
+  >;
   kinds: ChallengeType[];
 }) {
   const penalty = Number(round.negativeMarking ?? 0);
@@ -44,6 +52,35 @@ export function RoundRules({
     rules.push(
       `A wrong answer costs ${penalty} point${penalty === 1 ? '' : 's'}. Your round score will not go below zero.`,
     );
+  }
+
+  // How many of the team may take each challenge of a kind. TEAM rounds only,
+  // which is where the server applies it.
+  //
+  // This is the rule this component was written for and did not yet state: a
+  // participant's first notice of the cap was a 403 after somebody else had
+  // used the last slot, with the clock running. Stated per kind, because the
+  // cap is per kind and a round may hold several.
+  if (round.participationMode === 'TEAM') {
+    for (const kind of kinds) {
+      const cap =
+        kind === 'MCQ'
+          ? round.mcqTeamAttempts
+          : kind === 'CODING'
+            ? round.codingTeamAttempts
+            : round.debuggingTeamAttempts;
+
+      if (!cap) continue;
+
+      const thing =
+        kind === 'MCQ' ? 'question' : kind === 'CODING' ? 'coding problem' : 'bug hunt';
+
+      rules.push(
+        cap === 1
+          ? `One of your team may take each ${thing}. Check who has it before you start.`
+          : `Up to ${cap} of your team may take each ${thing}.`,
+      );
+    }
   }
 
   if (rules.length === 0) return null;

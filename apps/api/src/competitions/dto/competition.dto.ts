@@ -1,9 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsInt,
-  Max,
-  Min,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -45,12 +42,6 @@ export class CreateCompetitionDto {
   @IsOptional()
   @IsDateString()
   registrationClosesAt?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  maxTeamSize?: number;
 
   /// A reference the browser will actually load.
   ///
@@ -112,12 +103,6 @@ export class UpdateCompetitionDto {
   @IsOptional()
   @IsDateString()
   registrationClosesAt?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  maxTeamSize?: number;
 
   /// A reference the browser will actually load.
   ///

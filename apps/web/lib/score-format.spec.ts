@@ -1,4 +1,4 @@
-import { formatScore, ordinal, placing } from './score-format';
+import { formatScore, ordinal, placing, teamStandingDetail } from './score-format';
 
 describe('formatScore', () => {
   // The number a participant used to see was `0.4000` — the raw internal
@@ -58,5 +58,33 @@ describe('placing', () => {
 
   it('falls back to the bare position when the field is unknown', () => {
     expect(placing(2, 0)).toBe('2nd');
+  });
+});
+
+describe('teamStandingDetail', () => {
+  it('states the gap to the leaders', () => {
+    expect(teamStandingDetail({ score: 0.3, leaderScore: 0.5, solved: 3 })).toBe('20% behind');
+  });
+
+  it('does not let float noise add a decimal place', () => {
+    // 0.4 - 0.3 is 0.10000000000000003 in binary floating point, which would
+    // otherwise format as "10.0%".
+    expect(teamStandingDetail({ score: 0.3, leaderScore: 0.4, solved: 3 })).toBe('10% behind');
+  });
+
+  it('keeps a real fraction of a percent', () => {
+    expect(teamStandingDetail({ score: 0.2, leaderScore: 0.3335, solved: 2 })).toBe(
+      '13.4% behind',
+    );
+  });
+
+  it('falls back to progress for a team tied with the leaders', () => {
+    // Tied on score and separated by the tie-break: "0% behind" would read as a
+    // bug rather than as a standing.
+    expect(teamStandingDetail({ score: 0.5, leaderScore: 0.5, solved: 5 })).toBe('5 solved');
+  });
+
+  it('survives a tie that floating point left as a hair of a gap', () => {
+    expect(teamStandingDetail({ score: 0.1 + 0.2, leaderScore: 0.3, solved: 4 })).toBe('4 solved');
   });
 });

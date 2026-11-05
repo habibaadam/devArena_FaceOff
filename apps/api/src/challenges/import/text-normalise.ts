@@ -26,9 +26,16 @@ export function normaliseText(raw: string): string {
 
 /// A page number or a running header sitting on its own line.
 ///
-/// Matches "7", "Page 7" and "7 of 12". These appear between questions in any
-/// paginated document and are noise to every parser here.
-const PAGE_FURNITURE = /^\s*(?:page\s+)?\d{1,3}\s*(?:of\s+\d{1,3})?\s*$/i;
+/// Matches "7", "Page 7", "7 of 12" and the decorated forms a template adds,
+/// such as "-- 12 of 12 --". These appear between questions in any paginated
+/// document and are noise to every parser here.
+///
+/// The decoration matters: an undecorated footer was dropped but a dashed one
+/// survived, and the line after a field label is read as that field's wrapped
+/// value — so "Category: Databases" followed by "-- 12 of 12 --" imported a
+/// category of "Databases -- 12 of 12 --". Dashes are already plain hyphens by
+/// this point, because normaliseText folds them.
+const PAGE_FURNITURE = /^[-\s]*(?:page\s+)?\d{1,3}\s*(?:of\s+\d{1,3})?[-\s]*$/i;
 
 export const isPageFurniture = (line: string): boolean => PAGE_FURNITURE.test(line);
 

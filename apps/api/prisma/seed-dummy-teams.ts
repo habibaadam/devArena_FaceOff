@@ -29,6 +29,7 @@
  */
 import { PrismaClient, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { MAX_TEAM_SIZE } from '../src/teams/team-size';
 
 const prisma = new PrismaClient();
 
@@ -138,7 +139,7 @@ function assertSeedable(): void {
 async function findCompetition(key: string) {
   const competition = await prisma.competition.findFirst({
     where: { OR: [{ slug: key }, ...(/^[0-9a-f-]{36}$/i.test(key) ? [{ id: key }] : [])] },
-    select: { id: true, name: true, slug: true, maxTeamSize: true },
+    select: { id: true, name: true, slug: true },
   });
   if (!competition) {
     console.error(`No competition matches "${key}". Pass a slug or an id.`);
@@ -230,7 +231,10 @@ async function main(): Promise<void> {
   }
 
   const teamCount = count('teams', 8, TEAM_NAMES.length);
-  const perTeam = count('members', 3, competition.maxTeamSize ?? 4);
+  // Capped by the platform ceiling, not by the competition. maxTeamSize is
+  // retired, and seeding past MAX_TEAM_SIZE produced teams the app would then
+  // refuse to let anyone join.
+  const perTeam = count('members', 3, MAX_TEAM_SIZE);
   const passwordHash = await bcrypt.hash(DEV_PASSWORD, 12);
 
   for (let t = 0; t < teamCount; t += 1) {

@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { MAX_TEAM_SIZE } from '@/lib/taxonomy';
 import type { Competition, CompetitionListItem } from '@/lib/types';
 
 const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -21,7 +22,6 @@ interface Clause {
 /// the value is read from the competition; where a setting is not configured
 /// yet, the clause is left out rather than guessed at.
 function clausesFor(competition: Competition | CompetitionListItem): Clause[] {
-  const maxTeamSize = 'maxTeamSize' in competition ? competition.maxTeamSize : null;
   const opens = competition.registrationOpensAt;
   const closes = competition.registrationClosesAt;
 
@@ -43,9 +43,7 @@ function clausesFor(competition: Competition | CompetitionListItem): Clause[] {
   clauses.push({
     heading: 'Teams',
     body: [
-      maxTeamSize
-        ? `A team may hold up to ${maxTeamSize} members.`
-        : 'Teams may be formed freely until the competition starts.',
+      `A team may hold up to ${MAX_TEAM_SIZE} members, the same in every competition.`,
       'You may belong to one team at a time across every competition that has not finished. Anyone who enters without a team competes as a team of one, created in their own name.',
       'Membership is fixed the moment the competition goes live, and stays fixed afterwards: teams cannot be joined, left or disbanded once results exist.',
     ].join(' '),

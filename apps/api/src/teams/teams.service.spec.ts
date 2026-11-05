@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { CompetitionState, Prisma } from '@prisma/client';
 import { TeamsService } from './teams.service';
+import { MAX_TEAM_SIZE } from './team-size';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 
@@ -312,11 +313,10 @@ describe('TeamsService.joinByCode', () => {
     );
   });
 
-  it('refuses to exceed the competition team size cap', async () => {
+  it('refuses a join that would take the team past the platform ceiling', async () => {
     const { service } = build({
       team: { id: 'team-1', competitionId: 'comp-1', name: 'Phoenix' },
-      competition: { ...COMPETITION, maxTeamSize: 3 },
-      memberCount: 3,
+      memberCount: MAX_TEAM_SIZE,
     });
 
     await expect(service.joinByCode('user-2', { code: 'ABC234' })).rejects.toThrow(
@@ -609,8 +609,7 @@ describe('TeamsService.joinByCode — captain notification', () => {
   it('does not notify when the join itself was rejected', async () => {
     const { service, notifications } = build({
       team,
-      competition: { ...COMPETITION, maxTeamSize: 3 },
-      memberCount: 3,
+      memberCount: MAX_TEAM_SIZE,
     });
 
     await expect(service.joinByCode('user-2', { code: 'ABC234' })).rejects.toThrow(/full/i);
@@ -644,8 +643,7 @@ describe('TeamsService.requestToJoin', () => {
   it('refuses when the team is already full', async () => {
     const { service, requestUpsert } = build({
       team: TEAM,
-      competition: { ...COMPETITION, maxTeamSize: 3 },
-      memberCount: 3,
+      memberCount: MAX_TEAM_SIZE,
     });
 
     await expect(service.requestToJoin('team-1', 'user-2')).rejects.toThrow(/full/i);
@@ -761,8 +759,7 @@ describe('TeamsService.approveRequest', () => {
   it('refuses to over-fill a team that filled up after the request', async () => {
     const { service, memberCreate, requestUpdate } = build({
       request: pending,
-      competition: { ...COMPETITION, maxTeamSize: 3 },
-      memberCount: 3,
+      memberCount: MAX_TEAM_SIZE,
     });
 
     await expect(service.approveRequest('req-1', 'captain-1')).rejects.toThrow(/full/i);
@@ -1160,8 +1157,10 @@ describe('TeamsService — deleting a team that has competed', () => {
 /// the check. Capacity is not expressible as a unique constraint, so nothing in
 /// the schema caught it either.
 describe('TeamsService — team size under concurrency', () => {
-  function joining(maxTeamSize: number | null, membersNow: number) {
+  function joining(membersNow: number, maxTeamSize: number | null = null) {
     return build({
+      // The competition's own cap is passed through so one test can prove it is
+      // no longer consulted.
       competition: { id: 'comp-1', state: CompetitionState.REGISTRATION, maxTeamSize },
       team: {
         id: 'team-1',
@@ -1178,7 +1177,7 @@ describe('TeamsService — team size under concurrency', () => {
   }
 
   it('takes the row lock before counting, so concurrent joins queue', async () => {
-    const { service, prisma } = joining(4, 1);
+    const { service, prisma } = joining(1);
 
     await service.joinByCode('user-9', { code: 'ABC234' });
 
@@ -1192,22 +1191,27 @@ describe('TeamsService — team size under concurrency', () => {
   });
 
   it('refuses the join when the team filled up', async () => {
-    const { service, memberCreate } = joining(2, 2);
+    const { service, memberCreate } = joining(MAX_TEAM_SIZE);
 
     await expect(service.joinByCode('user-9', { code: 'ABC234' })).rejects.toThrow(/full/i);
     expect(memberCreate).not.toHaveBeenCalled();
   });
 
   it('allows the join when there is room', async () => {
-    const { service, memberCreate } = joining(4, 2);
+    const { service, memberCreate } = joining(2);
 
     await service.joinByCode('user-9', { code: 'ABC234' });
 
     expect(memberCreate).toHaveBeenCalled();
   });
 
-  it('skips the capacity check when the competition sets no limit', async () => {
-    const { service, memberCreate } = joining(null, 50);
+  // The report this replaced the old rule for. Team Akwannya had two members
+  // and read "2 / 1", refusing a third: one member had enrolled in a scratch
+  // competition with maxTeamSize 1, and the cap was the smallest among every
+  // competition any member had ever entered — archived and draft ones included.
+  // A team cannot be shrunk by a competition it is not playing.
+  it('ignores a competition that caps its own teams more tightly', async () => {
+    const { service, memberCreate } = joining(2, 1);
 
     await service.joinByCode('user-9', { code: 'ABC234' });
 

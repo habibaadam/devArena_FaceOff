@@ -34,7 +34,6 @@ export function CompetitionSettings({ competition }: { competition: Competition 
   const [description, setDescription] = useState(competition.description ?? '');
   const [opensAt, setOpensAt] = useState(toLocalInput(competition.registrationOpensAt));
   const [closesAt, setClosesAt] = useState(toLocalInput(competition.registrationClosesAt));
-  const [maxTeamSize, setMaxTeamSize] = useState(String(competition.maxTeamSize ?? ''));
   const [coverUrl, setCoverUrl] = useState(competition.coverUrl ?? '');
   const [publicStandings, setPublicStandings] = useState(Boolean(competition.publicStandings));
   const [featured, setFeatured] = useState(Boolean(competition.featured));
@@ -67,7 +66,6 @@ export function CompetitionSettings({ competition }: { competition: Competition 
           description: description || null,
           registrationOpensAt: toIso(opensAt),
           registrationClosesAt: toIso(closesAt),
-          maxTeamSize: maxTeamSize ? Number(maxTeamSize) : undefined,
           coverUrl: coverUrl.trim() || null,
           publicStandings,
           featured,
@@ -149,15 +147,6 @@ export function CompetitionSettings({ competition }: { competition: Competition 
             onChange={(e) => setClosesAt(e.target.value)}
           />
         </div>
-
-        <Field
-          label="Maximum team size"
-          name="maxTeamSize"
-          type="number"
-          min={1}
-          value={maxTeamSize}
-          onChange={(e) => setMaxTeamSize(e.target.value)}
-        />
 
         <div>
           <Field

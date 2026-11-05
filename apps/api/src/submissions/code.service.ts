@@ -6,6 +6,7 @@ import {
   SubmissionStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertTeamAttemptsRemain } from './team-attempts';
 import { RoundsService } from '../rounds/rounds.service';
 import { ExecutionQueue } from '../execution/execution.queue';
 import { Judge0Client } from '../execution/judge0.client';
@@ -311,6 +312,15 @@ export class CodeService {
       userId,
       link.challenge.type,
     );
+
+    // The team's shots at THIS challenge, which is a different rule from the
+    // submitter's own `attemptLimit` and stacks with it.
+    await assertTeamAttemptsRemain(this.prisma, {
+      round,
+      challengeId: link.challenge.id,
+      challengeType: link.challenge.type,
+      userId,
+    });
 
     if (!round.allowedLanguages.includes(dto.language)) {
       throw new ForbiddenException(

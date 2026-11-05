@@ -78,6 +78,12 @@ export interface RoundSummary {
   mcqDurationSeconds?: number | null;
   codingDurationSeconds?: number | null;
   debuggingDurationSeconds?: number | null;
+  /// How many members of a team may attempt each challenge of this kind. Null
+  /// means uncapped. Counts people, not submissions — `attemptLimit` already
+  /// bounds one person's retries. TEAM rounds only.
+  mcqTeamAttempts?: number | null;
+  codingTeamAttempts?: number | null;
+  debuggingTeamAttempts?: number | null;
   /// Advisory tier. Prefills a suggested duration in the organizer form and is
   /// not enforced anywhere.
   difficulty?: Difficulty | null;
@@ -110,7 +116,6 @@ export interface Competition {
   state: CompetitionState;
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
-  maxTeamSize?: number | null;
   /// Cover art. Null until an organizer sets one, which is most of a
   /// competition's life, so every surface reading it needs a path without.
   coverUrl?: string | null;
@@ -138,7 +143,6 @@ export interface CompetitionListItem {
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
   coverUrl?: string | null;
-  maxTeamSize?: number | null;
   _count?: { participants: number };
 }
 
@@ -203,6 +207,11 @@ export interface LeaderboardRow {
 
 export interface Leaderboard {
   competition: { id: string; name: string; state: CompetitionState };
+  /// Whether the team standings are this competition's headline, derived by the
+  /// server from its rounds' participation modes. Carried on both payloads so
+  /// the page can open the right board on first paint rather than flipping
+  /// after a second request.
+  teamBased: boolean;
   rows: LeaderboardRow[];
   generatedAt: string;
 }
@@ -348,6 +357,34 @@ export interface Team {
   members: TeamMemberSummary[];
 }
 
+/// Who on a team carried what, for one competition.
+///
+/// Exists because individual excellence is deliberately NOT in the team score:
+/// averaging or maxing over members taxes division of labour, since under
+/// division every member's own total is necessarily low. So "is this team
+/// carrying a passenger?" is answered by showing the split instead.
+export interface TeamContribution {
+  competition: { id: string; name: string; state: CompetitionState } | null;
+  members: {
+    userId: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+    /// Challenges where this member's result was the team's best.
+    carried: number;
+    /// Their share of the team's score. These plus `unattributedScore` sum to
+    /// the team total.
+    contributed: number;
+    /// Everything they worked on, best or not.
+    attempted: number;
+  }[];
+  /// Challenges carried by somebody who has since left the team.
+  unattributed: number;
+  /// And their score. Needed because their points are in the team's total and
+  /// in none of the member rows, so a total built from the rows alone reads
+  /// lower than the board.
+  unattributedScore: number;
+}
+
 export interface TeamLeaderboardRow {
   rank: number;
   teamId: string;
@@ -361,6 +398,7 @@ export interface TeamLeaderboardRow {
 
 export interface TeamLeaderboard {
   competition: { id: string; name: string; state: CompetitionState };
+  teamBased: boolean;
   rows: TeamLeaderboardRow[];
   generatedAt: string;
 }

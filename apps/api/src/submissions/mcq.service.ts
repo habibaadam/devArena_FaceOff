@@ -18,6 +18,7 @@ import { RoundsService } from '../rounds/rounds.service';
 import { hasClosed } from '../rounds/round-state';
 import { ScoringService } from '../scoring/scoring.service';
 import { gradeMcq } from '../scoring/scoring';
+import { assertTeamAttemptsRemain } from './team-attempts';
 import type { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
 
 @Injectable()
@@ -69,6 +70,15 @@ export class McqService {
 
     const { challenge } = link;
     const question = challenge.mcqQuestion!;
+
+    // How many of their teammates have already taken this question. Checked
+    // after the question is resolved, because the cap is per challenge.
+    await assertTeamAttemptsRemain(this.prisma, {
+      round,
+      challengeId: challenge.id,
+      challengeType: ChallengeType.MCQ,
+      userId,
+    });
 
     const selected = question.options.find((o) => o.id === dto.optionId);
     if (!selected) {

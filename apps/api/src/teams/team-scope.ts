@@ -16,8 +16,13 @@ export const teamsInCompetition = (competitionId: string): Prisma.TeamWhereInput
 })
 
 /// Competitions a team takes part in, by the same rule read the other way
-/// round. Used to find the roster rules that apply to a team: its tightest size
-/// cap, and whether any of its competitions has locked.
+/// round. Used to find the roster rules that apply to a team -- whether any of
+/// its competitions is live, which is what locks the roster.
+///
+/// It used to serve the size cap too, as the smallest maxTeamSize among them.
+/// That reader is gone: the roster ceiling is platform-wide now, in
+/// team-size.ts, because the tightest-cap rule let an archived competition set
+/// to 1 cap a team playing six others.
 export const competitionsOfTeam = (teamId: string): Prisma.CompetitionWhereInput => ({
     participants: { some: { user: { teamMemberships: { some: { teamId } } } } },
 })

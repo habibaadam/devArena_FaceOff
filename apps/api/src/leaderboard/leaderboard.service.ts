@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { CompetitionState } from '@prisma/client';
+import { CompetitionState, ParticipationMode, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { prefersTeamBoard } from './team-focus';
 
 export interface TeamLeaderboardRow {
   rank: number;
@@ -12,6 +13,9 @@ export interface TeamLeaderboardRow {
   completedChallenges: number;
   totalTimeMs: number;
   lastScoredAt: Date | null;
+  /// The strongest single member's own total. A tie-break, and shown on the
+  /// team card so a star is visible without being paid for twice.
+  bestMemberScore: number;
 }
 
 export interface LeaderboardRow {
@@ -38,6 +42,49 @@ interface RawRow {
 
 const CACHE_TTL_MS = 2000;
 
+/// What the two boards select about the competition itself.
+///
+/// The round modes ride along on the query that was already being made, so
+/// knowing which board to lead with costs no extra round trip per poll — and
+/// these endpoints are polled every 3 seconds by everyone watching. A
+/// competition holds a handful of rounds, so this is a handful of enum values.
+const COMPETITION_SELECT = {
+  id: true,
+  name: true,
+  state: true,
+  // DRAFT rounds excluded. A draft is not published, so it must not decide
+  // which board everyone sees: with rounds now defaulting to TEAM, creating one
+  // and leaving it unsaved flipped the headline of a running competition for
+  // every viewer who had not clicked the toggle.
+  //
+  // Deliberately not PARTICIPANT_ROUND_STATES from competitions.service.ts --
+  // that list omits PAUSED and FINALIZED, so a paused team round would stop
+  // counting halfway through the competition it defines.
+  rounds: {
+    where: { state: { not: RoundState.DRAFT } },
+    select: { participationMode: true },
+  },
+} as const;
+
+/// Splits the selected competition into the payload's own `competition` object
+/// and the `teamBased` flag, so the round modes never leak into the response.
+function describeCompetition(competition: {
+  id: string;
+  name: string;
+  state: CompetitionState;
+  rounds: { participationMode: ParticipationMode }[];
+}) {
+  return {
+    competition: { id: competition.id, name: competition.name, state: competition.state },
+    teamBased: prefersTeamBoard({
+      teamRounds: competition.rounds.filter(
+        (round) => round.participationMode !== ParticipationMode.INDIVIDUAL,
+      ).length,
+      totalRounds: competition.rounds.length,
+    }),
+  };
+}
+
 /// Competitions whose team standings are settled, and so must not gain a row
 /// because somebody formed a team afterwards.
 const FINISHED_STATES: CompetitionState[] = [
@@ -57,18 +104,22 @@ export class LeaderboardService {
 
   async forCompetition(competitionId: string): Promise<{
     competition: { id: string; name: string; state: CompetitionState };
+    /// Whether this competition's team standings are the headline. Carried on
+    /// both payloads so a client can open the right board without first asking
+    /// what kind of competition it is.
+    teamBased: boolean;
     rows: LeaderboardRow[];
     generatedAt: Date;
   }> {
     const competition = await this.prisma.competition.findFirst({
       where: { id: competitionId, state: { not: CompetitionState.DRAFT } },
-      select: { id: true, name: true, state: true },
+      select: COMPETITION_SELECT,
     });
 
     if (!competition) throw new NotFoundException('Competition not found');
 
     return {
-      competition,
+      ...describeCompetition(competition),
       rows: await this.rankedRows(competitionId),
       generatedAt: new Date(),
     };
@@ -79,18 +130,19 @@ export class LeaderboardService {
   /// competition needs.
   async teamsForCompetition(competitionId: string): Promise<{
     competition: { id: string; name: string; state: CompetitionState };
+    teamBased: boolean;
     rows: TeamLeaderboardRow[];
     generatedAt: Date;
   }> {
     const competition = await this.prisma.competition.findFirst({
       where: { id: competitionId, state: { not: CompetitionState.DRAFT } },
-      select: { id: true, name: true, state: true },
+      select: COMPETITION_SELECT,
     });
 
     if (!competition) throw new NotFoundException('Competition not found');
 
     return {
-      competition,
+      ...describeCompetition(competition),
       rows: await this.rankedTeamRows(competitionId, FINISHED_STATES.includes(competition.state)),
       generatedAt: new Date(),
     };
@@ -122,17 +174,42 @@ export class LeaderboardService {
   /// JOIN, so the board shows the whole field rather than only those who scored.
   private async query(competitionId: string): Promise<LeaderboardRow[]> {
     const raw = await this.prisma.$queryRaw<RawRow[]>`
-      WITH aggregated AS (
+      -- One row per (person, round), floored at zero.
+      --
+      -- The floor is the rule the round rules promise a participant: "Your
+      -- round score will not go below zero." Negative marking makes a wrong
+      -- answer return a negative rawScore, and weightedContribution carries
+      -- the sign through, so without this a bad round subtracts from rounds
+      -- already banked. In a mixed round it was worse: MCQ penalties ate the
+      -- coding points earned beside them.
+      --
+      -- Floored per ROUND rather than per event. Clamping each event would
+      -- delete the penalty altogether, which is the opposite of what negative
+      -- marking is for -- a wrong answer should still cost within its own
+      -- round. It just cannot reach outside it.
+      WITH per_round AS (
         SELECT
-          cp."userId"                                            AS user_id,
-          COALESCE(SUM(se."weightedScore"), 0)                   AS final_score,
+          se."userId"                                            AS user_id,
+          se."roundId"                                           AS round_id,
+          GREATEST(0, SUM(se."weightedScore"))                   AS round_score,
           COUNT(se.id) FILTER (WHERE se."rawScore" > 0)          AS completed,
           COALESCE(SUM(se."timeToSolveMs"), 0)                   AS total_time_ms,
           MAX(se."updatedAt")                                    AS last_scored_at
+        FROM score_events se
+        WHERE se."competitionId" = ${competitionId}::uuid
+        GROUP BY se."userId", se."roundId"
+      ),
+      aggregated AS (
+        SELECT
+          cp."userId"                                            AS user_id,
+          COALESCE(SUM(pr.round_score), 0)                       AS final_score,
+          COALESCE(SUM(pr.completed), 0)::bigint                 AS completed,
+          COALESCE(SUM(pr.total_time_ms), 0)::bigint             AS total_time_ms,
+          MAX(pr.last_scored_at)                                 AS last_scored_at
         FROM competition_participants cp
-        LEFT JOIN score_events se
-          ON se."userId" = cp."userId"
-         AND se."competitionId" = cp."competitionId"
+        -- Still a LEFT JOIN, so somebody enrolled who has not scored shows at
+        -- zero rather than vanishing from the field.
+        LEFT JOIN per_round pr ON pr.user_id = cp."userId"
         WHERE cp."competitionId" = ${competitionId}::uuid
         GROUP BY cp."userId"
       )
@@ -187,9 +264,20 @@ export class LeaderboardService {
   /// tie-break chain. Teams with no score yet appear at zero via the LEFT JOIN
   /// rather than vanishing from the board.
   ///
-  /// A team's score is the SUM of its members' weighted scores, per the build
-  /// document. That advantages larger teams, which is why Competition.maxTeamSize
-  /// exists — an organizer running team rounds should cap it.
+  /// A team's score is its BEST result on each challenge, summed — not the sum
+  /// of everything every member did.
+  ///
+  /// It was the plain sum, which paid teams for duplicating work: three
+  /// teammates answering the same question gave the team three times the
+  /// points, a team's total was not bounded by 1.0 so a three-person team could
+  /// read as "300% of the competition", and a team that divided three
+  /// challenges one each scored a third of what the same team scored by all
+  /// doing all three. That taxed the coordination this feature exists to
+  /// reward.
+  ///
+  /// `ScoreEvent` still records every member's own work, so the individual
+  /// board is unaffected and there is an audit trail of who did what. Only the
+  /// team aggregation changed.
   ///
   /// Which teams appear is derived from enrolment rather than read off the team,
   /// because a team belongs to the platform rather than to a competition.
@@ -208,9 +296,81 @@ export class LeaderboardService {
         completed: bigint;
         total_time_ms: bigint;
         last_scored_at: Date | null;
+        best_member_score: string;
       }[]
     >`
-      WITH aggregated AS (
+      -- One row per (team, ROUND, challenge): the best any member managed.
+      --
+      -- roundId is part of the key, not just the challenge. The same challenge
+      -- may be attached to two rounds of one competition -- nothing forbids it,
+      -- the library is deliberately shared, and setChallenges makes no
+      -- cross-round check -- and each attachment is a separate scoring
+      -- opportunity. Keyed on the challenge alone, a team that solved it in
+      -- both rounds was paid once while every individual was paid twice, so the
+      -- two boards disagreed. Worse, weightedScore is normalised against its
+      -- own round's weight, so collapsing the rows kept one weight and silently
+      -- discarded the other.
+      --
+      -- DISTINCT ON rather than a GROUP BY with MAX, so the score, the time and
+      -- the timestamp all come from the winning row. Taking MAX of each column
+      -- independently would pair the best score with somebody else's time.
+      WITH best AS (
+        SELECT DISTINCT ON (se."teamId", se."roundId", se."challengeId")
+          se."teamId"        AS team_id,
+          se."roundId"       AS round_id,
+          se."challengeId"   AS challenge_id,
+          se."weightedScore" AS weighted_score,
+          se."rawScore"      AS raw_score,
+          se."timeToSolveMs" AS time_to_solve_ms,
+          se."updatedAt"     AS updated_at
+        FROM score_events se
+        WHERE se."competitionId" = ${competitionId}::uuid
+          AND se."teamId" IS NOT NULL
+        ORDER BY se."teamId", se."roundId", se."challengeId",
+                 se."weightedScore" DESC,
+                 -- Ties broken by speed, then by the earlier record, so the
+                 -- winning row is deterministic.
+                 se."timeToSolveMs" ASC NULLS LAST,
+                 se."updatedAt" ASC
+      ),
+      -- The team's work in one round, floored at zero -- the same promise the
+      -- individual board keeps, for the same reason: a round of negative
+      -- marking must not reach back into rounds already banked.
+      per_round AS (
+        SELECT
+          b.team_id,
+          b.round_id,
+          GREATEST(0, SUM(b.weighted_score))                        AS round_score,
+          -- DISTINCT challenges comes free: best is already one row each.
+          --
+          -- Filtered on the RAW score, matching the individual board and the
+          -- matchup card. Weighted was a third definition of "solved" that
+          -- disagreed with both whenever a round's weight was 0: the team
+          -- solved the challenge, the weight simply paid nothing for it.
+          COUNT(b.challenge_id) FILTER (WHERE b.raw_score > 0)      AS completed,
+          -- The WINNING attempt's time, not every member's added together. A
+          -- team that divided the work used to lose the time tie-break to one
+          -- that duplicated it, because three people's times summed to more
+          -- than one person's.
+          COALESCE(SUM(b.time_to_solve_ms), 0)                      AS total_time_ms,
+          MAX(b.updated_at)                                         AS updated_at
+        FROM best b
+        GROUP BY b.team_id, b.round_id
+      ),
+      -- Each member's own round totals, floored the same way, so the tie-break
+      -- below cannot be won by a member whose negative round was allowed to
+      -- subtract from their good ones.
+      member_round AS (
+        SELECT
+          se."teamId"                          AS team_id,
+          se."userId"                          AS user_id,
+          GREATEST(0, SUM(se."weightedScore")) AS round_score
+        FROM score_events se
+        WHERE se."competitionId" = ${competitionId}::uuid
+          AND se."teamId" IS NOT NULL
+        GROUP BY se."teamId", se."userId", se."roundId"
+      ),
+      aggregated AS (
         SELECT
           t.id                                                   AS team_id,
           t.name                                                 AS name,
@@ -227,14 +387,29 @@ export class LeaderboardService {
              AND cp."competitionId" = ${competitionId}::uuid
             WHERE m."teamId" = t.id
           )                                                      AS member_count,
-          COALESCE(SUM(se."weightedScore"), 0)                   AS final_score,
-          COUNT(se.id) FILTER (WHERE se."rawScore" > 0)          AS completed,
-          COALESCE(SUM(se."timeToSolveMs"), 0)                   AS total_time_ms,
-          MAX(se."updatedAt")                                    AS last_scored_at
+          COALESCE(SUM(pr.round_score), 0)                       AS final_score,
+          COALESCE(SUM(pr.completed), 0)::bigint                 AS completed,
+          COALESCE(SUM(pr.total_time_ms), 0)::bigint             AS total_time_ms,
+          MAX(pr.updated_at)                                     AS last_scored_at,
+          -- The strongest single member's own total, for the tie-break below.
+          --
+          -- Individual excellence sits HERE rather than in the score. Mixing it
+          -- into the score means averaging or maxing over members, and under
+          -- division of labour every member's own total is necessarily low --
+          -- so any such formula taxes the coordination mixed rounds exist to
+          -- reward. As a tie-break it separates teams that genuinely achieved
+          -- the same amount, and costs a team that divided the work nothing.
+          COALESCE((
+            SELECT MAX(per_member.total)
+            FROM (
+              SELECT SUM(mr.round_score) AS total
+              FROM member_round mr
+              WHERE mr.team_id = t.id
+              GROUP BY mr.user_id
+            ) AS per_member
+          ), 0)                                                  AS best_member_score
         FROM teams t
-        LEFT JOIN score_events se
-          ON se."teamId" = t.id
-         AND se."competitionId" = ${competitionId}::uuid
+        LEFT JOIN per_round pr ON pr.team_id = t.id
         -- Teams taking part, which is no longer a column on the team.
         --
         -- A score recorded here always counts, which is what makes a published
@@ -279,10 +454,14 @@ export class LeaderboardService {
       SELECT
         RANK() OVER (
           ORDER BY
-            a.final_score     DESC,
-            a.completed       DESC,
-            a.total_time_ms   ASC,
-            a.last_scored_at  ASC NULLS LAST
+            a.final_score       DESC,
+            a.completed         DESC,
+            -- Excellence, after what the team actually achieved and before the
+            -- clock. Two teams that covered the same ground are separated by
+            -- their strongest member.
+            a.best_member_score DESC,
+            a.total_time_ms     ASC,
+            a.last_scored_at    ASC NULLS LAST
         ) AS rank,
         a.team_id,
         a.name,
@@ -291,7 +470,8 @@ export class LeaderboardService {
         a.final_score,
         a.completed,
         a.total_time_ms,
-        a.last_scored_at
+        a.last_scored_at,
+        a.best_member_score
       FROM aggregated a
       ORDER BY rank ASC, name ASC
     `;
@@ -308,6 +488,7 @@ export class LeaderboardService {
       completedChallenges: Number(row.completed),
       totalTimeMs: Number(row.total_time_ms),
       lastScoredAt: row.last_scored_at,
+      bestMemberScore: Number(row.best_member_score),
     }));
   }
 }

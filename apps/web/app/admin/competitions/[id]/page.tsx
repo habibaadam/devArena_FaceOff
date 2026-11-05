@@ -99,6 +99,36 @@ const COMPETITION_STATES: StateOption<CompetitionState>[] = [
   },
 ];
 
+/// What an auto-fill draw asked for against what the library could give.
+interface LibraryDraw {
+  wanted: Partial<Record<ChallengeType, number>>;
+  drawn: Partial<Record<ChallengeType, number>>;
+}
+
+const DRAW_NOUN: Record<ChallengeType, [string, string]> = {
+  MCQ: ['question', 'questions'],
+  CODING: ['coding problem', 'coding problems'],
+  DEBUGGING: ['bug hunt', 'bug hunts'],
+};
+
+/// Which kinds the draw could not fill, phrased for a toast.
+function shortfall(draw: LibraryDraw | undefined): string[] {
+  if (!draw) return [];
+
+  const out: string[] = [];
+  for (const kind of ['MCQ', 'CODING', 'DEBUGGING'] as ChallengeType[]) {
+    const wanted = draw.wanted[kind] ?? 0;
+    if (!wanted) continue;
+
+    const drawn = draw.drawn[kind] ?? 0;
+    if (drawn >= wanted) continue;
+
+    const [one, many] = DRAW_NOUN[kind];
+    out.push(`${drawn} of ${wanted} ${wanted === 1 ? one : many}`);
+  }
+  return out;
+}
+
 function NewRoundForm({
   competitionId,
   remainingWeight,
@@ -120,7 +150,11 @@ function NewRoundForm({
     // the stepper cannot reproduce.
     weight: Math.max(0, Math.round(remainingWeight * 20) / 20),
     revealMode: 'ON_ROUND_END',
-    participationMode: 'INDIVIDUAL',
+    // Team, because that is what this platform runs. The default was
+    // INDIVIDUAL, which quietly kept a round's scores out of the team
+    // standings — a round named for teams, scored for individuals, and nothing
+    // on screen saying which.
+    participationMode: 'TEAM',
     allowedLanguages: ['PYTHON', 'JAVASCRIPT'] as string[],
   });
   const [scoring, setScoring] = useState<RoundScoringValues>({
@@ -133,7 +167,9 @@ function NewRoundForm({
   // An empty plan is legal — it reads as "not decided yet" and the picker then
   // offers every kind — but opening there makes every organizer answer a
   // question they usually have the same answer to.
-  const [plan, setPlan] = useState<RoundPlan>({ MCQ: { count: 5, durationMinutes: '' } });
+  const [plan, setPlan] = useState<RoundPlan>({
+    MCQ: { count: 5, durationMinutes: '', teamAttempts: '' },
+  });
 
   // Off by default. Drawing challenges automatically is a convenience, and an
   // organizer who has a specific set in mind should not have to undo a draw
@@ -142,7 +178,7 @@ function NewRoundForm({
 
   const create = useMutation({
     mutationFn: () =>
-      api(`/competitions/${competitionId}/rounds`, {
+      api<{ libraryDraw?: LibraryDraw }>(`/competitions/${competitionId}/rounds`, {
         method: 'POST',
         body: {
           name: form.name,
@@ -163,13 +199,27 @@ function NewRoundForm({
           ...(autoFill ? { autoFillFromLibrary: true } : {}),
         },
       }),
-    onSuccess: () => {
-      toast.success(
-        'Round created',
-        autoFill
-          ? `${form.name}. Check the challenges it drew before starting it.`
-          : form.name,
-      );
+    onSuccess: (created) => {
+      const short = shortfall(created.libraryDraw);
+
+      if (short.length > 0) {
+        // A warning, not a success note. The draw is best effort and a library
+        // without enough of a kind -- or without enough at the chosen tier --
+        // silently produced a short round, with the only record in a server log
+        // the organizer never sees.
+        toast.error(
+          'Round created, but short',
+          `${short.join(', ')}. The library had no more to draw, so add them in Challenges.`,
+        );
+      } else {
+        toast.success(
+          'Round created',
+          autoFill
+            ? `${form.name}. Check the challenges it drew before starting it.`
+            : form.name,
+        );
+      }
+
       onDone();
     },
   });
@@ -237,7 +287,11 @@ function NewRoundForm({
           ]}
           hint={
             form.participationMode === 'INDIVIDUAL'
-              ? 'Each participant scores for themselves.'
+              ? // Said plainly, because the omission is invisible otherwise:
+                // teamId is written at score time only on TEAM and HYBRID
+                // rounds, so an Individual round can never appear in the team
+                // standings, not even later.
+                'Scores stay off the team standings.'
               : 'Participants must be in a team to take part.'
           }
           value={form.participationMode}
@@ -272,12 +326,7 @@ function NewRoundForm({
         )}
       </div>
 
-      <RoundScoringFields
-        values={scoring}
-        onChange={setScoring}
-        plan={plan}
-        onPlanChange={setPlan}
-      />
+      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
 
       {/* Only when the round plans code. Shown unconditionally before, which
           meant a question round carried a language list that nothing in it
@@ -640,6 +689,14 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
             { value: 'TEAM', label: 'Team' },
             { value: 'HYBRID', label: 'Both' },
           ]}
+          // Same warning as the create form. On an edit it matters more: the
+          // rounds already scored under Individual keep their null teamId, so
+          // switching to Team here does not retrofit them.
+          hint={
+            form.participationMode === 'INDIVIDUAL'
+              ? 'Scores stay off the team standings.'
+              : 'Participants must be in a team to take part.'
+          }
           value={form.participationMode}
           onChange={(e) => setForm({ ...form, participationMode: e.target.value })}
         />
@@ -658,12 +715,7 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
         )}
       </div>
 
-      <RoundScoringFields
-        values={scoring}
-        onChange={setScoring}
-        plan={plan}
-        onPlanChange={setPlan}
-      />
+      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
 
       {plansCode(plan) && (
         <RoundLanguageFields

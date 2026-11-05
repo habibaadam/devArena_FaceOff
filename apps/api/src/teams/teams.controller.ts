@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../common/decorators';
@@ -98,6 +99,21 @@ export class TeamsController {
   @Delete('teams/:id/join-requests/mine')
   withdrawRequest(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.teams.withdrawRequest(id, userId);
+  }
+
+  /// Who on the team carried what. Members only — a rival reading which of a
+  /// team's members is weak is not something to hand out.
+  ///
+  /// Declared before `teams/:id` for the same reason `mine` is: a two-segment
+  /// route after a one-segment one is safe today, but the ordering stops a
+  /// future route breaking it.
+  @Get('teams/:id/contribution')
+  contribution(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @Query('competitionId') competitionId?: string,
+  ) {
+    return this.teams.contribution(id, userId, competitionId);
   }
 
   @Get('teams/:id')

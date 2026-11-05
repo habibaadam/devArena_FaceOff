@@ -174,6 +174,10 @@ export class PublicService {
 
     return {
       competition,
+      // The audience screen leads with the same board the signed-in one does.
+      // A hall watching the individual board while the contest is scored by
+      // team is the kind of mismatch nobody in the room can correct.
+      teamBased: individual.teamBased,
       individual: individual.rows,
       teams: teams.rows,
       generatedAt: individual.generatedAt,

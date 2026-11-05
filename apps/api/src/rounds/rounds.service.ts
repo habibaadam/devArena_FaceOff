@@ -7,7 +7,7 @@ import {
     NotFoundException,
 } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
-import { ChallengeType, Prisma, RoundState } from '@prisma/client'
+import { ChallengeType, Difficulty, Prisma, RoundState } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { roundEnded, roundStarted } from '../notifications/notification-templates'
@@ -58,11 +58,19 @@ export class RoundsService {
                 mcqDurationSeconds: dto.mcqDurationSeconds ?? null,
                 codingDurationSeconds: dto.codingDurationSeconds ?? null,
                 debuggingDurationSeconds: dto.debuggingDurationSeconds ?? null,
+                mcqTeamAttempts: dto.mcqTeamAttempts ?? null,
+                codingTeamAttempts: dto.codingTeamAttempts ?? null,
+                debuggingTeamAttempts: dto.debuggingTeamAttempts ?? null,
             },
         })
 
         if (dto.autoFillFromLibrary) {
-            await this.autoFillFromLibrary(round.id, competitionId, dto)
+            // Reported back rather than only logged. A library with four Hard
+            // questions cannot satisfy a plan for six, and the organizer had no
+            // way to tell: they got a short round and a server log they never
+            // see. The picker is where they fix it, so they need to know.
+            const libraryDraw = await this.autoFillFromLibrary(round.id, competitionId, dto)
+            return { ...round, libraryDraw }
         }
 
         return round
@@ -88,16 +96,23 @@ export class RoundsService {
             plannedMcqCount?: number | null
             plannedCodingCount?: number | null
             plannedDebuggingCount?: number | null
+            difficulty?: Difficulty | null
         }
-    ): Promise<void> {
+    ): Promise<{
+        wanted: Partial<Record<ChallengeType, number>>
+        drawn: Partial<Record<ChallengeType, number>>
+    }> {
         const wanted: Partial<Record<ChallengeType, number>> = {
             [ChallengeType.MCQ]: plan.plannedMcqCount ?? 0,
             [ChallengeType.CODING]: plan.plannedCodingCount ?? 0,
             [ChallengeType.DEBUGGING]: plan.plannedDebuggingCount ?? 0,
         }
 
+        const drawnByType: Partial<Record<ChallengeType, number>> = {}
+        const summary = () => ({ wanted, drawn: drawnByType })
+
         const total = Object.values(wanted).reduce((sum, n) => sum + (n ?? 0), 0)
-        if (total === 0) return
+        if (total === 0) return summary()
 
         try {
             const used = await this.prisma.roundChallenge.findMany({
@@ -105,13 +120,33 @@ export class RoundsService {
                 select: { challengeId: true },
             })
 
+            // The tier, ENFORCED here. It used to suggest a duration and
+            // nothing else, which made "Hard" a label on a round that could be
+            // filled with easy questions. Where it has teeth is the draw: if an
+            // organizer says the round is Hard, the library only offers Hard
+            // challenges.
+            //
+            // It stays advisory for a hand-picked round. An organizer choosing
+            // each challenge themselves can see its difficulty and has reasons
+            // this cannot know — a deliberately gentle opener, a single hard
+            // closer. Refusing those would be policing a judgement rather than
+            // helping with one.
             const pool = await this.prisma.challenge.findMany({
                 where: {
                     isPublished: true,
                     id: { notIn: used.map((u) => u.challengeId) },
+                    ...(plan.difficulty ? { difficulty: plan.difficulty } : {}),
                 },
                 select: { id: true, type: true },
             })
+
+            if (pool.length === 0 && plan.difficulty) {
+                this.logger.warn(
+                    `Round ${roundId}: no unused ${plan.difficulty} challenges in the library, ` +
+                        `so nothing was drawn`
+                )
+                return summary()
+            }
 
             // Seeded on a fresh uuid rather than on the round, so creating two
             // rounds from the same library gives two different draws.
@@ -120,15 +155,15 @@ export class RoundsService {
             const picked: string[] = []
             for (const [type, n] of Object.entries(wanted) as [ChallengeType, number][]) {
                 if (!n) continue
-                picked.push(
-                    ...drawn
-                        .filter((c) => c.type === type)
-                        .slice(0, n)
-                        .map((c) => c.id)
-                )
+                const forType = drawn
+                    .filter((c) => c.type === type)
+                    .slice(0, n)
+                    .map((c) => c.id)
+                drawnByType[type] = forType.length
+                picked.push(...forType)
             }
 
-            if (picked.length === 0) return
+            if (picked.length === 0) return summary()
 
             await this.prisma.roundChallenge.createMany({
                 data: picked.map((challengeId, orderIndex) => ({
@@ -140,8 +175,10 @@ export class RoundsService {
 
             this.logger.log(
                 `Round ${roundId}: drew ${picked.length} of ${total} planned challenge(s) ` +
-                    `from the library`
+                    `from the library${plan.difficulty ? ` at ${plan.difficulty}` : ''}`
             )
+
+            return summary()
         } catch (error) {
             // The round is already created and is perfectly usable; the
             // organizer picks its challenges by hand. Failing the request here
@@ -151,6 +188,8 @@ export class RoundsService {
                     (error as Error).message
                 }`
             )
+
+            return summary()
         }
     }
 
@@ -187,6 +226,9 @@ export class RoundsService {
                 mcqDurationSeconds: dto.mcqDurationSeconds,
                 codingDurationSeconds: dto.codingDurationSeconds,
                 debuggingDurationSeconds: dto.debuggingDurationSeconds,
+                mcqTeamAttempts: dto.mcqTeamAttempts,
+                codingTeamAttempts: dto.codingTeamAttempts,
+                debuggingTeamAttempts: dto.debuggingTeamAttempts,
             },
         })
     }
@@ -640,6 +682,9 @@ export class RoundsService {
                 mcqDurationSeconds: true,
                 codingDurationSeconds: true,
                 debuggingDurationSeconds: true,
+                mcqTeamAttempts: true,
+                codingTeamAttempts: true,
+                debuggingTeamAttempts: true,
                 difficulty: true,
                 allowedLanguages: true,
                 attemptLimit: true,
@@ -718,6 +763,9 @@ export class RoundsService {
                 mcqDurationSeconds: true,
                 codingDurationSeconds: true,
                 debuggingDurationSeconds: true,
+                mcqTeamAttempts: true,
+                codingTeamAttempts: true,
+                debuggingTeamAttempts: true,
                 difficulty: true,
                 allowedLanguages: true,
                 attemptLimit: true,
@@ -852,6 +900,11 @@ export class RoundsService {
                 participationMode: true,
                 negativeMarking: true,
                 attemptLimit: true,
+                // The team caps, read on the submission path: how many members
+                // may attempt each challenge of a kind.
+                mcqTeamAttempts: true,
+                codingTeamAttempts: true,
+                debuggingTeamAttempts: true,
             },
         })
 

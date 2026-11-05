@@ -3,27 +3,7 @@
 import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { asOptions, DIFFICULTIES } from '@/lib/taxonomy';
-import {
-  plansCode,
-  plansQuestions,
-  prefillDurations,
-  type RoundPlan,
-} from '@/components/round-composition';
-
-/// What each tier suggests, in minutes. Beginner and Easy suggest nothing: a
-/// clock on an introductory round mostly adds stress to people still learning
-/// where the submit button is.
-///
-/// These only ever PREFILL the box. A round holds challenges of mixed
-/// difficulty, so the tier is a starting point for the organizer's judgement,
-/// never a rule — and nothing in the API enforces it.
-const SUGGESTED_MINUTES: Record<string, number | null> = {
-  BEGINNER: null,
-  EASY: null,
-  MEDIUM: 30,
-  HARD: 45,
-  EXPERT: 60,
-};
+import { plansCode, plansQuestions, type RoundPlan } from '@/components/round-composition';
 
 /// The two optional scoring rules a round can carry.
 ///
@@ -67,7 +47,6 @@ export function RoundScoringFields({
   values,
   onChange,
   plan,
-  onPlanChange,
 }: {
   values: RoundScoringValues;
   onChange: (values: RoundScoringValues) => void;
@@ -75,46 +54,28 @@ export function RoundScoringFields({
   /// asking about: an attempt cap means nothing without code to submit, and
   /// negative marking means nothing without questions to get wrong.
   plan: RoundPlan;
-  /// Needed because the difficulty tier suggests a length, and lengths now live
-  /// on the parts rather than on the round.
-  onPlanChange: (plan: RoundPlan) => void;
 }) {
   const code = plansCode(plan);
   const questions = plansQuestions(plan);
-  /// Choosing a tier fills in a duration for each PART that has none, but never
-  /// overwrites one the organizer has already typed. Silently replacing a
-  /// considered 20 with a suggested 45 is the kind of helpfulness people do not
-  /// notice until the round is running.
-  ///
-  /// It used to fill one round-level box. Lengths belong to the parts now,
-  /// because a round is timed per part — so the suggestion goes to each of
-  /// them.
-  const pickDifficulty = (difficulty: string) => {
-    onChange({ ...values, difficulty });
-
-    const suggested = SUGGESTED_MINUTES[difficulty];
-    if (suggested) onPlanChange(prefillDurations(plan, suggested));
-  };
-
   return (
     <>
       <fieldset className="mb-4 rounded-xl border border-line bg-surface-1 p-4">
         <legend className="px-1 text-[13px] font-medium text-ink-dim">Difficulty</legend>
-        {/* The duration box that used to sit here is gone. A round is timed per
-            part now, so there is nowhere for one round-level length to apply —
-            the boxes are in "What this round holds", beside the counts. */}
+        {/* No longer tied to timing. It used to prefill a duration and do
+            nothing else, which made the tier a label on a round that could be
+            filled with anything. It now decides what the library draws, and
+            time limits are set per part in the section above. */}
         <p className="mb-3 text-[13px] text-ink-faint">
-          Advisory. It suggests a time limit for each part of the round, filling in only the
-          ones you have left blank, and is not enforced anywhere.
+          Pick a tier and an automatic fill only draws challenges at that tier. Leave it blank
+          to draw from the whole library. Hand-picked challenges are never restricted.
         </p>
 
         <div className="max-w-xs">
           <SelectField
             label="Difficulty tier"
-            options={[{ value: '', label: 'No tier' }, ...asOptions(DIFFICULTIES)]}
-            hint="Only suggests a length. Nothing is enforced."
+            options={[{ value: '', label: 'Any difficulty' }, ...asOptions(DIFFICULTIES)]}
             value={values.difficulty}
-            onChange={(e) => pickDifficulty(e.target.value)}
+            onChange={(e) => onChange({ ...values, difficulty: e.target.value })}
           />
         </div>
       </fieldset>

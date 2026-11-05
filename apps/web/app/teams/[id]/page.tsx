@@ -9,6 +9,7 @@ import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { TeamFixtures } from '@/components/team-fixtures';
 import { TeamJoinRequests } from '@/components/team-join-requests';
+import { TeamContribution } from '@/components/team-contribution';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -294,9 +295,13 @@ function TeamView({ id }: { id: string }) {
         </div>
       )}
 
-      {/* First thing on the page after the header. Who the team is up against
-          is the question people open this page to answer, and it holds
-          whether or not anything is running. */}
+      {/* Members only, enforced server-side. Shown above the fixtures because
+          "who is pulling their weight" is a question a captain has while the
+          competition is running, not afterwards. */}
+      {isMember && <TeamContribution teamId={team.id} />}
+
+      {/* Who the team is up against is the question people open this page to
+          answer, and it holds whether or not anything is running. */}
       {isMember && competition && (
         <TeamFixtures teamId={team.id} competitionId={competition.id} />
       )}

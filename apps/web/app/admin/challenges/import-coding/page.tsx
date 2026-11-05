@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
 import { ConsoleShell } from '@/components/console-shell';
@@ -12,9 +12,12 @@ import { Field } from '@/components/ui/input';
 import { TextAreaField } from '@/components/ui/textarea';
 import { SelectField } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
+import type { CompetitionListItem } from '@/lib/types';
 import { api, ApiError, apiUrl } from '@/lib/api';
 import { CATEGORY_OPTIONS, DIFFICULTIES, asOptions } from '@/lib/taxonomy';
 import { cn } from '@/lib/cn';
+import { patchDraft } from '@/lib/patch-draft';
+import { countByKey, libraryKey } from '@/lib/duplicates';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
 /// of code.
@@ -154,6 +157,16 @@ function ImportCoding() {
   const [summary, setSummary] = useState<Preview['summary'] | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
 
+  // Which competition this batch was written for. Filed on every question so a
+  // bank of twenty-five can be found again; it does not stop another
+  // competition's round from using them.
+  const [competitionId, setCompetitionId] = useState('');
+
+  const { data: competitions } = useQuery({
+    queryKey: ['competitions'],
+    queryFn: () => api<CompetitionListItem[]>('/competitions'),
+  });
+
   const upload = useMutation({
     mutationFn: async () => {
       const body = new FormData();
@@ -196,11 +209,7 @@ function ImportCoding() {
   /// badge describing code that was never run.
   const patch = (index: number, change: Partial<Draft>, invalidates = false) =>
     setDrafts((current) =>
-      current.map((d, i) =>
-        i === index
-          ? { ...d, ...change, verdict: invalidates ? { state: 'unverified' } : d.verdict }
-          : d,
-      ),
+      patchDraft(current, index, change, invalidates ? { state: 'unverified' } : null),
     );
 
   const verify = async (index: number) => {
@@ -266,6 +275,20 @@ function ImportCoding() {
     }
   };
 
+  // What the library already holds, keyed the same way the library itself
+  // keys it. Prevention rather than cleanup: pressing Create twice creates
+  // nothing the second time.
+  const { data: library } = useQuery({
+    queryKey: ['admin-challenges'],
+    queryFn: () => api<{ type: string; title: string }[]>('/challenges'),
+  });
+
+  const alreadyHere = useMemo(() => {
+    const counts = countByKey(library ?? []);
+    return (draft: Draft) =>
+      Boolean(draft.prose?.title) && counts.has(libraryKey('CODING', draft.prose!.title!));
+  }, [library]);
+
   const importable = useMemo(
     () =>
       drafts.filter(
@@ -274,16 +297,21 @@ function ImportCoding() {
           d.code &&
           (d.verdict.state === 'passed' || d.verdict.state === 'unavailable') &&
           !d.warnings.includes('NO_VISIBLE_TEST') &&
-          !d.warnings.includes('NO_HIDDEN_TEST'),
+          !d.warnings.includes('NO_HIDDEN_TEST') &&
+          !alreadyHere(d),
       ),
-    [drafts],
+    [drafts, alreadyHere],
   );
+
+  const duplicateCount = useMemo(() => drafts.filter(alreadyHere).length, [drafts, alreadyHere]);
 
   const blocked = drafts.length - importable.length;
 
   const create = useMutation({
     mutationFn: async () => {
       let ok = 0;
+      const skipped = duplicateCount;
+      const created: number[] = [];
       const failures: string[] = [];
 
       // Sequential on purpose: a partial failure must be reportable, and the
@@ -297,6 +325,7 @@ function ImportCoding() {
               category: draft.category,
               difficulty: draft.difficulty,
               points: draft.prose?.points,
+              ...(competitionId ? { competitionId } : {}),
               statement: draft.prose?.statement,
               ...(draft.prose?.inputFormat ? { inputFormat: draft.prose.inputFormat } : {}),
               ...(draft.prose?.outputFormat ? { outputFormat: draft.prose.outputFormat } : {}),
@@ -314,6 +343,7 @@ function ImportCoding() {
             },
           });
           ok += 1;
+          created.push(draft.index);
         } catch (err) {
           failures.push(
             `${draft.id}: ${err instanceof ApiError ? err.displayMessage : 'failed'}`,
@@ -321,20 +351,32 @@ function ImportCoding() {
         }
       }
 
-      return { ok, failures };
+      return { ok, failures, skipped, created };
     },
-    onSuccess: ({ ok, failures }) => {
+    onSuccess: ({ ok, failures, skipped, created }) => {
       queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
       if (failures.length === 0) {
         toast.success(
           `Created ${ok} ${ok === 1 ? 'challenge' : 'challenges'}`,
-          'They are in the library as drafts. Publish when ready.',
+          skipped > 0
+            ? `${skipped} were already in the library and were left alone. The rest are drafts; publish when ready.`
+            : 'They are in the library as drafts. Publish when ready.',
         );
         setDrafts([]);
         setSummary(null);
         return;
       }
-      toast.error(`Created ${ok}, ${failures.length} refused`, failures.slice(0, 3).join(' · '));
+
+      // Drop what landed and keep what did not, so pressing Create again sends
+      // only the failures. Left whole, a retry after a mid-batch failure
+      // re-created everything that had already succeeded.
+      const landed = new Set(created);
+      setDrafts((current) => current.filter((d) => !landed.has(d.index)));
+
+      toast.error(
+        `Created ${ok}, ${failures.length} refused`,
+        `${failures.slice(0, 3).join(' · ')}. Only the refused are still listed.`,
+      );
     },
   });
 
@@ -413,6 +455,7 @@ function ImportCoding() {
           <QuestionCard
             key={`${draft.id}-${index}`}
             draft={draft}
+            duplicate={alreadyHere(draft)}
             onPatch={(change, invalidates) => patch(index, change, invalidates)}
             onVerify={() => verify(index)}
           />
@@ -423,6 +466,13 @@ function ImportCoding() {
         <div className="sticky bottom-0 mt-6 flex flex-wrap items-center gap-3 border-t border-line bg-surface-0/95 py-4 backdrop-blur">
           <p className="text-[14px] text-ink-dim">
             <span className="text-ink">{importable.length}</span> of {drafts.length} ready
+            {duplicateCount > 0 && (
+              <span className="text-warn">
+                {' '}
+                · {duplicateCount} already in the library, so{' '}
+                {duplicateCount === 1 ? 'it' : 'they'} will be skipped
+              </span>
+            )}
             {blocked > 0 && (
               <span className="text-ink-faint">
                 {' '}
@@ -430,8 +480,20 @@ function ImportCoding() {
               </span>
             )}
           </p>
+          {/* Beside the Create button, because it applies to everything that
+              button is about to make. */}
+          <div className="ml-auto w-full sm:w-60">
+            <SelectField
+              label=""
+              options={[
+                { value: '', label: 'Shared library' },
+                ...(competitions ?? []).map((c) => ({ value: c.id, label: c.name })),
+              ]}
+              value={competitionId}
+              onChange={(e) => setCompetitionId(e.target.value)}
+            />
+          </div>
           <Button
-            className="ml-auto"
             loading={create.isPending}
             disabled={importable.length === 0}
             onClick={() => create.mutate()}
@@ -502,10 +564,13 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
 
 function QuestionCard({
   draft,
+  duplicate,
   onPatch,
   onVerify,
 }: {
   draft: Draft;
+  /// Already in the library, so the commit leaves it out.
+  duplicate: boolean;
   onPatch: (change: Partial<Draft>, invalidates?: boolean) => void;
   onVerify: () => void;
 }) {
@@ -545,6 +610,7 @@ function QuestionCard({
         </span>
         <Badge tone="neutral">{draft.debugging ? 'Debugging' : 'Coding'}</Badge>
         <VerdictBadge verdict={draft.verdict} />
+        {duplicate && <Badge tone="warn">Already in the library, will be skipped</Badge>}
 
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>

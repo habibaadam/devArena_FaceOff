@@ -12,6 +12,9 @@ export interface PlannedPart {
   /// setting rather than an absence — a round may hold untimed questions and a
   /// 45-minute coding problem, because difficulty need not match across kinds.
   durationMinutes: string;
+  /// How many members of a team may attempt each challenge of this kind, as
+  /// typed. Empty means uncapped.
+  teamAttempts: string;
 }
 
 /// Which kinds of challenge a round is planned to hold, and the terms for each.
@@ -50,12 +53,17 @@ type PlannedFields = Pick<
   | 'mcqDurationSeconds'
   | 'codingDurationSeconds'
   | 'debuggingDurationSeconds'
+  | 'mcqTeamAttempts'
+  | 'codingTeamAttempts'
+  | 'debuggingTeamAttempts'
   | 'challengeCounts'
   | '_count'
 >;
 
 const minutesOf = (seconds: number | null | undefined) =>
   seconds ? String(Math.round(seconds / 60)) : '';
+
+const numberOf = (value: number | null | undefined) => (value ? String(value) : '');
 
 /// The round's declared plan, or its actual contents when it has none.
 ///
@@ -69,16 +77,19 @@ export function planFromRound(round: PlannedFields): RoundPlan {
     declared.MCQ = {
       count: round.plannedMcqCount,
       durationMinutes: minutesOf(round.mcqDurationSeconds),
+      teamAttempts: numberOf(round.mcqTeamAttempts),
     };
   if (round.plannedCodingCount != null)
     declared.CODING = {
       count: round.plannedCodingCount,
       durationMinutes: minutesOf(round.codingDurationSeconds),
+      teamAttempts: numberOf(round.codingTeamAttempts),
     };
   if (round.plannedDebuggingCount != null)
     declared.DEBUGGING = {
       count: round.plannedDebuggingCount,
       durationMinutes: minutesOf(round.debuggingDurationSeconds),
+      teamAttempts: numberOf(round.debuggingTeamAttempts),
     };
 
   if (Object.keys(declared).length > 0) return declared;
@@ -95,6 +106,13 @@ export function planFromRound(round: PlannedFields): RoundPlan {
           : kind === 'CODING'
             ? round.codingDurationSeconds
             : round.debuggingDurationSeconds,
+      ),
+      teamAttempts: numberOf(
+        kind === 'MCQ'
+          ? round.mcqTeamAttempts
+          : kind === 'CODING'
+            ? round.codingTeamAttempts
+            : round.debuggingTeamAttempts,
       ),
     };
   }
@@ -113,6 +131,11 @@ export function planBody(plan: RoundPlan) {
     return Number(typed) * 60;
   };
 
+  const attempts = (kind: ChallengeType) => {
+    const typed = plan[kind]?.teamAttempts;
+    return plan[kind] === undefined || !typed ? null : Number(typed);
+  };
+
   return {
     plannedMcqCount: plan.MCQ?.count ?? null,
     plannedCodingCount: plan.CODING?.count ?? null,
@@ -120,6 +143,9 @@ export function planBody(plan: RoundPlan) {
     mcqDurationSeconds: seconds('MCQ'),
     codingDurationSeconds: seconds('CODING'),
     debuggingDurationSeconds: seconds('DEBUGGING'),
+    mcqTeamAttempts: attempts('MCQ'),
+    codingTeamAttempts: attempts('CODING'),
+    debuggingTeamAttempts: attempts('DEBUGGING'),
   };
 }
 
@@ -139,21 +165,6 @@ export function plansCode(plan: RoundPlan): boolean {
 export function plansQuestions(plan: RoundPlan): boolean {
   if (Object.keys(plan).length === 0) return true;
   return plan.MCQ !== undefined;
-}
-
-/// Fills in any part that has no duration yet, without touching one the
-/// organizer has already typed. Used by the difficulty tier, which suggests a
-/// length rather than imposing one.
-export function prefillDurations(plan: RoundPlan, minutes: number): RoundPlan {
-  const next: RoundPlan = {};
-  for (const kind of PLAN_KINDS) {
-    const part = plan[kind];
-    if (!part) continue;
-    next[kind] = part.durationMinutes
-      ? part
-      : { ...part, durationMinutes: String(minutes) };
-  }
-  return next;
 }
 
 /// What the round will hold, and on what terms, asked before anything else.
@@ -178,7 +189,7 @@ export function RoundComposition({
   const toggle = (kind: ChallengeType) => {
     const next = { ...plan };
     if (next[kind] === undefined) {
-      next[kind] = { count: 1, durationMinutes: '' };
+      next[kind] = { count: 1, durationMinutes: '', teamAttempts: '' };
     } else {
       delete next[kind];
     }
@@ -207,9 +218,8 @@ export function RoundComposition({
         What this round holds
       </legend>
       <p className="mb-3 text-[13px] text-ink-faint">
-        A round may mix these freely, and each part is timed on its own. What you choose here
-        decides which options this form asks about and which challenges the picker offers you —
-        it is a plan, not a restriction, so you can still attach anything later.
+        Mix these freely. Each part is timed on its own, and you can still attach anything you
+        like later.
       </p>
 
       <div className="space-y-2">
@@ -248,7 +258,7 @@ export function RoundComposition({
               </label>
 
               {part && (
-                <div className="grid gap-4 border-t border-line/60 px-3 py-2.5 sm:grid-cols-2">
+                <div className="grid gap-4 border-t border-line/60 px-3 py-2.5 sm:grid-cols-3">
                   <Field
                     label="How many"
                     type="number"
@@ -268,9 +278,24 @@ export function RoundComposition({
                     // its own clock, and leaving this empty means this part has
                     // none — which an organizer wants when the questions are
                     // reading practice and only the coding problem is raced.
-                    hint="Its own clock, separate from the other parts. Blank for untimed."
+                    hint="Blank for untimed."
                     value={part.durationMinutes}
                     onChange={(e) => edit(kind, { durationMinutes: e.target.value })}
+                  />
+                  <Field
+                    label="Team attempts"
+                    type="number"
+                    min={1}
+                    max={20}
+                    placeholder="Uncapped"
+                    // People, not submissions: the attempt limit below bounds
+                    // one person's retries, and counting both would charge a
+                    // member twice. Per challenge, so a cap of 1 on coding
+                    // gives each problem one solver rather than giving one
+                    // member all of them.
+                    hint="Members who may take each one. Team rounds only."
+                    value={part.teamAttempts}
+                    onChange={(e) => edit(kind, { teamAttempts: e.target.value })}
                   />
                 </div>
               )}
@@ -286,9 +311,8 @@ export function RoundComposition({
       )}
 
       {Object.keys(plan).length > 1 && (
-        <p className="mt-3 text-[13px] leading-relaxed text-ink-faint">
-          Participants start each part separately and only one is timed at a time, so they can
-          take them in any order without a clock running on a part they are not working on.
+        <p className="mt-3 text-[13px] text-ink-faint">
+          Participants start each part separately, in any order, one clock at a time.
         </p>
       )}
     </fieldset>

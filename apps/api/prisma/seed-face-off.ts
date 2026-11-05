@@ -75,7 +75,6 @@ async function main(): Promise<void> {
       state: draft ? CompetitionState.DRAFT : CompetitionState.REGISTRATION,
       registrationOpensAt: opensAt,
       registrationClosesAt: closesAt,
-      maxTeamSize: 4,
       coverUrl: COVER,
     },
     select: { id: true, slug: true },

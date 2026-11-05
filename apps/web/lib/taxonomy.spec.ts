@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   ALL_LANGUAGES,
   CATEGORIES,
+  MAX_TEAM_SIZE,
   CATEGORY_LABELS,
   CATEGORY_OPTIONS,
   DEFAULT_CATEGORY,
@@ -177,5 +178,21 @@ describe('matchDifficulty', () => {
     // is a short closed set where a near miss is a typo, not an abbreviation.
     expect(matchDifficulty('Exp')).toBeNull();
     expect(matchDifficulty('Very hard')).toBeNull();
+  });
+});
+
+describe('MAX_TEAM_SIZE', () => {
+  it('matches the ceiling the API enforces', () => {
+    // The web only displays it — the API is what refuses a sixth member — so a
+    // drift here shows a team "4 / 5" while the server rejects a fifth.
+    const source = readFileSync(
+      join(__dirname, '..', '..', 'api', 'src', 'teams', 'team-size.ts'),
+      'utf8',
+    );
+
+    const match = source.match(/export const MAX_TEAM_SIZE = (\d+)/);
+    if (!match) throw new Error('MAX_TEAM_SIZE not found in team-size.ts');
+
+    expect(MAX_TEAM_SIZE).toBe(Number(match[1]));
   });
 });

@@ -1,5 +1,6 @@
 import {
   Body,
+  Delete,
   Controller,
   Get,
   Param,
@@ -18,6 +19,7 @@ import {
   CreateCodingChallengeDto,
   CreateDebuggingChallengeDto,
   CreateMCQChallengeDto,
+  BulkPublishChallengesDto,
   PublishChallengeDto,
 } from './dto/challenge.dto';
 
@@ -30,8 +32,13 @@ export class ChallengesController {
   list(
     @Query('type', new ParseEnumPipe(ChallengeType, { optional: true }))
     type?: ChallengeType,
+    // Validated, because an unparseable value reached Prisma as a uuid
+    // comparison and raised P2023, which the exception filter does not map --
+    // so a malformed query string answered 500 instead of 400.
+    @Query('competitionId', new ParseUUIDPipe({ optional: true }))
+    competitionId?: string,
   ) {
-    return this.challenges.listForOrganizer(type);
+    return this.challenges.listForOrganizer(type, competitionId);
   }
 
   @Get(':id')
@@ -68,6 +75,21 @@ export class ChallengesController {
   @Roles(Role.ORGANIZER)
   createDebugging(@Body() dto: CreateDebuggingChallengeDto) {
     return this.challenges.createDebugging(dto);
+  }
+
+  @Delete(':id')
+  @Roles(Role.ORGANIZER)
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.challenges.remove(id);
+  }
+
+  /// Declared before the single-challenge route: `publish` is one segment and
+  /// `:id/publish` is two, so they cannot collide, but reading them in this
+  /// order makes that obvious rather than something to work out.
+  @Patch('publish')
+  @Roles(Role.ORGANIZER)
+  setPublishedMany(@Body() dto: BulkPublishChallengesDto) {
+    return this.challenges.setPublishedMany(dto);
   }
 
   @Patch(':id/publish')

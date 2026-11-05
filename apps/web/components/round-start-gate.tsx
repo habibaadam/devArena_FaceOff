@@ -94,8 +94,7 @@ export function RoundEntryGate({ roundId, children }: { roundId: string; childre
         </p>
 
         <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
-          Nothing is timed until you start a part of this round. There is one thing worth
-          knowing first.
+          Nothing is timed until you start a part of this round.
         </p>
 
         <div className="mt-5">
@@ -212,8 +211,7 @@ export function RoundSegmentGate({
           </p>
           <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
             Your {SEGMENT_LABEL[blockedBy].toLowerCase()} clock is still running. Finish that
-            part before starting this one — only one part of a round is timed at a time, so
-            nothing is counting down while you are not on it.
+            part first.
           </p>
           <Link href={`/rounds/${roundId}`} className="mt-6 block">
             <Button variant="secondary" className="w-full">
@@ -265,10 +263,9 @@ export function RoundSegmentGate({
             the button. */}
         <ul className="mt-6 space-y-2.5 border-t border-line pt-6">
           {[
-            `This clock covers the ${SEGMENT_LABEL[segment].toLowerCase()} only.`,
-            'It starts when you press Start, and keeps running whether or not this page is open.',
-            'At zero, whatever you have is submitted and this part closes.',
-            'Other parts of the round have their own clocks, and none of them is running yet.',
+            'Keeps running whether or not this page is open.',
+            'At zero, whatever you have is submitted.',
+            'Other parts have their own clocks.',
           ].map((term) => (
             <li key={term} className="flex gap-3 text-[13.5px] leading-relaxed text-ink-dim">
               <span aria-hidden className="mt-[0.55em] size-1 shrink-0 rounded-full bg-brand" />

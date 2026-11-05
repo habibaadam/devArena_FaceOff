@@ -17,6 +17,7 @@ import {
     teamRequestDeclined,
 } from '../notifications/notification-templates'
 import { generateTeamCode, normalizeTeamCode } from './team-code'
+import { MAX_TEAM_SIZE } from './team-size'
 import { competitionsOfTeam, teamsInCompetition } from './team-scope'
 import type { CreateTeamDto, JoinTeamDto } from './dto/team.dto'
 
@@ -260,15 +261,7 @@ export class TeamsService {
                 // schema can enforce it.
                 await tx.$queryRaw`SELECT id FROM teams WHERE id = ${team.id}::uuid FOR UPDATE`
 
-                const cap = await this.tightestCap(team.id, tx)
-
-                if (cap) {
-                    const members = await tx.teamMember.count({ where: { teamId: team.id } })
-
-                    if (members >= cap) {
-                        throw new ForbiddenException(`This team is full (${cap} members)`)
-                    }
-                }
+                await this.assertRosterHasRoom(team.id, tx)
 
                 await tx.teamMember.create({ data: { teamId: team.id, userId } })
             })
@@ -559,6 +552,137 @@ export class TeamsService {
         return membership ? this.findOne(membership.teamId, userId) : null
     }
 
+    /// Who carried what, for one competition.
+    ///
+    /// This is what replaced putting individual excellence into the team score.
+    /// Averaging or maxing over members taxes division of labour, because under
+    /// division every member's own total is necessarily low — so the question
+    /// "is this team carrying a passenger?" is answered by showing the split
+    /// rather than by bending the ranking.
+    ///
+    /// `carried` is the number of challenges where this member's result was the
+    /// team's best, which is the figure that matters under best-per-challenge
+    /// scoring: it is what they contributed, not merely what they attempted.
+    async contribution(teamId: string, viewerId: string, competitionId?: string) {
+        const team = await this.prisma.team.findUnique({
+            where: { id: teamId },
+            select: {
+                id: true,
+                members: {
+                    orderBy: { joinedAt: 'asc' },
+                    select: {
+                        userId: true,
+                        user: {
+                            select: { profile: { select: { displayName: true, avatarUrl: true } } },
+                        },
+                    },
+                },
+            },
+        })
+
+        if (!team) throw new NotFoundException('Team not found')
+
+        // Members only. A rival reading who on a team is weak is not
+        // information this platform should hand out.
+        if (!team.members.some((m) => m.userId === viewerId)) {
+            throw new ForbiddenException('Only members of this team can see its contributions')
+        }
+
+        const competitions = await this.prisma.competition.findMany({
+            where: competitionsOfTeam(teamId),
+            select: { id: true, name: true, state: true },
+        })
+
+        const ranked = [...competitions].sort(
+            (a, b) => COMPETITION_RANK[a.state] - COMPETITION_RANK[b.state]
+        )
+
+        const scope = competitionId
+            ? ranked.find((c) => c.id === competitionId)
+            : ranked[0]
+
+        if (!scope) return { competition: null, members: [], unattributed: 0 }
+
+        const events = await this.prisma.scoreEvent.findMany({
+            where: { teamId, competitionId: scope.id },
+            select: {
+                userId: true,
+                roundId: true,
+                challengeId: true,
+                weightedScore: true,
+                timeToSolveMs: true,
+            },
+            // Ordered so the winner of a tie is the same here as on the board.
+            // Reducing over an unordered findMany meant ties resolved by
+            // whatever order Postgres happened to return, which could change
+            // between polls -- so the panel could credit a challenge to one
+            // member and then to another while nothing had changed.
+            orderBy: [
+                { weightedScore: 'desc' },
+                { timeToSolveMs: 'asc' },
+                { updatedAt: 'asc' },
+            ],
+        })
+
+        // The best result per (round, challenge), and whose it was. Same rule
+        // as the board, including the round in the key: the same challenge in
+        // two rounds is two scoring opportunities, and collapsing them would
+        // credit a member for one and hide the other.
+        const bestBy = new Map<string, { userId: string; score: number }>()
+        for (const event of events) {
+            const score = event.weightedScore.toNumber()
+            const key = `${event.roundId}:${event.challengeId}`
+            const current = bestBy.get(key)
+            if (!current || score > current.score) {
+                bestBy.set(key, { userId: event.userId, score })
+            }
+        }
+
+        const departed = [...bestBy.values()].filter(
+            (best) => !team.members.some((m) => m.userId === best.userId)
+        )
+
+        const carried = new Map<string, { challenges: number; score: number }>()
+        for (const best of bestBy.values()) {
+            const row = carried.get(best.userId) ?? { challenges: 0, score: 0 }
+            row.challenges += 1
+            row.score += best.score
+            carried.set(best.userId, row)
+        }
+
+        const attempted = new Map<string, Set<string>>()
+        for (const event of events) {
+            const set = attempted.get(event.userId) ?? new Set<string>()
+            set.add(`${event.roundId}:${event.challengeId}`)
+            attempted.set(event.userId, set)
+        }
+
+        return {
+            competition: scope,
+            members: team.members.map((member) => ({
+                userId: member.userId,
+                displayName: member.user.profile?.displayName ?? null,
+                avatarUrl: member.user.profile?.avatarUrl ?? null,
+                /// Challenges where this member's result was the team's best.
+                carried: carried.get(member.userId)?.challenges ?? 0,
+                /// Their share of the team's score, which sums to the team total.
+                contributed: carried.get(member.userId)?.score ?? 0,
+                /// Everything they worked on, best or not. Shown beside
+                /// `carried` so duplicated effort is visible as effort rather
+                /// than reading as nothing.
+                attempted: attempted.get(member.userId)?.size ?? 0,
+            })),
+            /// Challenges covered by somebody no longer on the team. Their
+            /// score still counts for the team, so without these the member
+            /// rows do not add up to the total.
+            unattributed: departed.length,
+            /// And their score, so the panel can state a total that matches the
+            /// board. The count alone could not: a departed member's points are
+            /// in the team's score and in none of the member rows.
+            unattributedScore: departed.reduce((sum, best) => sum + best.score, 0),
+        }
+    }
+
     // ── Join requests ───────────────────────────────────────────────────────
 
     /// Runs the same checks as joining, so a request that could never be
@@ -582,13 +706,9 @@ export class TeamsService {
         // team can fill up while a request waits.
         await this.assertNoExistingTeam(userId)
 
-        const cap = await this.tightestCap(teamId)
-        if (cap) {
-            const members = await this.prisma.teamMember.count({ where: { teamId } })
-            if (members >= cap) {
-                throw new ForbiddenException(`This team is full (${cap} members)`)
-            }
-        }
+        // Checked before the request is recorded as well as at approval, so
+        // nobody waits on a request that cannot be granted.
+        await this.assertRosterHasRoom(teamId)
 
         if (existing?.status === TeamJoinRequestStatus.PENDING) {
             throw new ConflictException('You have already asked to join this team')
@@ -833,28 +953,27 @@ export class TeamsService {
         }
     }
 
-    /// The smallest `maxTeamSize` among the competitions a team is playing, or
-    /// null when none of them caps its teams.
+    /// Refuses once a team is at the platform ceiling.
     ///
-    /// `maxTeamSize` is set per competition and a team now plays several, so
-    /// there is no single cap to read. The smallest is the only answer that
-    /// cannot be gamed: the other way round, a team could grow past a strict
-    /// competition's cap by also entering a lax one.
+    /// Takes a client so the join path can run it inside its transaction, where
+    /// `addMember` has already taken SELECT ... FOR UPDATE on the team row --
+    /// security fix F-03, which exists because five simultaneous joins into a
+    /// team capped at two all passed. Inside that lock the count and the insert
+    /// ARE serialised, so concurrent joins queue.
     ///
-    /// Takes a client so the join path can run it inside its transaction, with
-    /// the team row already locked.
-    private async tightestCap(
+    /// The exception is `requestToJoin`, which calls this outside any
+    /// transaction. That one is a pre-check with no write -- it exists so
+    /// nobody waits on a request that could never be granted -- and the
+    /// authoritative check still runs under the lock when it is approved.
+    private async assertRosterHasRoom(
         teamId: string,
         client: Prisma.TransactionClient | PrismaService = this.prisma
-    ): Promise<number | null> {
-        const capped = await client.competition.findMany({
-            where: { ...competitionsOfTeam(teamId), maxTeamSize: { not: null } },
-            select: { maxTeamSize: true },
-            orderBy: { maxTeamSize: 'asc' },
-            take: 1,
-        })
+    ): Promise<void> {
+        const members = await client.teamMember.count({ where: { teamId } })
 
-        return capped[0]?.maxTeamSize ?? null
+        if (members >= MAX_TEAM_SIZE) {
+            throw new ForbiddenException(`This team is full (${MAX_TEAM_SIZE} members)`)
+        }
     }
 
     /// Refuses when this person is already in a team.

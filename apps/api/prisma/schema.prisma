@@ -262,9 +262,20 @@ model Competition {
   registrationOpensAt  DateTime?
   registrationClosesAt DateTime?
 
-  /// Team scores are the sum of member scores, so unequal team sizes would
-  /// advantage larger teams. Capping the size is how an organizer keeps that
-  /// fair; null means uncapped.
+  /// RETIRED. Nothing reads or writes this any more; the column is kept only so
+  /// retiring it needed no migration, and can be dropped whenever one is due.
+  ///
+  /// It capped a team's roster per competition, justified by team scores being
+  /// the sum of member scores — so a larger team scored more for being larger.
+  /// That stopped being true when team scoring became the best work per
+  /// challenge, and `Round.{mcq,coding,debugging}TeamAttempts` took over the
+  /// fairness role by capping how many members may attempt each challenge.
+  ///
+  /// It also could not survive teams becoming platform objects: the roster cap
+  /// was the smallest value among every competition any member had ever
+  /// entered, so an archived or draft competition set to 1 silently capped a
+  /// team playing six others. The roster ceiling now lives in
+  /// `apps/api/src/teams/team-size.ts` and is the same everywhere.
   maxTeamSize Int?
 
   /// Cover art, shown behind the dashboard hero.
@@ -301,6 +312,10 @@ model Competition {
   participants CompetitionParticipant[]
   scoreEvents  ScoreEvent[]
   matchups     Matchup[]
+  /// Challenges authored for this competition. `onDelete: SetNull` on the other
+  /// side: deleting a competition must not destroy questions that may already
+  /// have been used elsewhere.
+  challenges   Challenge[]
 
   @@index([state])
   @@index([featured])
@@ -454,8 +469,30 @@ model Round {
   /// Defaults to INDIVIDUAL so existing rounds and their score data are unaffected.
   participationMode ParticipationMode @default(INDIVIDUAL)
 
-  /// Null means unlimited, which is the behaviour every existing round has.
+  /// How many graded submissions ONE PERSON gets per challenge. Null means
+  /// unlimited, which is the behaviour every existing round has.
   attemptLimit Int?
+
+  /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
+  /// means uncapped.
+  ///
+  /// Distinct from `attemptLimit`, and they stack: a team cap of 2 with an
+  /// attempt limit of 3 means up to two members, each with up to three
+  /// submissions. This one counts PEOPLE, because `attemptLimit` already counts
+  /// submissions and counting both would charge a member twice.
+  ///
+  /// Per challenge, not per part. A coding cap of 1 therefore means each coding
+  /// problem gets exactly one solver, so a round of three problems can be
+  /// divided between three people — capping the part instead would force one
+  /// member to do all three and make dividing the work impossible, which is the
+  /// opposite of what mixed rounds are for.
+  ///
+  /// This is the fair version of `Competition.maxTeamSize`: a team of five and
+  /// a team of two get the same number of shots at any one challenge, so size
+  /// stops being an advantage and the cap can be set instead of the roster.
+  mcqTeamAttempts       Int?
+  codingTeamAttempts    Int?
+  debuggingTeamAttempts Int?
 
   /// Points deducted per wrong MCQ. Applied by gradeMcq(), which clamps so a
   /// round can never take a participant below zero.
@@ -515,6 +552,17 @@ model Challenge {
   points      Int           @default(10)
   isPublished Boolean       @default(false)
 
+  /// Which competition this challenge was authored for. Null means it belongs
+  /// to the shared library rather than to any one competition.
+  ///
+  /// Ownership for organisation, NOT a restriction on use. A round in another
+  /// competition may still attach it: the library is deliberately shared, which
+  /// is why `MCQAttempt` is unique on (userId, roundId, questionId) rather than
+  /// on the question alone. What this does is let an organizer file an imported
+  /// batch under the competition it was written for, and then find it again
+  /// among hundreds of others.
+  competitionId String? @db.Uuid
+
   /// Bumped on every organizer edit. Submissions capture the version they were
   /// graded against so later edits cannot rewrite historical results.
   version Int @default(1)
@@ -522,6 +570,7 @@ model Challenge {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  competition        Competition?        @relation(fields: [competitionId], references: [id], onDelete: SetNull)
   mcqQuestion        MCQQuestion?
   codingChallenge    CodingChallenge?
   debuggingChallenge DebuggingChallenge?
@@ -531,6 +580,8 @@ model Challenge {
 
   @@index([type, isPublished])
   @@index([category, difficulty])
+  /// The library is browsed per competition and per kind, which is this index.
+  @@index([competitionId, type])
   @@map("challenges")
 }
 

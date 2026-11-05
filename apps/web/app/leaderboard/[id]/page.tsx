@@ -11,10 +11,10 @@ import { Podium, type PodiumEntry } from '@/components/leaderboard-podium';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { useCurrentUser, useLeaderboard } from '@/lib/hooks';
+import { useCurrentUser, useLeaderboard, useMyTeams } from '@/lib/hooks';
 import type { LeaderboardRow, TeamLeaderboard } from '@/lib/types';
 import { cn } from '@/lib/cn';
-import { formatScore } from '@/lib/score-format';
+import { formatScore, teamStandingDetail } from '@/lib/score-format';
 
 function formatTime(ms: number): string {
   if (ms <= 0) return '-';
@@ -155,7 +155,54 @@ function YourPosition({
   );
 }
 
+/// The viewer's own team, pinned above the table — the team board's answer to
+/// `YourPosition`.
+///
+/// Shown only outside the top three, for the same reason that one is: inside
+/// them the podium is already doing the job.
+function YourTeam({
+  rank,
+  total,
+  name,
+  score,
+  leaderScore,
+  solved,
+}: {
+  rank: number;
+  total: number;
+  name: string;
+  score: number;
+  leaderScore: number;
+  solved: number;
+}) {
+  const detail = teamStandingDetail({ score, leaderScore, solved });
+
+  return (
+    <div className="mb-3 flex items-center justify-between gap-4 rounded-xl border border-brand/35 bg-brand/[0.07] px-4 py-2.5">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="font-display text-lg tabular-nums text-brand-bright">{rank}</span>
+        <span className="min-w-0 text-[13px] text-ink-dim">
+          <span className="truncate">{name}</span>
+          <span aria-hidden className="mx-1.5 text-line-bright">
+            ·
+          </span>
+          <span className="tabular-nums text-ink-faint">of {total}</span>
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-3">
+        {detail && <span className="hidden text-[13px] text-ink-faint sm:block">{detail}</span>}
+        <span className="font-display text-lg font-semibold tabular-nums">
+          {formatScore(score)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 function TeamBoard({ competitionId }: { competitionId: string }) {
+  // One team per person now that teams are platform objects, so the first is
+  // the only. An unteamed viewer gets no panel rather than an empty one.
+  const { data: myTeams } = useMyTeams();
   const { data, isLoading } = useQuery({
     queryKey: ['leaderboard-teams', competitionId],
     queryFn: () => api<TeamLeaderboard>(`/leaderboard/${competitionId}/teams`),
@@ -175,6 +222,8 @@ function TeamBoard({ competitionId }: { competitionId: string }) {
   }
 
   const topScore = data.rows[0]?.finalScore ?? 0;
+  const myTeamId = myTeams?.[0]?.id;
+  const mine = myTeamId ? data.rows.find((row) => row.teamId === myTeamId) : undefined;
 
   const podiumEntries: PodiumEntry[] = data.rows
     .filter((row) => row.rank <= 3)
@@ -192,6 +241,17 @@ function TeamBoard({ competitionId }: { competitionId: string }) {
           podium was the odd one out, and teams are the format the event is
           actually scored on. */}
       <Podium entries={podiumEntries} />
+
+      {mine && mine.rank > 3 && (
+        <YourTeam
+          rank={mine.rank}
+          total={data.rows.length}
+          name={mine.name}
+          score={mine.finalScore}
+          leaderScore={topScore}
+          solved={mine.completedChallenges}
+        />
+      )}
 
       <div className="panel hairline overflow-hidden">
       {/* The columns were all fixed widths — 19.5rem of them plus gaps and
@@ -247,7 +307,11 @@ function TeamBoard({ competitionId }: { competitionId: string }) {
 }
 
 function Board({ competitionId }: { competitionId: string }) {
-  const [view, setView] = useState<'individual' | 'teams'>('individual');
+  // Null means "whichever board this competition is about", resolved below once
+  // the payload arrives. Storing the resolved value instead would need an
+  // effect to correct it after the first paint, and would then fight the
+  // viewer every poll; a click sets this and wins from then on.
+  const [chosen, setChosen] = useState<'individual' | 'teams' | null>(null);
   const { data, isLoading } = useLeaderboard(competitionId);
   const { data: me } = useCurrentUser();
   const reduceMotion = useReducedMotion();
@@ -274,6 +338,8 @@ function Board({ competitionId }: { competitionId: string }) {
 
   if (isLoading) return <SkeletonRows rows={6} />;
   if (!data) return null;
+
+  const view = chosen ?? (data.teamBased ? 'teams' : 'individual');
 
   // The leader's score is the scale every bar is drawn against, so a runaway
   // leader makes everyone else's bar visibly short — which is the information.
@@ -308,12 +374,12 @@ function Board({ competitionId }: { competitionId: string }) {
             aria-label="Leaderboard view"
             className="inline-flex rounded-lg border border-line bg-surface-1 p-0.5"
           >
-            {(['individual', 'teams'] as const).map((mode) => (
+            {(['teams', 'individual'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 aria-pressed={view === mode}
-                onClick={() => setView(mode)}
+                onClick={() => setChosen(mode)}
                 className={cn(
                   'rounded-md px-3 py-1.5 text-[13px] capitalize transition-colors duration-150',
                   view === mode ? 'bg-surface-3 text-ink' : 'text-ink-dim hover:text-ink',

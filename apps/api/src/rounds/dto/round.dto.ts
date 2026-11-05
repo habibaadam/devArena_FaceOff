@@ -148,6 +148,34 @@ export class CreateRoundDto {
   @Max(28_800)
   debuggingDurationSeconds?: number | null;
 
+  /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
+  /// or absent means uncapped.
+  ///
+  /// Counts people, not submissions: `attemptLimit` already bounds one person's
+  /// submissions, and counting both would charge a member twice. Per challenge
+  /// rather than per part, so a coding cap of 1 gives each problem one solver
+  /// and lets three problems be split between three people.
+  ///
+  /// Applies on TEAM rounds only. A HYBRID round scores individuals too, so
+  /// refusing a member there would take away points that are theirs.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  mcqTeamAttempts?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  codingTeamAttempts?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  debuggingTeamAttempts?: number | null;
+
   /// Draw the round's challenges from the published library at random, to the
   /// planned counts above, instead of picking them by hand.
   ///
@@ -284,6 +312,34 @@ export class UpdateRoundDto {
   @Min(60)
   @Max(28_800)
   debuggingDurationSeconds?: number | null;
+
+  /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
+  /// or absent means uncapped.
+  ///
+  /// Counts people, not submissions: `attemptLimit` already bounds one person's
+  /// submissions, and counting both would charge a member twice. Per challenge
+  /// rather than per part, so a coding cap of 1 gives each problem one solver
+  /// and lets three problems be split between three people.
+  ///
+  /// Applies on TEAM rounds only. A HYBRID round scores individuals too, so
+  /// refusing a member there would take away points that are theirs.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  mcqTeamAttempts?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  codingTeamAttempts?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  debuggingTeamAttempts?: number | null;
 }
 
 export class SetRoundChallengesDto {

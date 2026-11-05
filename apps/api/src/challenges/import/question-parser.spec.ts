@@ -270,3 +270,221 @@ D. ES2020
     expect(questions).toHaveLength(1);
   });
 });
+
+/// Damage a PDF extractor does, taken verbatim from a submitted question bank.
+///
+/// Seven of its thirty questions imported wrong. A PDF breaks lines where the
+/// text box ends rather than where the author pressed return, so labels arrive
+/// welded to whatever preceded them.
+describe('parseQuestions — PDF line wrapping', () => {
+  it('recovers an option A welded to the end of the stem', () => {
+    // The exact shape from the document: "...repository?A. git" / "status".
+    const { questions } = parseQuestions(
+      [
+        '1. Which Git command shows the commit history of the current repository?A. git',
+        'status',
+        'B. git log',
+        'C. git diff',
+        'D. git branch',
+        'Answer: B',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.prompt).toBe('Which Git command shows the commit history of the current repository?');
+    expect(q.options.map((o) => o.label)).toEqual(['A', 'B', 'C', 'D']);
+    expect(q.options[0].text).toBe('git status');
+    expect(q.warnings).not.toContain('WRONG_OPTION_COUNT');
+  });
+
+  it('keys the answer by label, not by position in A-D', () => {
+    // The dangerous one. The key used to be LABELS.indexOf(letter), so with
+    // option A swallowed the options were [B,C,D] and "Answer: B" resolved to
+    // index 1 — keying the question to C. A misaligned key grades everybody
+    // wrongly and looks like a working import.
+    const { questions } = parseQuestions(
+      [
+        '1. Which Git command shows the commit history of the current repository?A. git',
+        'status',
+        'B. git log',
+        'C. git diff',
+        'D. git branch',
+        'Answer: B',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.options[q.correctIndex!].text).toBe('git log');
+  });
+
+  it('refuses a key naming an option that is not there', () => {
+    const { questions } = parseQuestions(
+      ['1. A question long enough to pass', 'A. one', 'B. two', 'Answer: D'].join('\n'),
+    );
+
+    // Guessing would be worse than no key.
+    expect(questions[0].correctIndex).toBeNull();
+    expect(questions[0].warnings).toContain('ANSWER_OUT_OF_RANGE');
+  });
+
+  it('reads a field label welded to the end of the previous line', () => {
+    // "...developers' copiesAnswer:" / "D" — the key was invisible, and the
+    // question imported with no answer at all.
+    const { questions } = parseQuestions(
+      [
+        '4. A developer rebases commits already pushed to a shared branch. The risk?',
+        'A. The remote becomes read-only',
+        'B. Git deletes every tag',
+        'C. The working directory locks',
+        "D. The rewritten history can diverge from other developers' copiesAnswer:",
+        'D',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.options).toHaveLength(4);
+    expect(q.options[3].text).toBe(
+      "The rewritten history can diverge from other developers' copies",
+    );
+    expect(q.correctIndex).toBe(3);
+    expect(q.answerFromDocument).toBe(true);
+  });
+
+  it('continues a wrapped explanation instead of appending it to an option', () => {
+    const { questions } = parseQuestions(
+      [
+        '1. Which Git command shows the commit history?',
+        'A. git status',
+        'B. git log',
+        'C. git diff',
+        'D. git branch',
+        'Answer: B',
+        "Explanation: git log displays the repository's commit history, normally starting",
+        'with the most recent commits.',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    // It used to read "git branch with the most recent commits."
+    expect(q.options[3].text).toBe('git branch');
+    expect(q.explanation).toBe(
+      "git log displays the repository's commit history, normally starting with the most recent commits.",
+    );
+  });
+
+  it('continues a wrapped category', () => {
+    const { questions } = parseQuestions(
+      [
+        '1. A question long enough to pass the floor',
+        'A. one',
+        'B. two',
+        'C. three',
+        'D. four',
+        'Answer: A',
+        'Category: Version',
+        'Control',
+      ].join('\n'),
+    );
+
+    expect(questions[0].category).toBe('Version Control');
+  });
+
+  it('drops a decorated page footer rather than reading it as a field value', () => {
+    // "-- 12 of 12 --" survived the page-furniture filter and became part of
+    // the category, giving "Databases -- 12 of 12 --".
+    const { questions } = parseQuestions(
+      [
+        '1. A question long enough to pass the floor',
+        'A. one',
+        'B. two',
+        'C. three',
+        'D. four',
+        'Answer: A',
+        'Category: Databases',
+        '-- 12 of 12 --',
+      ].join('\n'),
+    );
+
+    expect(questions[0].category).toBe('Databases');
+  });
+
+  it('leaves a stem that merely mentions a letter alone', () => {
+    // The recovery only fires when the label is genuinely missing from the
+    // options, so prose containing "A." keeps it.
+    const { questions } = parseQuestions(
+      [
+        '1. In the diagram, which of A. B. or C. is the entry point?',
+        'A. the first',
+        'B. the second',
+        'C. the third',
+        'D. none',
+        'Answer: A',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.prompt).toBe('In the diagram, which of A. B. or C. is the entry point?');
+    expect(q.options).toHaveLength(4);
+  });
+
+  // The re-flow used to split any word ending in a keyword. These three were
+  // reproduced against the real regex before the guard was added:
+  //   "The tool scans. It then reports"  ->  "The tool sc" + "ans. It then..."
+  it.each([
+    ['The tool scans. It then reports the result', 'scans.'],
+    ['What this means: the branch has diverged', 'means:'],
+    ['It spans-two files in the same commit', 'spans-'],
+    ['The script cleans. Then it exits', 'cleans.'],
+  ])('keeps %# intact: a word that merely ends in a keyword', (stem, fragment) => {
+    const { questions } = parseQuestions(
+      ['1. ' + stem, 'A. first', 'B. second', 'C. third', 'D. fourth', 'Answer: B'].join('\n'),
+    );
+
+    const [q] = questions;
+    // The whole word survives, unsplit and unspaced.
+    expect(q.prompt).toContain(fragment);
+    expect(q.prompt).toBe(stem);
+    expect(q.options).toHaveLength(4);
+    expect(q.correctIndex).toBe(1);
+  });
+
+  it('still re-flows a genuine welded label, which keeps its capital', () => {
+    // The case the re-flow exists for: a label stuck to the end of option D
+    // with its value on the next line. The capital is what separates it from
+    // the mid-word splits above.
+    const { questions } = parseQuestions(
+      [
+        '1. A developer rebases commits already pushed.',
+        'A. nothing happens',
+        'B. history is rewritten',
+        'C. the remote is deleted',
+        "D. collaborators' copiesAnswer:",
+        'B',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.options).toHaveLength(4);
+    expect(q.options[3].text).toBe("collaborators' copies");
+    expect(q.correctIndex).toBe(1);
+    expect(q.warnings).not.toContain('NO_ANSWER_KEY');
+  });
+
+  it('warns when two options share a letter', () => {
+    // [B, C, C, D]: four options, so the count check passes, but a key resolved
+    // by label would take the first C and might take the wrong text.
+    const { questions } = parseQuestions(
+      [
+        '1. Which command shows the log?',
+        'B. git log',
+        'C. git diff',
+        'C. git status',
+        'D. git branch',
+        'Answer: C',
+      ].join('\n'),
+    );
+
+    const [q] = questions;
+    expect(q.warnings).toContain('DUPLICATE_OPTION_LABEL');
+  });
+});

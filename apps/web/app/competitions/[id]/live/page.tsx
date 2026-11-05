@@ -195,7 +195,10 @@ function Ticker({ events }: { events: TickerEvent[] }) {
 }
 
 function Display({ slug }: { slug: string }) {
-  const [mode, setMode] = useState<'individual' | 'teams'>('individual');
+  // Null until the payload says what this competition is about. Nobody is at
+  // the keyboard of a projector, so the board it opens on is the board the hall
+  // watches all evening — it has to be right without a click.
+  const [chosen, setChosen] = useState<'individual' | 'teams' | null>(null);
 
   const live = useQuery({
     queryKey: ['public-live', slug],
@@ -214,6 +217,11 @@ function Display({ slug }: { slug: string }) {
     refetchIntervalInBackground: true,
     retry: false,
   });
+
+  // Null until the first payload decides, rather than defaulting to
+  // individual: on a projector the board would visibly flip a few seconds
+  // after load, in front of the hall.
+  const mode = chosen ?? (standings.data ? (standings.data.teamBased ? 'teams' : 'individual') : null);
 
   const events = useQuery({
     queryKey: ['public-events', slug],
@@ -291,11 +299,11 @@ function Display({ slug }: { slug: string }) {
         </div>
 
         <div className="flex gap-2">
-          {(['individual', 'teams'] as const).map((m) => (
+          {(['teams', 'individual'] as const).map((m) => (
             <button
               key={m}
               type="button"
-              onClick={() => setMode(m)}
+              onClick={() => setChosen(m)}
               className={cn(
                 'rounded-full border px-4 py-2 text-sm capitalize transition-colors xl:text-base',
                 mode === m

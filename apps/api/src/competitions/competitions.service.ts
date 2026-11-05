@@ -48,7 +48,6 @@ export class CompetitionsService {
         registrationClosesAt: dto.registrationClosesAt
           ? new Date(dto.registrationClosesAt)
           : null,
-        maxTeamSize: dto.maxTeamSize,
         coverUrl: dto.coverUrl,
       },
     });
@@ -102,8 +101,7 @@ export class CompetitionsService {
           registrationClosesAt: dto.registrationClosesAt
             ? new Date(dto.registrationClosesAt)
             : undefined,
-          maxTeamSize: dto.maxTeamSize,
-        },
+          },
       }),
       // A no-op when `featured` is absent or false, so an ordinary save does
       // not touch any other row. The empty `in` is what makes it a no-op:
@@ -247,7 +245,6 @@ export class CompetitionsService {
         registrationOpensAt: true,
         registrationClosesAt: true,
         coverUrl: true,
-        maxTeamSize: true,
         _count: { select: { participants: true } },
       },
     });
@@ -277,7 +274,6 @@ export class CompetitionsService {
         registrationClosesAt: true,
         // Not sensitive, and the team panel needs it to show "n of N members"
         // and to tell someone a team is full before they try to join it.
-        maxTeamSize: true,
         rounds: {
           where: { state: { in: PARTICIPANT_ROUND_STATES } },
           orderBy: { orderIndex: 'asc' },

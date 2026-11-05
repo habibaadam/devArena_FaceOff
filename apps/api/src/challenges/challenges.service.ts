@@ -15,6 +15,7 @@ import type {
   CreateCodingChallengeDto,
   CreateDebuggingChallengeDto,
   CreateMCQChallengeDto,
+  BulkPublishChallengesDto,
   PublishChallengeDto,
 } from './dto/challenge.dto';
 
@@ -40,6 +41,7 @@ export class ChallengesService {
         category: dto.category,
         difficulty: dto.difficulty,
         points: dto.points,
+        competitionId: dto.competitionId ?? null,
         mcqQuestion: {
           create: {
             prompt: dto.prompt,
@@ -80,6 +82,7 @@ export class ChallengesService {
         category: dto.category,
         difficulty: dto.difficulty,
         points: dto.points,
+        competitionId: dto.competitionId ?? null,
         codingChallenge: {
           create: {
             statement: dto.statement,
@@ -126,6 +129,7 @@ export class ChallengesService {
         category: dto.category,
         difficulty: dto.difficulty,
         points: dto.points,
+        competitionId: dto.competitionId ?? null,
         debuggingChallenge: {
           create: {
             bugReport: dto.bugReport,
@@ -180,9 +184,112 @@ export class ChallengesService {
     });
   }
 
-  async listForOrganizer(type?: ChallengeType) {
+  /// Removes a challenge, and only one that has never been used.
+  ///
+  /// It exists for the case it was asked for: a duplicate noticed just after an
+  /// import. Anything beyond that must be refused, because of what the schema
+  /// does on a cascade — `Submission` and `MCQAttempt` both declare
+  /// `onDelete: Cascade` from `Challenge`, so deleting a used challenge would
+  /// silently delete participants' submitted work along with it.
+  ///
+  /// `ScoreEvent.challengeId` is worse: it carries no relation at all, so no
+  /// foreign key would stop the delete and the row would simply point at
+  /// nothing. Standings would not move, since `weightedScore` is already
+  /// materialised, but the score could never be explained again. So score
+  /// events are checked by hand; the database will not do it for us.
+  async remove(challengeId: string) {
+    const challenge = await this.prisma.challenge.findUnique({
+      where: { id: challengeId },
+      select: { id: true, title: true },
+    });
+    if (!challenge) throw new NotFoundException('Challenge not found');
+
+    const [usedInRound, submissions, attempts, scores] = await Promise.all([
+      // A DRAFT round is still being assembled, so being attached to one is not
+      // use. Any further state means somebody may have seen it.
+      this.prisma.roundChallenge.count({
+        where: { challengeId, round: { state: { not: RoundState.DRAFT } } },
+      }),
+      this.prisma.submission.count({ where: { challengeId } }),
+      this.prisma.mCQAttempt.count({ where: { challengeId } }),
+      this.prisma.scoreEvent.count({ where: { challengeId } }),
+    ]);
+
+    if (usedInRound > 0) {
+      throw new ForbiddenException(
+        'This challenge belongs to a round that has left draft. Remove it from the round first.'
+      );
+    }
+
+    if (submissions > 0 || attempts > 0 || scores > 0) {
+      const worked = submissions + attempts;
+      throw new ForbiddenException(
+        `Somebody has already worked on this challenge (${worked} ` +
+          `${worked === 1 ? 'attempt' : 'attempts'}, ${scores} ` +
+          `${scores === 1 ? 'score' : 'scores'}). Deleting it would delete their work too, ` +
+          `so it can only be unpublished.`
+      );
+    }
+
+    await this.prisma.challenge.delete({ where: { id: challengeId } });
+
+    return { deleted: true, id: challengeId, title: challenge.title };
+  }
+
+  /// The same change across a batch.
+  ///
+  /// An import lands thirty drafts at once, and publishing them one at a time
+  /// is thirty requests the rate limiter is entitled to refuse halfway. One
+  /// statement instead.
+  ///
+  /// `updateMany` with the inverse of the target state in the WHERE means the
+  /// returned count is what actually CHANGED, not what matched: re-publishing
+  /// an already-published batch honestly reports zero rather than claiming
+  /// thirty. Ids that do not exist are ignored, which is also why the count is
+  /// worth reporting back.
+  async setPublishedMany(dto: BulkPublishChallengesDto) {
+    if (!dto.isPublished) {
+      // The same protection the single path gives, asked once for the batch.
+      // Refusing the whole batch rather than skipping the protected rows: a
+      // partial unpublish leaves the organizer guessing which of thirty took
+      // effect, and the fix is to deselect and retry.
+      const inUse = await this.prisma.roundChallenge.findMany({
+        where: {
+          challengeId: { in: dto.ids },
+          round: { state: { in: [RoundState.LIVE, RoundState.COMPLETED] } },
+        },
+        select: { challengeId: true },
+        distinct: ['challengeId'],
+      });
+
+      if (inUse.length > 0) {
+        throw new ForbiddenException(
+          `${inUse.length} of these are part of a live or completed round and cannot be ` +
+            `unpublished. Nothing was changed.`
+        );
+      }
+    }
+
+    const { count } = await this.prisma.challenge.updateMany({
+      where: { id: { in: dto.ids }, isPublished: !dto.isPublished },
+      data: { isPublished: dto.isPublished },
+    });
+
+    return { updated: count };
+  }
+
+  /// The library, optionally narrowed.
+  ///
+  /// `competitionId` is the challenge's OWNER, not a permission: a round may
+  /// still attach a challenge filed under another competition. Narrowing exists
+  /// because an imported batch of thirty otherwise disappears into one flat
+  /// list.
+  async listForOrganizer(type?: ChallengeType, competitionId?: string) {
     return this.prisma.challenge.findMany({
-      where: type ? { type } : undefined,
+      where: {
+        ...(type ? { type } : {}),
+        ...(competitionId ? { competitionId } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -193,6 +300,7 @@ export class ChallengesService {
         points: true,
         version: true,
         isPublished: true,
+        competitionId: true,
         createdAt: true,
       },
     });

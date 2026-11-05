@@ -116,6 +116,30 @@ export const categoryLabel = (value: string): string =>
 /// DATA_STRUCTURES rather than DATABASES_SQL, because it comes first in schema
 /// order. That is the likelier reading of the bare word, and "Databases"
 /// reaches DATABASES_SQL as you would expect — both are pinned in the spec.
+/// What a paper calls a topic, against what the platform calls it.
+///
+/// Prefix matching gets "Databases" to DATABASES_SQL, but it cannot get
+/// "Version Control" to GIT_GITHUB — there is no shared prefix. Every one of
+/// these was found in a real submitted question bank, where five of the eight
+/// topic names matched nothing and silently took the organizer's bulk default
+/// instead. An alias is a judgement about someone else's taxonomy, so the
+/// review screen still shows what was chosen and lets it be changed.
+const CATEGORY_ALIASES: Record<string, Category> = {
+  version_control: 'GIT_GITHUB',
+  git: 'GIT_GITHUB',
+  software_design: 'SOFTWARE_ARCHITECTURE',
+  design_patterns: 'SOFTWARE_ARCHITECTURE',
+  oop: 'PROGRAMMING_FUNDAMENTALS',
+  object_oriented_programming: 'PROGRAMMING_FUNDAMENTALS',
+  programming_languages: 'PROGRAMMING_FUNDAMENTALS',
+  sdlc: 'ENGINEERING_PRACTICES',
+  software_development_lifecycle: 'ENGINEERING_PRACTICES',
+  agile: 'ENGINEERING_PRACTICES',
+  linux: 'DEVOPS',
+  shell: 'DEVOPS',
+  networking: 'CLOUD',
+};
+
 export function matchCategory(input: string | null): Category | null {
   if (!input) return null;
 
@@ -123,6 +147,9 @@ export function matchCategory(input: string | null): Category | null {
 
   const exact = CATEGORIES.find((c) => c.toLowerCase() === normalized);
   if (exact) return exact;
+
+  const alias = CATEGORY_ALIASES[normalized];
+  if (alias) return alias;
 
   // "Databases" should reach DATABASES_SQL, "Backend" reach BACKEND_ENGINEERING.
   const partial = CATEGORIES.find(
@@ -236,3 +263,11 @@ export function describeContents(
 
   return parts.join(' · ');
 }
+
+/// How many people a team may hold.
+///
+/// Duplicated from `apps/api/src/teams/team-size.ts`, which is the source of
+/// truth and the only place that enforces it; there is no shared package to put
+/// it in. `taxonomy.spec.ts` reads that file and fails if the two drift, the
+/// same way it guards the enums against `schema.prisma`.
+export const MAX_TEAM_SIZE = 5;
