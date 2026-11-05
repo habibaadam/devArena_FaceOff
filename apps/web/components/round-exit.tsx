@@ -63,9 +63,27 @@ export function RoundClosed({
 /// Always-available way out of a round, for the participant who has finished
 /// everything but whose round is still open. Without it the only exit is the
 /// browser's back button.
-export function RoundExitLinks({ competitionId }: { competitionId: string }) {
+export function RoundExitLinks({
+  competitionId,
+  roundId,
+}: {
+  competitionId: string;
+  /// When given, a link back to the round hub. That is where the other parts of
+  /// the round are listed with their own clocks, so it is the way between them
+  /// — a workspace used to be the whole round, and had nowhere else to go.
+  roundId?: string;
+}) {
   return (
     <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-line pt-4 sm:pt-5 text-[13px]">
+      {roundId && (
+        <Link
+          href={`/rounds/${roundId}`}
+          className="inline-flex items-center gap-1.5 text-ink-dim underline underline-offset-4 transition-colors hover:text-ink"
+        >
+          <ArrowLeft aria-hidden size={13} strokeWidth={1.5} />
+          The rest of this round
+        </Link>
+      )}
       <Link
         href={`/leaderboard/${competitionId}`}
         className="inline-flex items-center gap-1.5 text-ink-dim underline underline-offset-4 transition-colors hover:text-ink"

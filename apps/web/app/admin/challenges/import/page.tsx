@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { ConsoleShell } from '@/components/console-shell';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { TextAreaField } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
+import type { CompetitionListItem } from '@/lib/types';
 import { ApiError, apiUrl } from '@/lib/api';
 import { api } from '@/lib/api';
 import {
@@ -22,6 +23,7 @@ import {
   matchCategory,
   matchDifficulty,
 } from '@/lib/taxonomy';
+import { countByKey, libraryKey, mcqTitleFrom } from '@/lib/duplicates';
 import { cn } from '@/lib/cn';
 
 type Warning =
@@ -29,7 +31,8 @@ type Warning =
   | 'NO_ANSWER_KEY'
   | 'SHORT_PROMPT'
   | 'DUPLICATE_PROMPT'
-  | 'ANSWER_OUT_OF_RANGE';
+  | 'ANSWER_OUT_OF_RANGE'
+  | 'DUPLICATE_OPTION_LABEL';
 
 const WARNING_TEXT: Record<Warning, string> = {
   WRONG_OPTION_COUNT: 'Needs exactly four options',
@@ -37,6 +40,7 @@ const WARNING_TEXT: Record<Warning, string> = {
   SHORT_PROMPT: 'Very short question, check it parsed fully',
   DUPLICATE_PROMPT: 'Same question appears earlier in the file',
   ANSWER_OUT_OF_RANGE: 'Answer key pointed at a missing option',
+  DUPLICATE_OPTION_LABEL: 'Two options share a letter, so the key may be wrong',
 };
 
 interface DraftOption {
@@ -72,10 +76,13 @@ const LABELS = ['A', 'B', 'C', 'D'];
 
 function DraftCard({
   draft,
+  duplicate,
   onChange,
   onDiscard,
 }: {
   draft: Draft;
+  /// Already in the library, so the commit leaves it out.
+  duplicate: boolean;
   onChange: (next: Draft) => void;
   onDiscard: () => void;
 }) {
@@ -93,6 +100,12 @@ function DraftCard({
           Question {draft.index + 1}
         </span>
         <div className="flex flex-wrap items-center gap-2">
+          {duplicate && (
+            // Flagged rather than discarded for them: it may be a question the
+            // bank legitimately repeats with different options, and which copy
+            // to keep is not a decision a title comparison should make.
+            <Badge tone="warn">Already in the library, will be skipped</Badge>
+          )}
           {draft.answerFromDocument && draft.correctIndex !== null && (
             <Badge tone="brand">Answer from document</Badge>
           )}
@@ -175,6 +188,61 @@ function ImportContent() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [bulk, setBulk] = useState({ category: DEFAULT_MCQ_CATEGORY, difficulty: 'EASY', points: 10 });
+
+  // Which competition this batch was written for. Filed on every question so a
+  // bank of thirty can be found again among hundreds; it does not stop another
+  // competition's round from using them.
+  const [competitionId, setCompetitionId] = useState('');
+
+  const { data: competitions } = useQuery({
+    queryKey: ['competitions'],
+    queryFn: () => api<CompetitionListItem[]>('/competitions'),
+  });
+
+  // What the library already holds, so a question is not imported twice.
+  //
+  // This is the idempotency the importer lacked. Its commit loop is sequential
+  // and reports partial failures, but it kept every draft on screen afterwards
+  // -- so re-running after a mid-batch failure re-created everything that had
+  // already succeeded. That is how a bank of thirty ended up with a 31st row
+  // duplicating question 1.
+  //
+  // Two layers now. This one is prevention: anything already in the library is
+  // flagged and left out of the commit, so pressing Create twice creates
+  // nothing the second time. The other is below, where a draft is dropped from
+  // the list the moment its create returns.
+  const { data: library } = useQuery({
+    queryKey: ['admin-challenges'],
+    queryFn: () => api<{ type: string; title: string }[]>('/challenges'),
+  });
+
+  const alreadyHere = useMemo(() => {
+    const counts = countByKey(library ?? []);
+    return (draft: Draft) => counts.has(libraryKey('MCQ', mcqTitleFrom(draft.prompt)));
+  }, [library]);
+
+  // What the document said that the platform could not place. Counted so the
+  // notice can say how many questions it affects rather than just listing the
+  // words.
+  const unmatched = useMemo(() => {
+    const categories = new Map<string, number>();
+    const difficulties = new Set<string>();
+
+    for (const draft of drafts) {
+      if (draft.category && !matchCategory(draft.category)) {
+        categories.set(draft.category, (categories.get(draft.category) ?? 0) + 1);
+      }
+      if (draft.difficulty && !matchDifficulty(draft.difficulty)) {
+        difficulties.add(draft.difficulty);
+      }
+    }
+
+    return {
+      categories: [...categories.keys()],
+      categoryCount: [...categories.values()].reduce((n, c) => n + c, 0),
+      difficulties: [...difficulties],
+    };
+  }, [drafts]);
   const [created, setCreated] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
@@ -232,8 +300,12 @@ function ImportContent() {
 
   const create = useMutation({
     mutationFn: async () => {
-      const ready = drafts.filter((d) => d.correctIndex !== null && d.options.length === 4);
+      const ready = drafts.filter(
+        (d) => d.correctIndex !== null && d.options.length === 4 && !alreadyHere(d),
+      );
+      const skipped = drafts.filter(alreadyHere).length;
       let ok = 0;
+      const created: number[] = [];
       const failures: string[] = [];
 
       // Sequential on purpose: a partial failure should be reportable, and the
@@ -247,6 +319,7 @@ function ImportContent() {
               category: matchCategory(draft.category) ?? bulk.category,
               difficulty: matchDifficulty(draft.difficulty) ?? bulk.difficulty,
               points: draft.points ?? Number(bulk.points),
+              ...(competitionId ? { competitionId } : {}),
               prompt: draft.prompt,
               ...(draft.explanation ? { explanation: draft.explanation } : {}),
               options: draft.options.map((o, i) => ({
@@ -257,6 +330,7 @@ function ImportContent() {
             },
           });
           ok += 1;
+          created.push(draft.index);
         } catch (err) {
           failures.push(
             `Q${draft.index + 1}: ${err instanceof ApiError ? err.displayMessage : 'failed'}`,
@@ -264,26 +338,40 @@ function ImportContent() {
         }
       }
 
-      return { ok, failures };
+      return { ok, failures, skipped, created };
     },
-    onSuccess: ({ ok, failures }) => {
+    onSuccess: ({ ok, failures, skipped, created }) => {
       setCreated(ok);
       queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
 
       if (failures.length === 0) {
-        toast.success(`Created ${ok} questions`, 'They are in the library as drafts. Publish when ready.');
+        toast.success(
+          `Created ${ok} question${ok === 1 ? '' : 's'}`,
+          skipped > 0
+            ? `${skipped} were already in the library and were left alone. The rest are drafts; publish when ready.`
+            : 'They are in the library as drafts. Publish when ready.',
+        );
         setDrafts([]);
         setPreview(null);
       } else {
+        // The second half of the idempotency: drop what landed, keep what did
+        // not. The list used to be left untouched on a partial failure, so
+        // pressing Create again re-created everything that had succeeded.
+        const landed = new Set(created);
+        setDrafts((current) => current.filter((d) => !landed.has(d.index)));
+
         toast.error(
           `Created ${ok}, ${failures.length} failed`,
-          failures.slice(0, 2).join(' · '),
+          `${failures.slice(0, 2).join(' · ')}. Only the ${failures.length} that failed are still listed, so pressing Create again will not duplicate the rest.`,
         );
       }
     },
   });
 
-  const ready = drafts.filter((d) => d.correctIndex !== null && d.options.length === 4).length;
+  const ready = drafts.filter(
+    (d) => d.correctIndex !== null && d.options.length === 4 && !alreadyHere(d),
+  ).length;
+  const duplicateCount = drafts.filter(alreadyHere).length;
 
   return (
     <>
@@ -382,8 +470,43 @@ function ImportContent() {
                   Apply to all
                 </h2>
                 <p className="mt-1 text-[13px] text-ink-faint">
-                  Used where the document did not specify. Most papers share these.
+                  Used only where the document did not specify, or named something this
+                  platform does not have.
                 </p>
+
+                {/* Which document values were not recognised, and so are about to
+                    be replaced by the selections below.
+                    
+                    The fallback was silent: a paper naming topics like "SDLC" or
+                    "Version Control" had every one of those questions quietly
+                    filed under the bulk default, which looks exactly like the
+                    bulk selection overriding the document. Said once here
+                    rather than on twenty cards. */}
+                {unmatched.categories.length > 0 && (
+                  <p className="mt-2.5 rounded-lg border border-warn/40 bg-warn/[0.07] px-3 py-2 text-[13px] text-warn">
+                    Not platform topics: {unmatched.categories.join(', ')}. Those{' '}
+                    {unmatched.categoryCount === 1 ? 'question takes' : 'questions take'} the
+                    category chosen here. Set it per question below if they differ.
+                  </p>
+                )}
+                {unmatched.difficulties.length > 0 && (
+                  <p className="mt-2.5 rounded-lg border border-warn/40 bg-warn/[0.07] px-3 py-2 text-[13px] text-warn">
+                    Not platform difficulty tiers: {unmatched.difficulties.join(', ')}.
+                  </p>
+                )}
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <SelectField
+                    label="Competition"
+                    options={[
+                      { value: '', label: 'Shared library' },
+                      ...(competitions ?? []).map((c) => ({ value: c.id, label: c.name })),
+                    ]}
+                    hint="Files this batch under one competition so you can find it again. Other competitions can still use these questions."
+                    value={competitionId}
+                    onChange={(e) => setCompetitionId(e.target.value)}
+                  />
+                </div>
+
                 <div className="mt-3 grid gap-4 sm:grid-cols-3">
                   <SelectField
                     label="Category"
@@ -413,6 +536,7 @@ function ImportContent() {
                   <DraftCard
                     key={draft.index}
                     draft={draft}
+                    duplicate={alreadyHere(draft)}
                     onChange={(next) =>
                       setDrafts(drafts.map((d, j) => (j === i ? next : d)))
                     }
@@ -425,11 +549,33 @@ function ImportContent() {
                 <div className="panel hairline flex flex-wrap items-center justify-between gap-3 p-4">
                   <p className="text-[14px] text-ink-dim">
                     {ready} of {drafts.length} ready.{' '}
+                    {duplicateCount > 0 && (
+                      <span className="text-warn">
+                        {duplicateCount} already in the library, so{' '}
+                        {duplicateCount === 1 ? 'it' : 'they'} will be skipped.{' '}
+                      </span>
+                    )}
                     {drafts.length - ready > 0 && (
                       <span className="text-warn">
                         {drafts.length - ready} still need an answer or a fourth option.
                       </span>
                     )}
+                    {/* Where the batch is going, said at the moment of
+                        committing it. The Competition selector sits above among
+                        the apply-to-all fields and defaults to the shared
+                        library, so a batch could be filed nowhere without
+                        anything on screen mentioning it — which is exactly what
+                        happened to thirty questions. */}
+                    <span className="mt-1 block text-[13px] text-ink-faint">
+                      Filed under{' '}
+                      <span className="text-ink-dim">
+                        {competitionId
+                          ? ((competitions ?? []).find((c) => c.id === competitionId)?.name ??
+                            'the selected competition')
+                          : 'the shared library'}
+                      </span>
+                      .
+                    </span>
                   </p>
                   <Button
                     disabled={ready === 0}

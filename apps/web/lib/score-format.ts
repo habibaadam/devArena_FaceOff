@@ -33,3 +33,35 @@ export function placing(rank: number, total: number): string {
   if (!total) return ordinal(rank);
   return `${ordinal(rank)} of ${total}`;
 }
+
+/// What the pinned panel says about the team's standing, beside its score.
+///
+/// A short fragment shown between the team's name and its score: "12% behind",
+/// or "4 solved" for a team level with the leaders on score.
+export function teamStandingDetail(input: {
+  /// The team's own score, 0 to 1.
+  score: number;
+  /// The leading team's score, for a gap. Equal to `score` for the leader.
+  leaderScore: number;
+  /// Distinct challenges the team's best work covered.
+  solved: number;
+}): string {
+  // Rounded to the precision the data actually carries. Scores come out of
+  // Postgres as 4-decimal values, and subtracting two of them in binary
+  // floating point leaves noise — 0.4 - 0.3 is 0.10000000000000003, which
+  // formats as "10.0%" rather than "10%" — while a genuine tie can land on
+  // 1e-17 and read as a hair's-breadth gap.
+  const gap = Math.round((input.leaderScore - input.score) * 10_000) / 10_000;
+
+  // The gap rather than the score, because the table already shows the score
+  // and nothing shows the distance.
+  //
+  // The panel renders only outside the top three, so this team is never the
+  // leader — but a tie on score separated by the tie-break is, and "0% behind"
+  // reads as a bug rather than a standing.
+  if (gap > 0) return `${formatScore(gap)} behind`;
+
+  // Worded as the audience display words it, so the same team reads the same
+  // on a phone and on the projector.
+  return `${input.solved} solved`;
+}

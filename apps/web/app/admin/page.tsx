@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { ConsoleShell } from '@/components/console-shell';
 import { Button } from '@/components/ui/button';
-import { CompetitionStateBadge, RoundStateBadge } from '@/components/ui/badge';
+import { Badge, CompetitionStateBadge, RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { Field } from '@/components/ui/input';
 import { TextAreaField } from '@/components/ui/textarea';
@@ -69,7 +69,7 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
           <RoundStateBadge state={round.state} />
         </div>
         <p className="mt-0.5 text-[13px] text-ink-faint">
-          {round.type} · {round._count.challenges} challenges
+          {round._count.challenges} challenges
           {round.weight !== undefined && ` · weight ${Number(round.weight).toFixed(2)}`}
         </p>
         {transition.error && (
@@ -120,6 +120,9 @@ function CompetitionAdmin({ competition }: { competition: CompetitionListItem })
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="text-lg">{competition.name}</h2>
           <CompetitionStateBadge state={competition.state} />
+          {/* Which one the front page leads with. Only visible on the one that
+              has it, so the absence of a badge is the answer for the rest. */}
+          {competition.featured && <Badge tone="brand">Featured</Badge>}
         </div>
 
         <div className="flex gap-2">
@@ -159,7 +162,7 @@ function CompetitionAdmin({ competition }: { competition: CompetitionListItem })
 
 function NewCompetitionForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
-  const [form, setForm] = useState({ name: '', slug: '', description: '', maxTeamSize: '' });
+  const [form, setForm] = useState({ name: '', slug: '', description: '' });
 
   const create = useMutation({
     mutationFn: () =>
@@ -170,7 +173,6 @@ function NewCompetitionForm({ onDone }: { onDone: () => void }) {
           slug: form.slug,
           ...(form.description ? { description: form.description } : {}),
           // Blank means uncapped, so send nothing rather than a zero.
-          ...(form.maxTeamSize ? { maxTeamSize: Number(form.maxTeamSize) } : {}),
         },
       }),
     onSuccess: () => {
@@ -216,19 +218,6 @@ function NewCompetitionForm({ onDone }: { onDone: () => void }) {
         value={form.description}
         onChange={(e) => setForm({ ...form, description: e.target.value })}
       />
-
-      <div className="sm:max-w-[16rem]">
-        <Field
-          label="Max team size"
-          type="number"
-          min={1}
-          max={20}
-          placeholder="Uncapped"
-          hint="Team scores are the sum of member scores, so a cap keeps larger teams from winning on headcount."
-          value={form.maxTeamSize}
-          onChange={(e) => setForm({ ...form, maxTeamSize: e.target.value })}
-        />
-      </div>
 
       {create.error && (
         <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[14px] text-danger">

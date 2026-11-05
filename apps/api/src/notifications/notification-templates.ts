@@ -1,4 +1,4 @@
-import { NotificationType, RoundType, type Prisma } from '@prisma/client';
+import { NotificationType, type Prisma } from '@prisma/client';
 
 /// One notification, minus its recipient. Keeps every participant-visible
 /// string in this file rather than in the services that trigger them.
@@ -13,18 +13,9 @@ export interface NotificationTemplate {
   dedupeKey?: string | null;
 }
 
-/// Mirrors ROUND_PATH in apps/web/lib/taxonomy.ts. There is no `/rounds/<id>`
-/// index page, so the type has to pick the path. Adding a format edits both.
-const ROUND_PATH: Record<RoundType, string> = {
-  [RoundType.MCQ]: 'mcq',
-  [RoundType.CODING]: 'coding',
-  [RoundType.DEBUGGING]: 'debugging',
-};
-
 interface RoundRef {
   id: string;
   name: string;
-  type: RoundType;
   competitionId: string;
 }
 
@@ -33,7 +24,7 @@ export function roundStarted(round: RoundRef, competitionName: string): Notifica
     type: NotificationType.ROUND_STARTED,
     title: `${round.name} is open`,
     body: `The round has started in ${competitionName} and is accepting submissions.`,
-    linkUrl: `/rounds/${round.id}/${ROUND_PATH[round.type]}`,
+    linkUrl: `/rounds/${round.id}`,
     metadata: { roundId: round.id, competitionId: round.competitionId },
     // Resuming a paused round transitions to LIVE again; not a second start.
     dedupeKey: `round:${round.id}:started`,
@@ -136,15 +127,16 @@ export function teamRequestApproved(team: {
 export function teamRequestDeclined(team: {
   id: string;
   name: string;
-  competitionId: string;
 }): NotificationTemplate {
   return {
     type: NotificationType.TEAM_REQUEST_DECLINED,
     title: `${team.name} declined your request`,
     body: 'You can ask another team, or create your own.',
-    // Back to the team list, which is where the next useful action is — the
-    // team's own page would be a dead end.
-    linkUrl: `/competitions/${team.competitionId}`,
+    // The competition list, because a team no longer belongs to one competition
+    // and this link used to be built from the team's own. Still the next useful
+    // action — asking another team or creating one happens on a competition
+    // page — where the team's own page would be a dead end.
+    linkUrl: '/competitions',
     metadata: { teamId: team.id },
     dedupeKey: null,
   };

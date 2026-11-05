@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma, RoundState, RoundType } from '@prisma/client';
+import { ChallengeType, Prisma, RoundState } from '@prisma/client';
 import { RoundsService } from './rounds.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -101,7 +101,6 @@ function makeWeightPrisma(opts: {
         weight: dec(opts.weight),
         startsAt: null,
         endsAt: null,
-        type: 'MCQ',
       }),
       findMany: jest.fn().mockResolvedValue(opts.siblingWeights.map((w) => ({ weight: dec(w) }))),
     },
@@ -270,7 +269,6 @@ describe('RoundsService.transition — participant notifications', () => {
   const round = {
     id: 'r1',
     name: 'Bug Hunt',
-    type: RoundType.DEBUGGING,
     competitionId: 'c1',
     // Widened, so an override can supply any state. Left as the literal it
     // would otherwise infer, every test below could only ever pass SCHEDULED.
@@ -309,7 +307,7 @@ describe('RoundsService.transition — participant notifications', () => {
       expect.objectContaining({
         type: 'ROUND_STARTED',
         title: 'Bug Hunt is open',
-        linkUrl: '/rounds/r1/debugging',
+        linkUrl: '/rounds/r1',
         dedupeKey: 'round:r1:started',
       }),
     );
@@ -401,7 +399,6 @@ describe('RoundsService.transition — the clock', () => {
   const base = {
     id: 'r1',
     name: 'Code Sprint',
-    type: RoundType.CODING,
     competitionId: 'c1',
     state: RoundState.SCHEDULED as RoundState,
     startsAt: null as Date | null,
@@ -466,16 +463,25 @@ describe('RoundsService.transition — the clock', () => {
 
 });
 
-/// The participant's own clock — the thing that actually bounds a timed round.
-describe('RoundsService — per-participant attempts', () => {
+/// The participant's own clock for one PART of a round — the thing that
+/// actually bounds a timed round.
+///
+/// One clock per round meant 15 questions and a bug hunt shared 30 minutes
+/// between them. Each part is timed on its own now, and only one may run at a
+/// time, because nobody can work on two parts at once and a second clock would
+/// be spending time they are not using.
+describe('RoundsService — per-participant, per-part attempts', () => {
   const live = {
     id: 'r1',
     competitionId: 'c1',
-    type: RoundType.CODING,
     state: RoundState.LIVE as RoundState,
     startsAt: null as Date | null,
     endsAt: null as Date | null,
     durationSeconds: 1800 as number | null,
+    // The three that decide a clock. `durationSeconds` governs nothing now.
+    mcqDurationSeconds: 1800 as number | null,
+    codingDurationSeconds: 2700 as number | null,
+    debuggingDurationSeconds: null as number | null,
     weight: new Prisma.Decimal(0),
     allowedLanguages: [],
     revealMode: 'ON_ROUND_END',
@@ -484,15 +490,22 @@ describe('RoundsService — per-participant attempts', () => {
     attemptLimit: null,
   };
 
-  function build(round: Partial<typeof live> = {}, attempt: unknown = null) {
+  function build(round: Partial<typeof live> = {}, attempts: unknown[] = []) {
     const row = { ...live, ...round };
     const roundAttempt = {
-      findUnique: jest.fn().mockResolvedValue(attempt),
+      // `findMany` is what the start path reads, because the one-at-a-time rule
+      // is about every part at once; `findUnique` is the submission path, which
+      // only cares about one.
+      findMany: jest.fn().mockResolvedValue(attempts),
+      findUnique: jest.fn().mockResolvedValue(attempts[0] ?? null),
       create: jest.fn().mockImplementation(({ data }) => ({ id: 'a1', ...data })),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     };
     const prisma = {
       round: { findUnique: jest.fn().mockResolvedValue(row) },
       roundAttempt,
+      // The round holds challenges of every kind unless a test says otherwise.
+      roundChallenge: { count: jest.fn().mockResolvedValue(3) },
     } as unknown as PrismaService;
 
     const service = new RoundsService(
@@ -506,7 +519,7 @@ describe('RoundsService — per-participant attempts', () => {
     const { service, roundAttempt } = build();
     const before = Date.now();
 
-    const created = await service.startAttempt('r1', 'u1');
+    const created = await service.startAttempt('r1', 'u1', ChallengeType.MCQ);
 
     // Measured from now, not from when the organizer opened the round.
     expect(created.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 1_800_000);
@@ -514,62 +527,185 @@ describe('RoundsService — per-participant attempts', () => {
     expect(roundAttempt.create).toHaveBeenCalledTimes(1);
   });
 
-  it('hands back the running attempt instead of minting a second one', async () => {
-    const existing = { id: 'a1', expiresAt: new Date(Date.now() + 60_000) };
-    const { service, roundAttempt } = build({}, existing);
+  it('gives each part its own allowance', async () => {
+    // The whole point: these two numbers used to be one.
+    const { service } = build();
+    const before = Date.now();
 
-    await expect(service.startAttempt('r1', 'u1')).resolves.toBe(existing);
+    const coding = await service.startAttempt('r1', 'u1', ChallengeType.CODING);
+
+    expect(coding.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 2_700_000);
+    expect(coding.segment).toBe(ChallengeType.CODING);
+  });
+
+  it('hands back the running attempt instead of minting a second one', async () => {
+    const existing = {
+      id: 'a1',
+      segment: ChallengeType.MCQ,
+      endedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service, roundAttempt } = build({}, [existing]);
+
+    await expect(service.startAttempt('r1', 'u1', ChallengeType.MCQ)).resolves.toBe(existing);
     // A refresh or a double click must never hand out a fresh deadline, or the
     // time limit means nothing.
     expect(roundAttempt.create).not.toHaveBeenCalled();
   });
 
+  it('refuses a second part while one is still running', async () => {
+    const running = {
+      id: 'a1',
+      segment: ChallengeType.MCQ,
+      endedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service, roundAttempt } = build({}, [running]);
 
+    // Starting the coding part would leave two clocks counting down while the
+    // participant can only be working on one of them.
+    await expect(service.startAttempt('r1', 'u1', ChallengeType.CODING)).rejects.toThrow(
+      /one part of a round is timed at a time/i,
+    );
+    expect(roundAttempt.create).not.toHaveBeenCalled();
+  });
 
-  it('ignores the round\'s own end time when setting a personal deadline', async () => {
+  it('allows the next part once the first has ended', async () => {
+    const finished = {
+      id: 'a1',
+      segment: ChallengeType.MCQ,
+      endedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service, roundAttempt } = build({}, [finished]);
+
+    await service.startAttempt('r1', 'u1', ChallengeType.CODING);
+    expect(roundAttempt.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows the next part once the first has expired', async () => {
+    const expired = {
+      id: 'a1',
+      segment: ChallengeType.MCQ,
+      endedAt: null,
+      expiresAt: new Date(Date.now() - 1_000),
+    };
+    const { service, roundAttempt } = build({}, [expired]);
+
+    await service.startAttempt('r1', 'u1', ChallengeType.CODING);
+    expect(roundAttempt.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the round's own end time when setting a personal deadline", async () => {
     // Rounds have no scheduled close any more. An organizer stops a round by
     // pressing End, which cuts everyone off at once — so there is nothing for
     // a personal clock to be capped against.
     const { service } = build({ endsAt: new Date(Date.now() + 60_000) });
     const before = Date.now();
 
-    const created = await service.startAttempt('r1', 'u1');
+    const created = await service.startAttempt('r1', 'u1', ChallengeType.MCQ);
 
     expect(created.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 1_800_000);
   });
 
-  it('refuses to start an untimed round', async () => {
-    const { service } = build({ durationSeconds: null });
-    await expect(service.startAttempt('r1', 'u1')).rejects.toThrow(/untimed/i);
+  it('refuses to start an untimed part', async () => {
+    // DEBUGGING is null in the fixture, which is a setting rather than an
+    // absence: an untimed bug hunt beside a timed coding problem is a round an
+    // organizer may want.
+    const { service } = build();
+    await expect(
+      service.startAttempt('r1', 'u1', ChallengeType.DEBUGGING),
+    ).rejects.toThrow(/untimed/i);
+  });
+
+  it('refuses to start a part the round does not hold', async () => {
+    const { service } = build();
+    const prisma = (service as unknown as { prisma: { roundChallenge: { count: jest.Mock } } })
+      .prisma;
+    prisma.roundChallenge.count.mockResolvedValue(0);
+
+    await expect(service.startAttempt('r1', 'u1', ChallengeType.MCQ)).rejects.toThrow(
+      /no challenges of that kind/i,
+    );
+  });
+
+  describe('finishing a part early', () => {
+    it('ends it so the next one can start', async () => {
+      const { service, roundAttempt } = build();
+
+      await expect(service.finishSegment('r1', 'u1', ChallengeType.MCQ)).resolves.toEqual({
+        finished: true,
+        segment: ChallengeType.MCQ,
+      });
+      // Guarded on endedAt: null, so finishing twice cannot move the timestamp.
+      expect(roundAttempt.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ segment: ChallengeType.MCQ, endedAt: null }),
+        }),
+      );
+    });
+
+    it('refuses when nothing is running for that part', async () => {
+      const { service, roundAttempt } = build();
+      (roundAttempt.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await expect(service.finishSegment('r1', 'u1', ChallengeType.MCQ)).rejects.toThrow(
+        /No running clock/i,
+      );
+    });
   });
 
   describe('submitting', () => {
-    it('refuses someone who never started', async () => {
-      const { service } = build({}, null);
-      await expect(service.requireRunningAttempt('r1', 'u1')).rejects.toThrow(/Start the round/i);
+    it('refuses someone who never started that part', async () => {
+      const { service } = build({}, []);
+      await expect(
+        service.requireRunningAttempt('r1', 'u1', ChallengeType.MCQ),
+      ).rejects.toThrow(/Start the questions part/i);
     });
 
     it('allows someone inside their own window', async () => {
-      const attempt = { id: 'a1', expiresAt: new Date(Date.now() + 60_000) };
-      const { service } = build({}, attempt);
-      await expect(service.requireRunningAttempt('r1', 'u1')).resolves.toMatchObject({ attempt });
+      const attempt = {
+        id: 'a1',
+        segment: ChallengeType.MCQ,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      const { service } = build({}, [attempt]);
+      await expect(
+        service.requireRunningAttempt('r1', 'u1', ChallengeType.MCQ),
+      ).resolves.toMatchObject({ attempt });
     });
 
     it('still takes a submission inside the grace window', async () => {
-      const attempt = { id: 'a1', expiresAt: new Date(Date.now() - (SUBMIT_GRACE_MS - 2_000)) };
-      const { service } = build({}, attempt);
-      await expect(service.requireRunningAttempt('r1', 'u1')).resolves.toMatchObject({ attempt });
+      const attempt = {
+        id: 'a1',
+        segment: ChallengeType.MCQ,
+        expiresAt: new Date(Date.now() - (SUBMIT_GRACE_MS - 2_000)),
+      };
+      const { service } = build({}, [attempt]);
+      await expect(
+        service.requireRunningAttempt('r1', 'u1', ChallengeType.MCQ),
+      ).resolves.toMatchObject({ attempt });
     });
 
     it('refuses once their own time has run out', async () => {
-      const attempt = { id: 'a1', expiresAt: new Date(Date.now() - (SUBMIT_GRACE_MS + 2_000)) };
-      const { service } = build({}, attempt);
-      await expect(service.requireRunningAttempt('r1', 'u1')).rejects.toThrow(/time .* run out/i);
+      const attempt = {
+        id: 'a1',
+        segment: ChallengeType.MCQ,
+        expiresAt: new Date(Date.now() - (SUBMIT_GRACE_MS + 2_000)),
+      };
+      const { service } = build({}, [attempt]);
+      await expect(
+        service.requireRunningAttempt('r1', 'u1', ChallengeType.MCQ),
+      ).rejects.toThrow(/time for the questions part .* run out/i);
     });
 
-    it('needs no attempt at all on an untimed round', async () => {
-      const { service } = build({ durationSeconds: null }, null);
-      await expect(service.requireRunningAttempt('r1', 'u1')).resolves.toMatchObject({ attempt: null });
+    it('needs no attempt at all for an untimed part', async () => {
+      // And judged per part: this round's questions ARE timed, so an untimed
+      // bug hunt in the same round still waves the submission through.
+      const { service } = build({}, []);
+      await expect(
+        service.requireRunningAttempt('r1', 'u1', ChallengeType.DEBUGGING),
+      ).resolves.toMatchObject({ attempt: null });
     });
   });
 });
@@ -604,7 +740,6 @@ describe('RoundsService.create order placement', () => {
   const dto = (over: Record<string, unknown> = {}) =>
     ({
       name: 'Debugging',
-      type: RoundType.DEBUGGING,
       weight: 0.3,
       orderIndex: 0,
       ...over,

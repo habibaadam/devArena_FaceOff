@@ -6,7 +6,6 @@ import {
   Language,
   PrismaClient,
   Role,
-  RoundType,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
@@ -231,7 +230,6 @@ async function main(): Promise<void> {
       competitionId: competition.id,
       name: 'Round 1: Knowledge Arena',
       description: 'Multiple-choice questions across the core categories.',
-      type: RoundType.MCQ,
       orderIndex: 0,
       weight: 0.4,
     },
@@ -244,7 +242,6 @@ async function main(): Promise<void> {
       competitionId: competition.id,
       name: 'Round 2: Code Sprint',
       description: 'Timed programming problems graded against hidden tests.',
-      type: RoundType.CODING,
       orderIndex: 1,
       weight: 0.6,
       allowedLanguages: [Language.PYTHON, Language.JAVASCRIPT],

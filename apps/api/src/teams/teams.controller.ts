@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../common/decorators';
@@ -36,12 +37,17 @@ export class TeamsController {
     return this.teams.listForCompetition(competitionId, viewerId);
   }
 
+  /// The caller's team. The competition stays in the path because this is
+  /// reached from a competition page and every client already calls it that
+  /// way, but it no longer narrows the answer: a team carries across
+  /// competitions, so asking "my team for competition X" is what used to
+  /// report no team to somebody who had one.
   @Get('competitions/:competitionId/teams/mine')
   mine(
-    @Param('competitionId', ParseUUIDPipe) competitionId: string,
+    @Param('competitionId', ParseUUIDPipe) _competitionId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.teams.myTeam(competitionId, userId);
+    return this.teams.myTeam(userId);
   }
 
   @Post('teams/join')
@@ -93,6 +99,21 @@ export class TeamsController {
   @Delete('teams/:id/join-requests/mine')
   withdrawRequest(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.teams.withdrawRequest(id, userId);
+  }
+
+  /// Who on the team carried what. Members only — a rival reading which of a
+  /// team's members is weak is not something to hand out.
+  ///
+  /// Declared before `teams/:id` for the same reason `mine` is: a two-segment
+  /// route after a one-segment one is safe today, but the ordering stops a
+  /// future route breaking it.
+  @Get('teams/:id/contribution')
+  contribution(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @Query('competitionId') competitionId?: string,
+  ) {
+    return this.teams.contribution(id, userId, competitionId);
   }
 
   @Get('teams/:id')

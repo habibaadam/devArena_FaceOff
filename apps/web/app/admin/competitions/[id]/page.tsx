@@ -18,16 +18,25 @@ import type {
   Competition,
   CompetitionState,
   RoundSummary,
-  RoundType,
 } from '@/lib/types';
 import { cn } from '@/lib/cn';
-import { ALL_LANGUAGES, LANGUAGE_LABELS, ROUND_TYPE_NAME } from '@/lib/taxonomy';
+import { CHALLENGE_TYPE_NAME, describeContents } from '@/lib/taxonomy';
 import { ROUND_ACTIONS, TRANSITION_TOAST } from '@/lib/round-actions';
 import {
   RoundScoringFields,
   scoringBody,
   type RoundScoringValues,
 } from '@/components/round-scoring-fields';
+import {
+  RoundComposition,
+  PLAN_KINDS,
+  planBody,
+  planFromRound,
+  plansCode,
+  plansQuestions,
+  type RoundPlan,
+} from '@/components/round-composition';
+import { RoundLanguageFields } from '@/components/round-language-fields';
 import { useToast } from '@/components/ui/toast';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CompetitionSettings } from '@/components/competition-settings';
@@ -35,25 +44,11 @@ import { MatchupPlanner } from '@/components/matchup-planner';
 
 interface ChallengeRow {
   id: string;
-  type: ChallengeType;
+  type: 'MCQ' | 'CODING' | 'DEBUGGING';
   title: string;
   points: number;
   isPublished: boolean;
 }
-
-/// Which challenge type each round type accepts, mirroring CHALLENGE_TYPE_FOR
-/// in apps/api/src/rounds/rounds.service.ts.
-///
-/// Written as an exhaustive Record so a new round type fails the build here.
-/// The previous `round.type === 'MCQ' ? 'MCQ' : 'CODING'` predated debugging
-/// rounds and quietly lumped them in with coding — so a debugging round listed
-/// coding problems the server would have rejected, and hid the debugging
-/// challenges it actually wanted.
-const CHALLENGE_TYPE_FOR: Record<RoundType, ChallengeType> = {
-  MCQ: 'MCQ',
-  CODING: 'CODING',
-  DEBUGGING: 'DEBUGGING',
-};
 
 /// A competition's state is the single most consequential switch an organizer
 /// touches — it decides whether anyone can register or compete — and it used to
@@ -104,11 +99,35 @@ const COMPETITION_STATES: StateOption<CompetitionState>[] = [
   },
 ];
 
-const CHALLENGE_NOUN: Record<RoundType, string> = {
-  MCQ: 'questions',
-  CODING: 'problems',
-  DEBUGGING: 'debugging challenges',
+/// What an auto-fill draw asked for against what the library could give.
+interface LibraryDraw {
+  wanted: Partial<Record<ChallengeType, number>>;
+  drawn: Partial<Record<ChallengeType, number>>;
+}
+
+const DRAW_NOUN: Record<ChallengeType, [string, string]> = {
+  MCQ: ['question', 'questions'],
+  CODING: ['coding problem', 'coding problems'],
+  DEBUGGING: ['bug hunt', 'bug hunts'],
 };
+
+/// Which kinds the draw could not fill, phrased for a toast.
+function shortfall(draw: LibraryDraw | undefined): string[] {
+  if (!draw) return [];
+
+  const out: string[] = [];
+  for (const kind of ['MCQ', 'CODING', 'DEBUGGING'] as ChallengeType[]) {
+    const wanted = draw.wanted[kind] ?? 0;
+    if (!wanted) continue;
+
+    const drawn = draw.drawn[kind] ?? 0;
+    if (drawn >= wanted) continue;
+
+    const [one, many] = DRAW_NOUN[kind];
+    out.push(`${drawn} of ${wanted} ${wanted === 1 ? one : many}`);
+  }
+  return out;
+}
 
 function NewRoundForm({
   competitionId,
@@ -127,29 +146,43 @@ function NewRoundForm({
   const [form, setForm] = useState({
     name: '',
     description: '',
-    type: 'MCQ',
     // Rounded to the step the input uses, so the field never opens on a value
     // the stepper cannot reproduce.
     weight: Math.max(0, Math.round(remainingWeight * 20) / 20),
     revealMode: 'ON_ROUND_END',
-    participationMode: 'INDIVIDUAL',
+    // Team, because that is what this platform runs. The default was
+    // INDIVIDUAL, which quietly kept a round's scores out of the team
+    // standings — a round named for teams, scored for individuals, and nothing
+    // on screen saying which.
+    participationMode: 'TEAM',
     allowedLanguages: ['PYTHON', 'JAVASCRIPT'] as string[],
   });
   const [scoring, setScoring] = useState<RoundScoringValues>({
     attemptLimit: '',
     negativeMarking: '',
-    durationMinutes: '',
     difficulty: '',
   });
 
+  // Opens on a question set, which is what most rounds are, rather than empty.
+  // An empty plan is legal — it reads as "not decided yet" and the picker then
+  // offers every kind — but opening there makes every organizer answer a
+  // question they usually have the same answer to.
+  const [plan, setPlan] = useState<RoundPlan>({
+    MCQ: { count: 5, durationMinutes: '', teamAttempts: '' },
+  });
+
+  // Off by default. Drawing challenges automatically is a convenience, and an
+  // organizer who has a specific set in mind should not have to undo a draw
+  // they did not ask for.
+  const [autoFill, setAutoFill] = useState(false);
+
   const create = useMutation({
     mutationFn: () =>
-      api(`/competitions/${competitionId}/rounds`, {
+      api<{ libraryDraw?: LibraryDraw }>(`/competitions/${competitionId}/rounds`, {
         method: 'POST',
         body: {
           name: form.name,
           ...(form.description ? { description: form.description } : {}),
-          type: form.type,
           // orderIndex deliberately omitted: the server places the round after
           // the last one. The form used to default it to 0 on every mount, so a
           // third round collided with the first and the organizer got
@@ -158,14 +191,35 @@ function NewRoundForm({
           weight: Number(form.weight),
           revealMode: form.revealMode,
           participationMode: form.participationMode,
-          ...(form.type === 'CODING' || form.type === 'DEBUGGING'
-            ? { allowedLanguages: form.allowedLanguages }
-            : {}),
-          ...scoringBody(scoring, form.type as RoundType),
+          // Nothing to submit in without code in the round, and sending the
+          // default two would leave a question round claiming to accept Python.
+          allowedLanguages: plansCode(plan) ? form.allowedLanguages : [],
+          ...planBody(plan),
+          ...scoringBody(scoring, plan),
+          ...(autoFill ? { autoFillFromLibrary: true } : {}),
         },
       }),
-    onSuccess: () => {
-      toast.success('Round created', form.name);
+    onSuccess: (created) => {
+      const short = shortfall(created.libraryDraw);
+
+      if (short.length > 0) {
+        // A warning, not a success note. The draw is best effort and a library
+        // without enough of a kind -- or without enough at the chosen tier --
+        // silently produced a short round, with the only record in a server log
+        // the organizer never sees.
+        toast.error(
+          'Round created, but short',
+          `${short.join(', ')}. The library had no more to draw, so add them in Challenges.`,
+        );
+      } else {
+        toast.success(
+          'Round created',
+          autoFill
+            ? `${form.name}. Check the challenges it drew before starting it.`
+            : form.name,
+        );
+      }
+
       onDone();
     },
   });
@@ -192,17 +246,38 @@ function NewRoundForm({
         onChange={(e) => setForm({ ...form, description: e.target.value })}
       />
 
+      {/* First, because it decides what the rest of the form asks. */}
+      <RoundComposition plan={plan} onChange={setPlan} />
+
+      {/* Offered here rather than in the picker because this is where the
+          counts are, and the counts are what it draws against. */}
+      {Object.keys(plan).length > 0 && (
+        <label
+          className={cn(
+            'flex cursor-pointer items-start gap-2.5 rounded-xl border px-4 py-3 transition-colors',
+            autoFill ? 'border-brand bg-brand/[0.07]' : 'border-line bg-surface-1',
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={autoFill}
+            onChange={(e) => setAutoFill(e.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-[14px] text-ink">
+              Fill it from the library for me
+            </span>
+            <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-faint">
+              Draws published challenges at random to the counts above, skipping any already
+              used by another round in this competition. Change them afterwards with
+              Challenges. If the library is short, it takes what it can.
+            </span>
+          </span>
+        </label>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <SelectField
-          label="Type"
-          options={[
-            { value: 'MCQ', label: 'Multiple choice' },
-            { value: 'CODING', label: 'Coding' },
-            { value: 'DEBUGGING', label: 'Debugging' },
-          ]}
-          value={form.type}
-          onChange={(e) => setForm({ ...form, type: e.target.value })}
-        />
         <SelectField
           label="Scored as"
           options={[
@@ -212,7 +287,11 @@ function NewRoundForm({
           ]}
           hint={
             form.participationMode === 'INDIVIDUAL'
-              ? 'Each participant scores for themselves.'
+              ? // Said plainly, because the omission is invisible otherwise:
+                // teamId is written at score time only on TEAM and HYBRID
+                // rounds, so an Individual round can never appear in the team
+                // standings, not even later.
+                'Scores stay off the team standings.'
               : 'Participants must be in a team to take part.'
           }
           value={form.participationMode}
@@ -232,71 +311,31 @@ function NewRoundForm({
           value={form.weight}
           onChange={(e) => setForm({ ...form, weight: Number(e.target.value) })}
         />
-        <SelectField
-          label="Answer reveal"
-          options={[
-            { value: 'ON_ROUND_END', label: 'When round ends' },
-            { value: 'IMMEDIATE', label: 'Immediately' },
-            { value: 'NEVER', label: 'Never' },
-          ]}
-          hint={form.type === 'MCQ' ? 'Fixed once the round goes live' : 'MCQ rounds only'}
-          value={form.revealMode}
-          onChange={(e) => setForm({ ...form, revealMode: e.target.value })}
-        />
+        {plansQuestions(plan) && (
+          <SelectField
+            label="Answer reveal"
+            options={[
+              { value: 'ON_ROUND_END', label: 'When round ends' },
+              { value: 'IMMEDIATE', label: 'Immediately' },
+              { value: 'NEVER', label: 'Never' },
+            ]}
+            hint="Applies to the round's questions. Fixed once the round goes live."
+            value={form.revealMode}
+            onChange={(e) => setForm({ ...form, revealMode: e.target.value })}
+          />
+        )}
       </div>
 
-      <RoundScoringFields
-        type={form.type as RoundType}
-        values={scoring}
-        onChange={setScoring}
-      />
+      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
 
-      {(form.type === 'CODING' || form.type === 'DEBUGGING') && (
-        <fieldset className="rounded-xl border border-line bg-surface-1 p-4">
-          <legend className="px-1 text-[13px] font-medium text-ink-dim">
-            Allowed languages
-          </legend>
-          <p className="mb-3 text-[13px] text-ink-faint">
-            Participants may only submit in a language you select here. Every one is verified
-            against the judge.
-          </p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {ALL_LANGUAGES.map((lang) => {
-              const checked = form.allowedLanguages.includes(lang);
-              return (
-                <label
-                  key={lang}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors',
-                    checked
-                      ? 'border-brand bg-brand/10 text-ink'
-                      : 'border-line text-ink-dim hover:border-line-bright',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setForm({
-                        ...form,
-                        allowedLanguages: checked
-                          ? form.allowedLanguages.filter((l) => l !== lang)
-                          : [...form.allowedLanguages, lang],
-                      })
-                    }
-                    className="size-4 accent-[var(--color-brand)]"
-                  />
-                  {LANGUAGE_LABELS[lang]}
-                </label>
-              );
-            })}
-          </div>
-          {form.allowedLanguages.length === 0 && (
-            <p className="mt-2.5 text-[13px] text-warn">
-              Select at least one, or participants cannot submit anything.
-            </p>
-          )}
-        </fieldset>
+      {/* Only when the round plans code. Shown unconditionally before, which
+          meant a question round carried a language list that nothing in it
+          could ever use. */}
+      {plansCode(plan) && (
+        <RoundLanguageFields
+          value={form.allowedLanguages}
+          onChange={(allowedLanguages) => setForm({ ...form, allowedLanguages })}
+        />
       )}
 
       {create.error && (
@@ -313,13 +352,42 @@ function NewRoundForm({
 }
 
 function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () => void }) {
-  const [selected, setSelected] = useState<string[]>([]);
   const toast = useToast();
+  const queryClient = useQueryClient();
+
+  // Null until the organizer touches something; the round's current set shows
+  // through until then. Holding the override separately rather than seeding
+  // state from the query means there is no moment where the list is empty
+  // because the fetch has not landed yet.
+  const [override, setOverride] = useState<string[] | null>(null);
 
   const { data } = useQuery({
     queryKey: ['admin-challenges'],
     queryFn: () => api<ChallengeRow[]>('/challenges'),
   });
+
+  // What the round already holds.
+  //
+  // This screen did not fetch it, and `POST /rounds/:id/challenges` REPLACES
+  // the set rather than adding to it — so opening the picker a second time to
+  // add one coding problem silently dropped the six questions already there.
+  // Harmless while a round was one format and chosen in one sitting; with
+  // mixed rounds, filling one in two passes is the normal way to do it.
+  const attached = useQuery({
+    queryKey: ['admin-round', round.id],
+    queryFn: () =>
+      api<{ challenges: { challenge: { id: string; type: ChallengeType } }[] }>(
+        `/rounds/${round.id}`,
+      ),
+  });
+
+  const current = (attached.data?.challenges ?? []).map((link) => link.challenge.id);
+  const selected = override ?? current;
+
+  const toggle = (id: string) =>
+    setOverride(
+      selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id],
+    );
 
   const assign = useMutation({
     mutationFn: () =>
@@ -329,44 +397,60 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
       }),
     onSuccess: () => {
       toast.success(
-        `${selected.length} ${selected.length === 1 ? 'challenge' : 'challenges'} assigned`,
+        selected.length === 0
+          ? 'Challenges cleared'
+          : `${selected.length} ${selected.length === 1 ? 'challenge' : 'challenges'} on this round`,
         round.name,
       );
+      // The picker reads this on open, so a stale copy would show the previous
+      // set the next time it is opened.
+      queryClient.invalidateQueries({ queryKey: ['admin-round', round.id] });
       onDone();
     },
     onError: (error) =>
       toast.error(
-        'Could not assign challenges',
+        'Could not save the challenge set',
         error instanceof ApiError ? error.displayMessage : undefined,
       ),
   });
 
-  // A round only accepts challenges of its own type, and only published ones —
-  // both enforced server-side, so filtering here avoids offering a guaranteed 400.
-  const eligible = (data ?? []).filter(
-    (c) => c.isPublished && c.type === CHALLENGE_TYPE_FOR[round.type],
-  );
-
-  const noun = CHALLENGE_NOUN[round.type];
+  const published = (data ?? []).filter((c) => c.isPublished);
 
   // An authored-but-unpublished challenge is the likeliest reason the list looks
   // empty, and it is invisible from here — so say so rather than implying none
   // exist.
-  const unpublished = (data ?? []).filter(
-    (c) => !c.isPublished && c.type === CHALLENGE_TYPE_FOR[round.type],
-  ).length;
+  const unpublished = (data ?? []).length - published.length;
+
+  const plan = planFromRound(round);
+
+  // The planned kinds, plus any kind already attached.
+  //
+  // The second half matters because the plan is not policy: a round can hold a
+  // kind it never declared, whether because the plan changed or because the
+  // organizer attached one anyway. Offering only the planned kinds would leave
+  // those challenges selected but invisible, which is the one state the
+  // organizer could not get out of.
+  const held = new Set((attached.data?.challenges ?? []).map((l) => l.challenge.type));
+  const kinds = PLAN_KINDS.filter(
+    (kind) => plan[kind] !== undefined || held.has(kind) || Object.keys(plan).length === 0,
+  );
+
+  const dirty =
+    selected.length !== current.length || selected.some((id, i) => id !== current[i]);
 
   return (
     <div className="mt-3 rounded-xl border border-line bg-surface-1 p-4">
-      <p className="mb-2.5 text-[13px] text-ink-dim">
-        Select published {noun} for this round.
+      <p className="mb-3 text-[13px] text-ink-dim">
+        Only published challenges appear, grouped by what this round is planned to hold.
+        Counts are against that plan; nothing stops you from attaching more or fewer.
       </p>
 
-      {eligible.length === 0 ? (
+      {published.length === 0 ? (
         <p className="text-[14px] text-ink-faint">
           {unpublished > 0 ? (
             <>
-              {unpublished} {noun} authored but not published. Publish them in the{' '}
+              {unpublished} {unpublished === 1 ? 'challenge' : 'challenges'} authored but not
+              published. Publish them in the{' '}
               <Link
                 href="/admin/challenges"
                 className="text-brand-bright underline underline-offset-4"
@@ -377,7 +461,7 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
             </>
           ) : (
             <>
-              No {noun} yet.{' '}
+              No challenges yet.{' '}
               <Link
                 href="/admin/challenges"
                 className="text-brand-bright underline underline-offset-4"
@@ -390,51 +474,116 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
         </p>
       ) : (
         <>
-          <ul className="mb-3 space-y-1.5">
-            {eligible.map((challenge) => {
-              const checked = selected.includes(challenge.id);
+          <div className="space-y-5">
+            {kinds.map((kind) => {
+              const ofKind = published.filter((c) => c.type === kind);
+              const chosen = ofKind.filter((c) => selected.includes(c.id)).length;
+              const target = plan[kind]?.count;
+
               return (
-                <li key={challenge.id}>
-                  <label
-                    className={cn(
-                      'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-[14px]',
-                      checked ? 'border-brand bg-brand/10' : 'border-line hover:border-line-bright',
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setSelected(
-                          checked
-                            ? selected.filter((id) => id !== challenge.id)
-                            : [...selected, challenge.id],
-                        )
-                      }
-                      className="size-4 accent-[var(--color-brand)]"
-                    />
-                    <span className="flex-1">{challenge.title}</span>
-                    <span className="text-[13px] text-ink-faint">{challenge.points} pts</span>
-                  </label>
-                </li>
+                <section key={kind}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <h4 className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+                      {CHALLENGE_TYPE_NAME[kind] ?? kind}
+                    </h4>
+                    <span className="flex items-center gap-3">
+                      {/* Only when it would change something: a target that is
+                          already met needs no button, and one with nothing left
+                          in the library cannot be met. */}
+                      {target !== undefined && chosen < target && ofKind.length > chosen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const spare = ofKind.filter((c) => !selected.includes(c.id));
+                            const drawn = spare
+                              .map((c) => ({ c, k: Math.random() }))
+                              .sort((a, b) => a.k - b.k)
+                              .slice(0, target - chosen)
+                              .map(({ c }) => c.id);
+                            setOverride([...selected, ...drawn]);
+                          }}
+                          className="text-[12px] text-brand-bright underline underline-offset-4 hover:text-ink"
+                        >
+                          Fill to {target} at random
+                        </button>
+                      )}
+                      <span
+                        className={cn(
+                          'font-mono text-[12px] tabular-nums',
+                          target !== undefined && chosen !== target
+                            ? 'text-warn'
+                            : 'text-ink-faint',
+                        )}
+                      >
+                        {target === undefined
+                          ? `${chosen} chosen`
+                          : `${chosen} of ${target} chosen`}
+                      </span>
+                    </span>
+                  </div>
+
+                  {ofKind.length === 0 ? (
+                    <p className="text-[13px] text-ink-faint">
+                      No published challenges of this kind in the library.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {ofKind.map((challenge) => {
+                        const checked = selected.includes(challenge.id);
+                        return (
+                          <li key={challenge.id}>
+                            <label
+                              className={cn(
+                                'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-[14px]',
+                                checked
+                                  ? 'border-brand bg-brand/10'
+                                  : 'border-line hover:border-line-bright',
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggle(challenge.id)}
+                                className="size-4 accent-[var(--color-brand)]"
+                              />
+                              <span className="flex-1 truncate">{challenge.title}</span>
+                              <span className="shrink-0 text-[13px] text-ink-faint">
+                                {challenge.points} pts
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
               );
             })}
-          </ul>
+          </div>
 
           {assign.error && (
-            <p role="alert" className="mb-2.5 text-[13px] text-danger">
-              {assign.error instanceof ApiError ? assign.error.displayMessage : 'Could not assign.'}
+            <p role="alert" className="mt-3 text-[13px] text-danger">
+              {assign.error instanceof ApiError ? assign.error.displayMessage : 'Could not save.'}
             </p>
           )}
 
-          <Button
-            size="sm"
-            disabled={selected.length === 0}
-            loading={assign.isPending}
-            onClick={() => assign.mutate()}
-          >
-            Assign {selected.length || ''} to round
-          </Button>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              size="sm"
+              disabled={!dirty || attached.isLoading}
+              loading={assign.isPending}
+              onClick={() => assign.mutate()}
+            >
+              {selected.length === 0 && current.length > 0
+                ? 'Remove all challenges'
+                : `Save ${selected.length} ${selected.length === 1 ? 'challenge' : 'challenges'}`}
+            </Button>
+            {dirty && (
+              <Button size="sm" variant="ghost" onClick={() => setOverride(null)}>
+                Reset
+              </Button>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -465,9 +614,6 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
   const [scoring, setScoring] = useState<RoundScoringValues>({
     // A null attemptLimit means unlimited, which is an empty box — not a "0".
     attemptLimit: round.attemptLimit == null ? '' : String(round.attemptLimit),
-    // Stored in seconds, shown in minutes. Untimed stays an empty box so that
-    // saving an untimed round does not quietly give it a duration.
-    durationMinutes: round.durationSeconds ? String(Math.round(round.durationSeconds / 60)) : '',
     difficulty: round.difficulty ?? '',
     negativeMarking:
       round.negativeMarking == null || Number(round.negativeMarking) === 0
@@ -475,7 +621,10 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
         : String(Number(round.negativeMarking)),
   });
 
-  const isCode = round.type === 'CODING' || round.type === 'DEBUGGING';
+  // Falls back to the round's actual contents when it declared no plan, so a
+  // round created before this section existed opens on what it really holds
+  // rather than on three empty checkboxes.
+  const [plan, setPlan] = useState<RoundPlan>(() => planFromRound(round));
 
   const save = useMutation({
     mutationFn: () =>
@@ -487,8 +636,9 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
           weight: Number(form.weight),
           revealMode: form.revealMode,
           participationMode: form.participationMode,
-          ...(isCode ? { allowedLanguages: form.allowedLanguages } : {}),
-          ...scoringBody(scoring, round.type),
+          allowedLanguages: plansCode(plan) ? form.allowedLanguages : [],
+          ...planBody(plan),
+          ...scoringBody(scoring, plan),
         },
       }),
     onSuccess: () => {
@@ -519,6 +669,8 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
         onChange={(e) => setForm({ ...form, description: e.target.value })}
       />
 
+      <RoundComposition plan={plan} onChange={setPlan} />
+
       <div className="grid gap-4 sm:grid-cols-3">
         <Field
           label="Weight"
@@ -537,10 +689,18 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
             { value: 'TEAM', label: 'Team' },
             { value: 'HYBRID', label: 'Both' },
           ]}
+          // Same warning as the create form. On an edit it matters more: the
+          // rounds already scored under Individual keep their null teamId, so
+          // switching to Team here does not retrofit them.
+          hint={
+            form.participationMode === 'INDIVIDUAL'
+              ? 'Scores stay off the team standings.'
+              : 'Participants must be in a team to take part.'
+          }
           value={form.participationMode}
           onChange={(e) => setForm({ ...form, participationMode: e.target.value })}
         />
-        {round.type === 'MCQ' && (
+        {plansQuestions(plan) && (
           <SelectField
             label="Answer reveal"
             options={[
@@ -548,54 +708,20 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
               { value: 'IMMEDIATE', label: 'Immediately' },
               { value: 'NEVER', label: 'Never' },
             ]}
+            hint="Applies to the round's questions."
             value={form.revealMode}
             onChange={(e) => setForm({ ...form, revealMode: e.target.value })}
           />
         )}
       </div>
 
-      <RoundScoringFields type={round.type} values={scoring} onChange={setScoring} />
+      <RoundScoringFields values={scoring} onChange={setScoring} plan={plan} />
 
-      {isCode && (
-        <fieldset className="rounded-xl border border-line bg-surface-0 p-4">
-          <legend className="px-1 text-[13px] font-medium text-ink-dim">Allowed languages</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {ALL_LANGUAGES.map((lang) => {
-              const checked = form.allowedLanguages.includes(lang);
-              return (
-                <label
-                  key={lang}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors',
-                    checked
-                      ? 'border-brand bg-brand/10 text-ink'
-                      : 'border-line text-ink-dim hover:border-line-bright',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setForm({
-                        ...form,
-                        allowedLanguages: checked
-                          ? form.allowedLanguages.filter((l) => l !== lang)
-                          : [...form.allowedLanguages, lang],
-                      })
-                    }
-                    className="size-4 accent-[var(--color-brand)]"
-                  />
-                  {LANGUAGE_LABELS[lang]}
-                </label>
-              );
-            })}
-          </div>
-          {form.allowedLanguages.length === 0 && (
-            <p className="mt-2.5 text-[13px] text-warn">
-              Pick at least one, or nobody can submit.
-            </p>
-          )}
-        </fieldset>
+      {plansCode(plan) && (
+        <RoundLanguageFields
+          value={form.allowedLanguages}
+          onChange={(allowedLanguages) => setForm({ ...form, allowedLanguages })}
+        />
       )}
 
       {save.error && (
@@ -690,7 +816,6 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-[15px]">{round.name}</span>
             <RoundStateBadge state={round.state} />
-            <Badge>{ROUND_TYPE_NAME[round.type] ?? round.type}</Badge>
             {round.participationMode && round.participationMode !== 'INDIVIDUAL' && (
               <Badge tone="brand">
                 {round.participationMode === 'TEAM' ? 'Team scored' : 'Team + individual'}
@@ -698,7 +823,11 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
             )}
           </div>
           <p className="mt-0.5 text-[13px] text-ink-faint">
-            {round._count.challenges} challenges · order {round.orderIndex} · weight{' '}
+            {/* What the round holds, with counts. This replaced a single
+                "Multiple choice" badge, which could only ever name one format
+                and so had nothing to say about a round holding several. */}
+            {describeContents(round.challengeCounts, round._count.challenges)} · order{' '}
+            {round.orderIndex} · weight{' '}
             <span className="tabular">{Number(round.weight ?? 0).toFixed(2)}</span>
           </p>
           {transition.error && (

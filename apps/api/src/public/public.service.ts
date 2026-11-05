@@ -45,7 +45,12 @@ export class PublicService {
   async watchable() {
     const competitions = await this.prisma.competition.findMany({
       where: { publicStandings: true, state: CompetitionState.LIVE },
-      orderBy: { name: 'asc' },
+      // Featured first. Every landing surface — the band, the header chip, the
+      // arena — shows the first row and calls it "the" competition, so the
+      // order here is what decides which one that is. It was `name: 'asc'`,
+      // which meant a second live season could take the front page by being
+      // named earlier in the alphabet.
+      orderBy: [{ featured: 'desc' }, { name: 'asc' }],
       select: {
         slug: true,
         name: true,
@@ -55,7 +60,7 @@ export class PublicService {
           where: { state: RoundState.LIVE },
           orderBy: { orderIndex: 'asc' },
           take: 1,
-          select: { name: true, type: true },
+          select: { name: true },
         },
       },
     });
@@ -84,7 +89,6 @@ export class PublicService {
       select: {
         id: true,
         name: true,
-        type: true,
         state: true,
         orderIndex: true,
         durationSeconds: true,
@@ -128,27 +132,33 @@ export class PublicService {
       this.prisma.competitionParticipant.count({ where: { competitionId } }),
       this.prisma.roundAttempt.findMany({
         where: { roundId },
-        select: { expiresAt: true, endedAt: true },
+        select: { userId: true, expiresAt: true, endedAt: true },
       }),
     ]);
 
-    const working = attempts.filter((a) => !a.endedAt && a.expiresAt > now);
-    const finished = attempts.length - working.length;
+    // Counted by PERSON, not by attempt row. A round's parts are timed
+    // separately, so one participant working through a three-part round has
+    // three rows — counting rows would report them as three competitors, and
+    // `notStarted` as a negative number clamped to zero.
+    const working = new Set(
+      attempts.filter((a) => !a.endedAt && a.expiresAt > now).map((a) => a.userId),
+    );
+    const started = new Set(attempts.map((a) => a.userId));
+    const finished = started.size - working.size;
 
     // The longest clock still running, which is the closest thing to "time left
     // in this round" that a per-participant model can honestly report.
-    const longestRemainingMs = working.reduce(
-      (most, a) => Math.max(most, a.expiresAt.getTime() - now.getTime()),
-      0,
-    );
+    const longestRemainingMs = attempts
+      .filter((a) => !a.endedAt && a.expiresAt > now)
+      .reduce((most, a) => Math.max(most, a.expiresAt.getTime() - now.getTime()), 0);
 
     return {
       enrolled,
-      started: attempts.length,
-      working: working.length,
+      started: started.size,
+      working: working.size,
       finished,
-      notStarted: Math.max(0, enrolled - attempts.length),
-      longestRemainingMs: working.length > 0 ? longestRemainingMs : null,
+      notStarted: Math.max(0, enrolled - started.size),
+      longestRemainingMs: working.size > 0 ? longestRemainingMs : null,
     };
   }
 
@@ -164,6 +174,10 @@ export class PublicService {
 
     return {
       competition,
+      // The audience screen leads with the same board the signed-in one does.
+      // A hall watching the individual board while the contest is scored by
+      // team is the kind of mismatch nobody in the room can correct.
+      teamBased: individual.teamBased,
       individual: individual.rows,
       teams: teams.rows,
       generatedAt: individual.generatedAt,

@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { Language, ParticipationMode, Prisma, RoundState, RoundType } from '@prisma/client';
+import { Language, ParticipationMode, Prisma, RoundState } from '@prisma/client';
 import { CodeService } from './code.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RoundsService } from '../rounds/rounds.service';
@@ -22,7 +22,6 @@ function buildService(attemptLimit: number | null, submissionsUsed: number) {
   const round = {
     id: 'round-1',
     competitionId: 'comp-1',
-    type: RoundType.CODING,
     state: RoundState.LIVE,
     startsAt: new Date(Date.now() - 60_000),
     endsAt: null,

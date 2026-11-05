@@ -138,7 +138,6 @@ export function CompetitionHero({
     competition.registrationOpensAt
       ? `Opens ${DATE.format(new Date(competition.registrationOpensAt))}`
       : null,
-    competition.maxTeamSize ? `Teams of up to ${competition.maxTeamSize}` : null,
   ].filter(Boolean) as string[];
 
   return (

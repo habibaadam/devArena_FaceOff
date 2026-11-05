@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { ConsoleShell } from '@/components/console-shell';
@@ -11,10 +11,13 @@ import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { TextAreaField } from '@/components/ui/textarea';
 import { SkeletonRows } from '@/components/ui/skeleton';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { api, ApiError } from '@/lib/api';
+import { countByKey, libraryKey } from '@/lib/duplicates';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
+import type { CompetitionListItem } from '@/lib/types';
 import {
   ALL_LANGUAGES,
   CATEGORY_OPTIONS,
@@ -40,7 +43,36 @@ interface ChallengeRow {
   points: number;
   version: number;
   isPublished: boolean;
+  /// Which competition it was authored for. Null means the shared library.
+  competitionId: string | null;
 }
+
+/// The library's views. One flat list made an imported batch of thirty
+/// questions indistinguishable from everything else, and the three kinds are
+/// authored, reviewed and attached separately.
+/// A bulk publish that stopped partway, carrying how many had already landed.
+///
+/// The chunks are separate requests and nothing rolls an earlier one back, so
+/// the count has to travel with the failure. Reporting only the error would
+/// tell an organizer nothing happened when in fact 500 questions had been
+/// published.
+class PartialPublish extends Error {
+  constructor(
+    readonly updated: number,
+    readonly cause: unknown,
+  ) {
+    super('Publishing stopped partway');
+  }
+}
+
+const VIEWS = [
+  { key: 'ALL', label: 'All' },
+  { key: 'MCQ', label: 'Questions' },
+  { key: 'CODING', label: 'Coding problems' },
+  { key: 'DEBUGGING', label: 'Bug hunts' },
+] as const;
+
+type View = (typeof VIEWS)[number]['key'];
 
 const LABELS = ['A', 'B', 'C', 'D'] as const;
 
@@ -720,12 +752,110 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
 
 function ChallengesContent() {
   const [creating, setCreating] = useState<'MCQ' | 'CODING' | 'DEBUGGING' | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<ChallengeRow | null>(null);
+  const [view, setView] = useState<View>('ALL');
+  const [competition, setCompetition] = useState('');
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  // The whole library, filtered in the browser. It is already fetched whole for
+  // the counts on the tabs, and re-fetching per tab would make them lag behind
+  // the list they label.
   const { data, isLoading } = useQuery({
     queryKey: ['admin-challenges'],
     queryFn: () => api<ChallengeRow[]>('/challenges'),
+  });
+
+  const { data: competitions } = useQuery({
+    queryKey: ['competitions'],
+    queryFn: () => api<CompetitionListItem[]>('/competitions'),
+  });
+
+  const all = data ?? [];
+  const scoped = competition
+    ? all.filter((c) => c.competitionId === competition)
+    : all;
+  const shown = view === 'ALL' ? scoped : scoped.filter((c) => c.type === view);
+
+  const countFor = (key: View) =>
+    key === 'ALL' ? scoped.length : scoped.filter((c) => c.type === key).length;
+
+  const nameOf = (id: string | null) =>
+    id ? (competitions ?? []).find((c) => c.id === id)?.name ?? 'Another competition' : null;
+
+  // Counted over the whole library rather than the current view, so narrowing
+  // to one competition cannot hide the fact that a question exists twice. Keyed
+  // on type plus title because that is what an import duplicates: the MCQ
+  // importer takes the title from the prompt, so two identical questions
+  // collide here even though their ids differ.
+  // Depends on `data`, not on `all`: `data ?? []` is a fresh array every
+  // render, so memoising against it would recompute every time.
+  //
+  // The key comes from lib/duplicates so the library and both importers cannot
+  // disagree about what counts as the same question.
+  const duplicates = useMemo(() => countByKey(data ?? []), [data]);
+
+  const copiesOf = (c: ChallengeRow) => duplicates.get(libraryKey(c.type, c.title)) ?? 1;
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/challenges/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Deleted', 'It is gone from the library.');
+      queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
+    },
+    onError: (error) =>
+      toast.error(
+        'Could not delete',
+        error instanceof ApiError ? error.displayMessage : undefined,
+      ),
+  });
+
+  // Only what the current tab and competition filter are showing. Publishing
+  // more than is on screen would be the surprise this button exists to avoid.
+  const drafts = shown.filter((c) => !c.isPublished);
+
+  const publishAll = useMutation({
+    mutationFn: async (ids: string[]) => {
+      // Chunked to the DTO's own limit so a large library has no cliff where
+      // the request starts failing validation instead of publishing.
+      let updated = 0;
+      try {
+        for (let at = 0; at < ids.length; at += 500) {
+          const batch = await api<{ updated: number }>('/challenges/publish', {
+            method: 'PATCH',
+            body: { ids: ids.slice(at, at + 500), isPublished: true },
+          });
+          updated += batch.updated;
+        }
+      } catch (error) {
+        // Earlier chunks are already published and will not be rolled back, so
+        // the count has to travel with the error. Reporting only the failure
+        // would leave an organizer thinking nothing happened.
+        throw new PartialPublish(updated, error);
+      }
+      return { updated };
+    },
+    onSuccess: ({ updated }) => {
+      setConfirming(false);
+      toast.success(
+        `Published ${updated}`,
+        'They can now be assigned to rounds.',
+      );
+      queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
+    },
+    onError: (error) => {
+      const partial = error instanceof PartialPublish ? error : null;
+      const cause = partial?.cause ?? error;
+
+      toast.error(
+        partial && partial.updated > 0
+          ? `Published ${partial.updated}, then stopped`
+          : 'Could not publish',
+        cause instanceof ApiError ? cause.displayMessage : undefined,
+      );
+      queryClient.invalidateQueries({ queryKey: ['admin-challenges'] });
+    },
   });
 
   const publish = useMutation({
@@ -759,8 +889,15 @@ function ChallengesContent() {
         subtitle="Author questions and problems, then publish them for use in rounds."
         actions={
           <>
+            {/* Two importers, because the two formats need different files. The
+                MCQ one takes a single document; coding and debugging need the
+                prose and the code separately, since PDF extraction mangles
+                code. Labelled by what they import rather than by how. */}
             <Link href="/admin/challenges/import">
-              <Button variant="secondary">Import from document</Button>
+              <Button variant="secondary">Import questions</Button>
+            </Link>
+            <Link href="/admin/challenges/import-coding">
+              <Button variant="secondary">Import problems</Button>
             </Link>
             <Button
               variant={creating === 'MCQ' ? 'primary' : 'secondary'}
@@ -803,20 +940,110 @@ function ChallengesContent() {
         </p>
       )}
 
+      {/* Kind first, because that is how an organizer thinks about the library:
+          questions and problems are authored and attached separately. */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {VIEWS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            aria-current={view === tab.key ? 'true' : undefined}
+            onClick={() => setView(tab.key)}
+            className={cn(
+              'rounded-lg border px-3.5 py-1.5 text-[13px] transition-colors duration-150',
+              view === tab.key
+                ? 'border-brand bg-brand/10 text-ink'
+                : 'border-line bg-surface-1 text-ink-dim hover:border-line-bright hover:text-ink',
+            )}
+          >
+            {tab.label}
+            <span className="ml-1.5 tabular-nums text-ink-faint">{countFor(tab.key)}</span>
+          </button>
+        ))}
+
+        <div className="ml-auto w-full sm:w-64">
+          <SelectField
+            label=""
+            options={[
+              { value: '', label: 'Every competition' },
+              ...(competitions ?? []).map((c) => ({ value: c.id, label: c.name })),
+            ]}
+            value={competition}
+            onChange={(e) => setCompetition(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {drafts.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-1 px-4 py-2.5">
+          <p className="text-[13px] text-ink-dim">
+            {drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'} here, not yet usable in a
+            round.
+          </p>
+          <Button
+            variant="primary"
+            loading={publishAll.isPending}
+            onClick={() => setConfirming(true)}
+          >
+            Publish all {drafts.length}
+          </Button>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete this challenge?"
+        // The server refuses anything that has been attempted or scored, so the
+        // dialog promises only what it can keep: this is for a duplicate caught
+        // before anyone has seen it.
+        description={`${deleting?.title ?? ''} will be removed from the library. This cannot be undone. A challenge that anyone has already attempted or that belongs to a round past draft cannot be deleted, only unpublished.`}
+        confirmLabel="Delete"
+        destructive
+        loading={remove.isPending}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) remove.mutate(deleting.id, { onSettled: () => setDeleting(null) });
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirming}
+        title={`Publish ${drafts.length}?`}
+        // The scope stated, because the button sits under a tab and a filter
+        // and the count depends on both.
+        description={`This publishes every draft currently shown${
+          view === 'ALL' ? '' : ` under ${VIEWS.find((v) => v.key === view)?.label}`
+        }${competition ? ` for ${nameOf(competition)}` : ''}. Published challenges can be attached to rounds, and can be unpublished again unless a round has already used them.`}
+        confirmLabel={`Publish ${drafts.length}`}
+        destructive={false}
+        loading={publishAll.isPending}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => publishAll.mutate(drafts.map((d) => d.id))}
+      />
+
       {isLoading ? (
         <SkeletonRows rows={5} />
       ) : (
         <div className="panel hairline overflow-hidden">
           <ul className="divide-y divide-line/60">
-            {data?.map((challenge) => (
+            {shown.map((challenge) => (
               <li key={challenge.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px]">{challenge.title}</p>
                   <p className="text-[13px] text-ink-faint">
                     {challenge.type} · {categoryLabel(challenge.category)} ·{' '}
                     {pretty(challenge.difficulty)} · {challenge.points} pts · v{challenge.version}
+                    {/* Where it came from, which is the point of filing an
+                        imported batch under a competition at all. */}
+                    {nameOf(challenge.competitionId) && ` · ${nameOf(challenge.competitionId)}`}
                   </p>
                 </div>
+                {copiesOf(challenge) > 1 && (
+                  // Flagged on every copy rather than guessing which is the
+                  // original: they are identical, and which one to keep is the
+                  // organizer's call, not something a title comparison knows.
+                  <Badge tone="warn">{copiesOf(challenge)} copies</Badge>
+                )}
                 <Badge tone={challenge.isPublished ? 'success' : 'neutral'}>
                   {challenge.isPublished ? 'Published' : 'Draft'}
                 </Badge>
@@ -830,12 +1057,24 @@ function ChallengesContent() {
                 >
                   {challenge.isPublished ? 'Unpublish' : 'Publish'}
                 </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  // Scoped to the row being deleted. `remove.isPending`
+                  // alone spun every Delete button in the library at once.
+                  loading={remove.isPending && deleting?.id === challenge.id}
+                  onClick={() => setDeleting(challenge)}
+                >
+                  Delete
+                </Button>
               </li>
             ))}
           </ul>
-          {data?.length === 0 && (
+          {shown.length === 0 && (
             <p className="p-5 sm:p-8 text-center text-[14px] text-ink-dim">
-              No challenges yet. Create one above.
+              {all.length === 0
+                ? 'No challenges yet. Create one above.'
+                : 'Nothing here. Try another view or competition.'}
             </p>
           )}
         </div>

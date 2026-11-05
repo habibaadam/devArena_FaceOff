@@ -4,7 +4,7 @@ import { Check } from 'lucide-react';
 import { RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCompetition } from '@/lib/hooks';
-import { ROUND_TYPE_NAME } from '@/lib/taxonomy';
+import { describeContents } from '@/lib/taxonomy';
 import { RoundProgressAction } from '@/components/round-progress';
 import { cn } from '@/lib/cn';
 
@@ -78,8 +78,7 @@ export function RoundSchedule({ competitionId }: { competitionId: string }) {
                   <RoundStateBadge state={round.state} />
                 </div>
                 <p className="mt-0.5 text-[12px] text-ink-faint">
-                  {ROUND_TYPE_NAME[round.type]} · {round._count.challenges}{' '}
-                  {round.type === 'MCQ' ? 'questions' : 'problems'}
+                  {describeContents(round.challengeCounts, round._count.challenges)}
                 </p>
               </div>
 

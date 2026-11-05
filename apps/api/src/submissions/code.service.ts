@@ -2,11 +2,11 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import {
   ParticipationMode,
   Prisma,
-  RoundType,
   SubmissionKind,
   SubmissionStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertTeamAttemptsRemain } from './team-attempts';
 import { RoundsService } from '../rounds/rounds.service';
 import { ExecutionQueue } from '../execution/execution.queue';
 import { Judge0Client } from '../execution/judge0.client';
@@ -226,46 +226,11 @@ export class CodeService {
     }
   }
 
-  private async validate(userId: string, dto: SubmitCodeDto) {
-    // Per participant, not per round: on a timed round this is the submitter's
-    // own clock, which started when they pressed Start rather than when the
-    // organizer opened the round. It returns the round too, so this path does
-    // not look the same row up twice.
-    const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
-
-    // Debugging rounds submit through this same path: identical execution,
-    // identical scoring — the difference is what the participant was shown.
-    if (round.type !== RoundType.CODING && round.type !== RoundType.DEBUGGING) {
-      throw new ForbiddenException('This round does not accept code submissions');
-    }
-
-    if (!round.allowedLanguages.includes(dto.language)) {
-      throw new ForbiddenException(
-        `${dto.language} is not permitted in this round`,
-      );
-    }
-
-    const enrolled = await this.prisma.competitionParticipant.findUnique({
-      where: { competitionId_userId: { competitionId: round.competitionId, userId } },
-      select: { id: true },
-    });
-
-    if (!enrolled) {
-      throw new ForbiddenException('Join the competition before submitting code');
-    }
-
-    if (round.participationMode !== ParticipationMode.INDIVIDUAL) {
-      const membership = await this.prisma.teamMember.findUnique({
-        where: { competitionId_userId: { competitionId: round.competitionId, userId } },
-        select: { id: true },
-      });
-
-      if (!membership) {
-        throw new ForbiddenException('Join a team before taking part in this round');
-      }
-    }
-
-    const link = await this.prisma.roundChallenge.findUnique({
+  /// The challenge as it sits in this round, with everything the judge
+  /// needs. Extracted so `validate` can resolve the challenge's kind before
+  /// judging the clock for that part of the round.
+  private async loadChallengeInRound(dto: SubmitCodeDto) {
+    return this.prisma.roundChallenge.findUnique({
       where: { roundId_challengeId: { roundId: dto.roundId, challengeId: dto.challengeId } },
       select: {
         challenge: {
@@ -274,6 +239,9 @@ export class CodeService {
             title: true,
             points: true,
             version: true,
+            // Which part of the round this belongs to, and so which clock
+            // applies. Coding and debugging are timed separately.
+            type: true,
             debuggingChallenge: {
               select: {
                 bugReport: true,
@@ -318,12 +286,70 @@ export class CodeService {
         },
       },
     });
+  }
+
+  private async validate(userId: string, dto: SubmitCodeDto) {
+    // The challenge is resolved FIRST, because the clock to judge depends on
+    // which part of the round it belongs to: coding and debugging are timed
+    // separately. This lookup already happened further down, so moving it up
+    // costs nothing — fetching the type on its own would have been an extra
+    // round trip on the hottest path in the product.
+    const link = await this.loadChallengeInRound(dto);
 
     const executable =
       link?.challenge.codingChallenge ?? link?.challenge.debuggingChallenge;
 
     if (!link || !executable) {
       throw new NotFoundException('Challenge not found in this round');
+    }
+
+    // Per participant and per part, not per round: this is the submitter's own
+    // clock for this kind of challenge, which started when they started that
+    // part. It returns the round too, so this path does not look the same row
+    // up twice.
+    const { round } = await this.rounds.requireRunningAttempt(
+      dto.roundId,
+      userId,
+      link.challenge.type,
+    );
+
+    // The team's shots at THIS challenge, which is a different rule from the
+    // submitter's own `attemptLimit` and stacks with it.
+    await assertTeamAttemptsRemain(this.prisma, {
+      round,
+      challengeId: link.challenge.id,
+      challengeType: link.challenge.type,
+      userId,
+    });
+
+    if (!round.allowedLanguages.includes(dto.language)) {
+      throw new ForbiddenException(
+        `${dto.language} is not permitted in this round`,
+      );
+    }
+
+    const enrolled = await this.prisma.competitionParticipant.findUnique({
+      where: { competitionId_userId: { competitionId: round.competitionId, userId } },
+      select: { id: true },
+    });
+
+    if (!enrolled) {
+      throw new ForbiddenException('Join the competition before submitting code');
+    }
+
+    if (round.participationMode !== ParticipationMode.INDIVIDUAL) {
+      // Any team, not a team in this competition. A team carries across
+      // competitions, so somebody who brought theirs into a new one is in a
+      // team here — which is exactly what the old per-competition lookup
+      // denied.
+      const membership = await this.prisma.teamMember.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+
+      if (!membership) {
+        throw new ForbiddenException('Join a team before taking part in this round');
+      }
     }
 
     return {

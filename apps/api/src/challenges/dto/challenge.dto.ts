@@ -11,6 +11,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -55,6 +56,13 @@ export class CreateMCQChallengeDto {
   @Min(1)
   @Max(1000)
   points!: number;
+
+  /// The competition this challenge was authored for. Optional: omitted, it
+  /// joins the shared library. Ownership for organisation, not a restriction —
+  /// a round in another competition may still attach it.
+  @IsOptional()
+  @IsUUID()
+  competitionId?: string;
 
   @IsString()
   @MinLength(5)
@@ -116,6 +124,13 @@ export class CreateCodingChallengeDto {
   @Max(1000)
   points!: number;
 
+  /// The competition this challenge was authored for. Optional: omitted, it
+  /// joins the shared library. Ownership for organisation, not a restriction —
+  /// a round in another competition may still attach it.
+  @IsOptional()
+  @IsUUID()
+  competitionId?: string;
+
   @IsString()
   @MinLength(10)
   @MaxLength(20000)
@@ -176,6 +191,24 @@ export class PublishChallengeDto {
   isPublished!: boolean;
 }
 
+/// Publishing or unpublishing a whole batch.
+///
+/// Explicit ids rather than the filter the organizer is looking at: the server
+/// would have to re-derive that filter, and the two could disagree about which
+/// rows the button covered. The client sends what it showed.
+export class BulkPublishChallengesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  // An import is thirty; a whole library view could be a few hundred. Past that
+  // it is a migration, not a day's authoring.
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  ids!: string[];
+
+  @IsBoolean()
+  isPublished!: boolean;
+}
+
 export class CreateDebuggingChallengeDto {
   @IsString()
   @MinLength(3)
@@ -193,6 +226,13 @@ export class CreateDebuggingChallengeDto {
   @Min(1)
   @Max(1000)
   points!: number;
+
+  /// The competition this challenge was authored for. Optional: omitted, it
+  /// joins the shared library. Ownership for organisation, not a restriction —
+  /// a round in another competition may still attach it.
+  @IsOptional()
+  @IsUUID()
+  competitionId?: string;
 
   /// The symptom, as someone would actually report it. This is what the
   /// participant reads first, and what makes the task debugging rather than

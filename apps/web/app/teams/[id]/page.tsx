@@ -9,6 +9,7 @@ import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { TeamFixtures } from '@/components/team-fixtures';
 import { TeamJoinRequests } from '@/components/team-join-requests';
+import { TeamContribution } from '@/components/team-contribution';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -128,16 +129,21 @@ function TeamView({ id }: { id: string }) {
       // Same reason as disband: a lone captain's "Disband team" button routes
       // through here, so without this the competition page still lists a team
       // that no longer exists.
-      const competitionId = team?.competitionId;
+      // EVERY competition the team was in, not one. A team carries across
+      // competitions now, so losing it changes the team list and the team
+      // standings in each of them.
+      const competitionIds = (team?.competitions ?? []).map((c) => c.id);
       queryClient.removeQueries({ queryKey: ['team', id] });
       queryClient.invalidateQueries({ queryKey: ['my-team'] });
-      if (competitionId) {
+      for (const competitionId of competitionIds) {
         queryClient.invalidateQueries({ queryKey: ['competition', competitionId] });
         queryClient.invalidateQueries({ queryKey: ['teams', competitionId] });
         queryClient.invalidateQueries({ queryKey: ['leaderboard-teams', competitionId] });
       }
 
-      router.push(competitionId ? `/competitions/${competitionId}` : '/dashboard');
+      router.push(
+        competitionIds[0] ? `/competitions/${competitionIds[0]}` : '/dashboard',
+      );
     },
     onError: (err) => {
       setConfirmLeave(false);
@@ -181,16 +187,21 @@ function TeamView({ id }: { id: string }) {
       // team that no longer exists — which looked like "you must refresh to see
       // it is gone". The team query is removed rather than refetched: refetching
       // a deleted team just 404s.
-      const competitionId = team?.competitionId;
+      // EVERY competition the team was in, not one. A team carries across
+      // competitions now, so losing it changes the team list and the team
+      // standings in each of them.
+      const competitionIds = (team?.competitions ?? []).map((c) => c.id);
       queryClient.removeQueries({ queryKey: ['team', id] });
       queryClient.invalidateQueries({ queryKey: ['my-team'] });
-      if (competitionId) {
+      for (const competitionId of competitionIds) {
         queryClient.invalidateQueries({ queryKey: ['competition', competitionId] });
         queryClient.invalidateQueries({ queryKey: ['teams', competitionId] });
         queryClient.invalidateQueries({ queryKey: ['leaderboard-teams', competitionId] });
       }
 
-      router.push(competitionId ? `/competitions/${competitionId}` : '/dashboard');
+      router.push(
+        competitionIds[0] ? `/competitions/${competitionIds[0]}` : '/dashboard',
+      );
     },
     onError: (err) => toast.error('Could not disband the team', message(err, 'Please try again.')),
   });
@@ -214,6 +225,17 @@ function TeamView({ id }: { id: string }) {
   const isCaptain = team.captainId === me?.id;
   const isMember = team.members.some((m) => m.userId === me?.id);
 
+  // The competition this team is currently in, which the API returns first
+  // (live, then open, then over). Undefined when no member has entered
+  // anything — possible now that a team exists independently of any
+  // competition, so the fixtures and leaderboard panels have to cope with
+  // having none.
+  //
+  // Typed by hand because the compiler will not: `noUncheckedIndexedAccess` is
+  // off, so TypeScript believes `competitions[0]` is always present and would
+  // let an undefined id through to a prop declared as a string.
+  const competition: Team['competitions'][number] | undefined = team.competitions[0];
+
   return (
     <>
       <PageHeader
@@ -222,9 +244,11 @@ function TeamView({ id }: { id: string }) {
         subtitle={`${team.members.length} ${team.members.length === 1 ? 'member' : 'members'}`}
         actions={
           <>
-            <Link href={`/leaderboard/${team.competitionId}`}>
-              <Button variant="secondary">Leaderboard</Button>
-            </Link>
+            {competition && (
+              <Link href={`/leaderboard/${competition.id}`}>
+                <Button variant="secondary">Leaderboard</Button>
+              </Link>
+            )}
             {/* A lone captain leaving IS a disband, so say so — searching for
                 "delete" and finding only "leave" reads as no option at all. */}
             {isMember && isCaptain && team.members.length === 1 && (
@@ -254,16 +278,39 @@ function TeamView({ id }: { id: string }) {
         }
       />
 
-      {/* First thing on the page after the header. Who the team is up against
-          is the question people open this page to answer, and it holds
-          whether or not anything is running. */}
-      {isMember && <TeamFixtures teamId={team.id} competitionId={team.competitionId} />}
+      {/* Which competitions this team is in, which is new information: a team
+          used to belong to exactly one, so there was nothing to list. Shown
+          only when there is more than one, because with one the fixtures and
+          leaderboard below already say which. */}
+      {team.competitions.length > 1 && (
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+            Competing in
+          </span>
+          {team.competitions.map((entry) => (
+            <Link key={entry.id} href={`/competitions/${entry.id}`}>
+              <Badge tone={entry.state === 'LIVE' ? 'live' : 'neutral'}>{entry.name}</Badge>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {/* Members only, enforced server-side. Shown above the fixtures because
+          "who is pulling their weight" is a question a captain has while the
+          competition is running, not afterwards. */}
+      {isMember && <TeamContribution teamId={team.id} />}
+
+      {/* Who the team is up against is the question people open this page to
+          answer, and it holds whether or not anything is running. */}
+      {isMember && competition && (
+        <TeamFixtures teamId={team.id} competitionId={competition.id} />
+      )}
 
       {/* Above the invite code: a captain with people waiting should answer them
           before reaching for the code. */}
       <TeamJoinRequests
         teamId={team.id}
-        competitionId={team.competitionId}
+        competitionId={competition?.id}
         isCaptain={isCaptain}
       />
 

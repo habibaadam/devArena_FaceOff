@@ -14,7 +14,7 @@
  * The competition must be named explicitly. Nothing here guesses which database
  * or which competition to write to.
  */
-import { ChallengeType, Category, Difficulty, PrismaClient, RevealMode, RoundType } from '@prisma/client';
+import { ChallengeType, Category, Difficulty, PrismaClient, RevealMode } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -138,7 +138,6 @@ async function main(): Promise<void> {
       competitionId: competition.id,
       name: ROUND_NAME,
       description: 'Temporary round for testing the streak indicator. Weight 0, scores nothing.',
-      type: RoundType.MCQ,
       orderIndex: (last?.orderIndex ?? -1) + 1,
       weight: 0,
       revealMode: RevealMode.IMMEDIATE,

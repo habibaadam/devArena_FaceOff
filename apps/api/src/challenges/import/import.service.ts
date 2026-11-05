@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { extractText } from './document-text';
 import { parseQuestions, type DraftQuestion } from './question-parser';
+import { parseCodingQuestions } from './coding-parser';
+import { parseSidecar } from './coding-sidecar';
+import { joinCodingImport, type CodingImportPreview } from './coding-import';
 
 export interface ImportPreview {
   kind: 'pdf' | 'docx';
@@ -42,5 +45,39 @@ export class ImportService {
         skippedLines: skippedLineCount,
       },
     };
+  }
+
+  /// Reads a coding-question batch: the PDF of prose, and the JSON sidecar that
+  /// carries the code.
+  ///
+  /// Writes nothing, like `preview` above. The organizer reviews and confirms,
+  /// and the existing POST /challenges/coding does the creating, so an imported
+  /// question is validated exactly as a hand-authored one is.
+  ///
+  /// Two files rather than one because PDF extraction destroys code. Prose
+  /// survives curly quotes and reflowed lines; indentation does not.
+  async previewCoding(
+    pdf: Buffer,
+    sidecarFile: Buffer,
+  ): Promise<CodingImportPreview | { error: string }> {
+    const sidecar = parseSidecar(sidecarFile);
+    if (!sidecar.ok) {
+      // Returned rather than thrown: a malformed sidecar is an ordinary thing
+      // for an author to send, and the organizer needs a sentence to forward.
+      this.logger.warn(`Rejected a coding sidecar: ${sidecar.reason}`);
+      return { error: sidecar.reason };
+    }
+
+    const { text, kind } = await extractText(pdf);
+    const { questions: drafts, skippedLines } = parseCodingQuestions(text);
+
+    const preview = joinCodingImport(drafts, sidecar.sidecar.questions, skippedLines);
+
+    this.logger.log(
+      `Parsed ${preview.summary.found} coding question(s) from a ${kind}, ` +
+        `${preview.summary.needingAttention} needing attention`,
+    );
+
+    return preview;
   }
 }

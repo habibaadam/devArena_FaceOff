@@ -109,9 +109,16 @@ export class ScoringService {
     return event;
   }
 
-  private async teamIdFor(competitionId: string, userId: string): Promise<string | null> {
+  /// The team a score is attributed to.
+  ///
+  /// `competitionId` is no longer part of the lookup: a team carries across
+  /// competitions, so a person has one team and it is the same team whichever
+  /// competition the score was earned in. Kept as a parameter because the
+  /// caller has it and dropping it from the signature would churn every call
+  /// site for nothing.
+  private async teamIdFor(_competitionId: string, userId: string): Promise<string | null> {
     const membership = await this.prisma.teamMember.findUnique({
-      where: { competitionId_userId: { competitionId, userId } },
+      where: { userId },
       select: { teamId: true },
     });
 

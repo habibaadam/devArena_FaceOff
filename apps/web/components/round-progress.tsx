@@ -3,8 +3,7 @@
 import Link from 'next/link';
 import { ArrowRight, Check } from 'lucide-react';
 import { useMcqProgress, useMyCodeSubmissions } from '@/lib/hooks';
-import { ROUND_PATH } from '@/lib/taxonomy';
-import type { RoundState, RoundType } from '@/lib/types';
+import type { ChallengeType, RoundState } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
 /// Whether a round can hold any work of yours yet. DRAFT and SCHEDULED cannot,
@@ -14,9 +13,12 @@ const CAN_HAVE_WORK: RoundState[] = ['LIVE', 'PAUSED', 'COMPLETED', 'FINALIZED',
 
 export interface RoundLike {
   id: string;
-  type: RoundType;
   state: RoundState;
   _count: { challenges: number };
+  /// How many challenges of each kind the round holds. Optional: a response
+  /// cached before this field existed will not carry it, and the hook treats
+  /// its absence as "could be anything" rather than guessing.
+  challengeCounts?: Record<ChallengeType, number>;
 }
 
 export interface RoundProgress {
@@ -28,42 +30,72 @@ export interface RoundProgress {
   loading: boolean;
 }
 
-/// How far through a round you are, whatever kind of round it is.
+/// How far through a round you are, across everything it holds.
 ///
-/// MCQ reports answered-of-total directly. Code has no such endpoint, so
-/// progress is the number of distinct challenges with a submission against
-/// them — a challenge submitted twice is still one challenge attempted.
+/// There are two sources and a round can need either or both. Questions report
+/// answered-of-total directly. Code has no such endpoint, so progress is the
+/// number of distinct challenges with a submission against them — a challenge
+/// submitted twice is still one challenge attempted.
+///
+/// A half the round does not contain is never asked for: `challengeCounts`
+/// says which halves exist, so a question-only round still costs one request
+/// rather than two.
 export function useRoundProgress(round: RoundLike): RoundProgress {
   const relevant = CAN_HAVE_WORK.includes(round.state);
-  const isMcq = round.type === 'MCQ';
 
-  const mcq = useMcqProgress(relevant && isMcq ? round.id : '');
-  const code = useMyCodeSubmissions(relevant && !isMcq ? round.id : '');
+  // `null` means the server did not say, in which case both are asked. Being
+  // wrong in this direction costs a request; being wrong the other way would
+  // under-report somebody's work.
+  const questionCount = round.challengeCounts?.MCQ ?? null;
+  const codeCount = round.challengeCounts
+    ? round.challengeCounts.CODING + round.challengeCounts.DEBUGGING
+    : null;
+
+  const askQuestions = relevant && questionCount !== 0;
+  const askCode = relevant && codeCount !== 0;
+
+  const mcq = useMcqProgress(askQuestions ? round.id : '');
+  const code = useMyCodeSubmissions(askCode ? round.id : '');
 
   if (!relevant) {
     return { attempted: 0, total: round._count.challenges, started: false, done: false, loading: false };
   }
 
-  if (isMcq) {
-    const total = mcq.data?.totalQuestions ?? round._count.challenges;
-    const attempted = mcq.data?.answeredCount ?? 0;
-    return {
-      attempted,
-      total,
-      started: attempted > 0,
-      done: total > 0 && attempted >= total,
-      loading: mcq.isLoading,
-    };
-  }
+  const questionTotal = askQuestions ? (mcq.data?.totalQuestions ?? questionCount ?? 0) : 0;
+  const questionsAnswered = mcq.data?.answeredCount ?? 0;
 
-  const attempted = new Set((code.data ?? []).map((s) => s.challengeId)).size;
-  const total = round._count.challenges;
+  // Falls back to whatever is not a question, so a round without
+  // `challengeCounts` still totals correctly once the MCQ count arrives.
+  const codeTotal = askCode
+    ? (codeCount ?? Math.max(0, round._count.challenges - questionTotal))
+    : 0;
+  const codeAttempted = new Set((code.data ?? []).map((s) => s.challengeId)).size;
+
+  const attempted = questionsAnswered + codeAttempted;
+  const total = questionTotal + codeTotal;
+
   return {
     attempted,
     total,
     started: attempted > 0,
+
+    // Strict: everything the round holds. This hook describes one participant,
+    // and a looser rule would tell a solo competitor they had finished a round
+    // they were halfway through, which is worse than under-claiming.
+    //
+    // A team that divides the work therefore has no member who reads as done,
+    // which is accurate about each of THEM. Whether the team covered the round
+    // is a team-level fact and does not belong on a personal chip — it is what
+    // `GET /rounds/:id/team-state` and the round hub are for. Until then the
+    // `started` branch renders the count, so a member who did their part sees
+    // "2/5 Resume" rather than a bare "Enter".
     done: total > 0 && attempted >= total,
-    loading: code.isLoading,
+
+    // Each half's flag counts only if that half was asked for. A disabled query
+    // stays pending forever, so `mcq.isLoading || code.isLoading` would leave a
+    // code-only round loading for ever — the same deadlock RoundStartGate
+    // documents.
+    loading: (askQuestions && mcq.isLoading) || (askCode && code.isLoading),
   };
 }
 
@@ -116,7 +148,7 @@ export function RoundProgressAction({
     // them the way back in on the same control.
     if (canEnter) {
       return (
-        <Link href={`/rounds/${round.id}/${ROUND_PATH[round.type]}`} className="shrink-0">
+        <Link href={`/rounds/${round.id}`} className="shrink-0">
           <span className="inline-flex items-center gap-1.5 rounded-control border border-brand/30 bg-brand/10 px-2.5 py-1 text-[12px] font-medium text-brand">
             {label}
             Resume
@@ -136,7 +168,7 @@ export function RoundProgressAction({
 
   if (canEnter) {
     return (
-      <Link href={`/rounds/${round.id}/${ROUND_PATH[round.type]}`} className="shrink-0">
+      <Link href={`/rounds/${round.id}`} className="shrink-0">
         <span className="inline-flex items-center gap-1 rounded-control border border-live/30 bg-live/10 px-2.5 py-1 text-[12px] font-medium text-live">
           Enter
           <ArrowRight aria-hidden size={13} strokeWidth={2} />

@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Field } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import { useCompetition, useCountdown } from '@/lib/hooks';
-import { ROUND_PATH } from '@/lib/taxonomy';
+import { describeContents, MAX_TEAM_SIZE } from '@/lib/taxonomy';
 import { registrationGate } from '@/lib/registration';
 import type { RoundSummary, Team, TeamListItem } from '@/lib/types';
 
@@ -30,7 +30,9 @@ function RoundCard({
     round.state === 'LIVE' ? round.endsAt : null,
   );
 
-  const href = `/rounds/${round.id}/${ROUND_PATH[round.type]}`;
+  // One page per round, whatever it holds. The hub lists its challenges
+  // and links into the workspace each one needs.
+  const href = `/rounds/${round.id}`;
   const open = round.state === 'LIVE' && competitionJoined;
 
   return (
@@ -56,8 +58,8 @@ function RoundCard({
           )}
 
           <p className="mt-2 text-[13px] text-ink-faint">
-            {round._count.challenges} {round.type === 'MCQ' ? 'questions' : 'problems'}
-            {round.type === 'CODING' && round.allowedLanguages.length > 0 && (
+            {describeContents(round.challengeCounts, round._count.challenges)}
+            {(round.challengeCounts?.CODING ?? 0) > 0 && round.allowedLanguages.length > 0 && (
               <> · {round.allowedLanguages.map((l) => l.toLowerCase()).join(', ')}</>
             )}
           </p>
@@ -79,8 +81,8 @@ function RoundCard({
             <Link href={href}>
               <Button size="sm">Enter</Button>
             </Link>
-          ) : round.state === 'COMPLETED' && round.type === 'MCQ' ? (
-            <Link href={`${href}?view=results`}>
+          ) : round.state === 'COMPLETED' && (round.challengeCounts?.MCQ ?? 0) > 0 ? (
+            <Link href={`/rounds/${round.id}/mcq?view=results`}>
               <Button size="sm" variant="secondary">Results</Button>
             </Link>
           ) : null}
@@ -93,11 +95,9 @@ function RoundCard({
 function TeamPanel({
   competitionId,
   joined,
-  maxTeamSize,
 }: {
   competitionId: string;
   joined: boolean;
-  maxTeamSize?: number | null;
 }) {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -164,12 +164,11 @@ function TeamPanel({
           </p>
           <h2 className="mt-1 text-xl">{team.name}</h2>
           <p className="mt-0.5 text-[13px] text-ink-faint">
-            {team.members.length}
-            {maxTeamSize ? ` of ${maxTeamSize}` : ''} members · code{' '}
+            {team.members.length} of {MAX_TEAM_SIZE} members · code{' '}
             <span className="font-mono">{team.code}</span>
           </p>
           <p className="mt-2 text-[13px] text-ink-dim">
-            You can only be in one team per competition. Leave this one first if you want to
+            Your team carries across every competition. Leave it first if you want to
             switch.
           </p>
         </div>
@@ -206,7 +205,7 @@ function TeamPanel({
           </h3>
           <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
             {teams.map((t) => {
-              const full = maxTeamSize ? t._count.members >= maxTeamSize : false;
+              const full = t._count.members >= MAX_TEAM_SIZE;
               return (
                 <li
                   key={t.id}
@@ -215,8 +214,7 @@ function TeamPanel({
                   <div className="min-w-0">
                     <p className="truncate text-[14px]">{t.name}</p>
                     <p className="text-[12px] text-ink-faint">
-                      {t._count.members}
-                      {maxTeamSize ? ` / ${maxTeamSize}` : ''} members
+                      {t._count.members} / {MAX_TEAM_SIZE} members
                     </p>
                   </div>
                   {full ? (
@@ -415,7 +413,6 @@ function CompetitionContent({ id }: { id: string }) {
       <TeamPanel
         competitionId={id}
         joined={Boolean(data.joined)}
-        maxTeamSize={data.maxTeamSize}
       />
 
       <h2 className="mb-3 text-[12px] uppercase tracking-[0.1em] text-ink-faint">Rounds</h2>

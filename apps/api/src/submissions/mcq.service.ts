@@ -6,10 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ChallengeType,
   ParticipationMode,
   Prisma,
   RevealMode,
-  RoundType,
   ScoreSource,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -18,6 +18,7 @@ import { RoundsService } from '../rounds/rounds.service';
 import { hasClosed } from '../rounds/round-state';
 import { ScoringService } from '../scoring/scoring.service';
 import { gradeMcq } from '../scoring/scoring';
+import { assertTeamAttemptsRemain } from './team-attempts';
 import type { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
 
 @Injectable()
@@ -31,11 +32,14 @@ export class McqService {
   ) {}
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
-    const { round } = await this.rounds.requireRunningAttempt(dto.roundId, userId);
-
-    if (round.type !== RoundType.MCQ) {
-      throw new ForbiddenException('This round does not accept MCQ answers');
-    }
+    // The questions part specifically. A round's parts are timed separately
+    // now, so a round with timed questions and an untimed coding problem
+    // enforces a clock here and not there.
+    const { round } = await this.rounds.requireRunningAttempt(
+      dto.roundId,
+      userId,
+      ChallengeType.MCQ,
+    );
 
     await this.assertEnrolled(round.competitionId, userId);
     await this.assertTeamIfRequired(round.competitionId, userId, round.participationMode);
@@ -66,6 +70,15 @@ export class McqService {
 
     const { challenge } = link;
     const question = challenge.mcqQuestion!;
+
+    // How many of their teammates have already taken this question. Checked
+    // after the question is resolved, because the cap is per challenge.
+    await assertTeamAttemptsRemain(this.prisma, {
+      round,
+      challengeId: challenge.id,
+      challengeType: ChallengeType.MCQ,
+      userId,
+    });
 
     const selected = question.options.find((o) => o.id === dto.optionId);
     if (!selected) {
@@ -179,13 +192,19 @@ export class McqService {
     try {
       const [answered, total] = await Promise.all([
         this.prisma.mCQAttempt.count({ where: { userId, roundId } }),
-        this.prisma.roundChallenge.count({ where: { roundId } }),
+        this.prisma.roundChallenge.count({
+          where: { roundId, challenge: { type: ChallengeType.MCQ } },
+        }),
       ]);
 
       if (total === 0 || answered < total) return;
 
+      // The QUESTIONS part only. A round's parts are timed separately, so
+      // answering the last question must not stop a coding clock that is
+      // running beside it — and closing this part is what frees the
+      // participant to start the next one.
       await this.prisma.roundAttempt.updateMany({
-        where: { roundId, userId, endedAt: null },
+        where: { roundId, userId, segment: ChallengeType.MCQ, endedAt: null },
         data: { endedAt: new Date() },
       });
     } catch (error) {
@@ -205,7 +224,11 @@ export class McqService {
       select: { challengeId: true, questionId: true, answeredAt: true },
     });
 
-    const total = await this.prisma.roundChallenge.count({ where: { roundId } });
+    // Only the questions. A mixed round's coding and debugging challenges are
+    // not part of "how many questions have I answered".
+    const total = await this.prisma.roundChallenge.count({
+      where: { roundId, challenge: { type: ChallengeType.MCQ } },
+    });
 
     return { answered: attempts, answeredCount: attempts.length, totalQuestions: total };
   }
@@ -277,14 +300,16 @@ export class McqService {
   /// submit work that lands nowhere. Better to refuse clearly than to silently
   /// drop their score.
   private async assertTeamIfRequired(
-    competitionId: string,
+    _competitionId: string,
     userId: string,
     mode: ParticipationMode,
   ): Promise<void> {
     if (mode === ParticipationMode.INDIVIDUAL) return;
 
+    // Any team, not a team in this competition: a team carries across
+    // competitions now, so the competition does not narrow the answer.
     const membership = await this.prisma.teamMember.findUnique({
-      where: { competitionId_userId: { competitionId, userId } },
+      where: { userId },
       select: { id: true },
     });
 

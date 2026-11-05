@@ -45,12 +45,6 @@ enum ParticipationMode {
   HYBRID
 }
 
-enum RoundType {
-  MCQ
-  CODING
-  DEBUGGING
-}
-
 enum ChallengeType {
   MCQ
   CODING
@@ -268,9 +262,20 @@ model Competition {
   registrationOpensAt  DateTime?
   registrationClosesAt DateTime?
 
-  /// Team scores are the sum of member scores, so unequal team sizes would
-  /// advantage larger teams. Capping the size is how an organizer keeps that
-  /// fair; null means uncapped.
+  /// RETIRED. Nothing reads or writes this any more; the column is kept only so
+  /// retiring it needed no migration, and can be dropped whenever one is due.
+  ///
+  /// It capped a team's roster per competition, justified by team scores being
+  /// the sum of member scores — so a larger team scored more for being larger.
+  /// That stopped being true when team scoring became the best work per
+  /// challenge, and `Round.{mcq,coding,debugging}TeamAttempts` took over the
+  /// fairness role by capping how many members may attempt each challenge.
+  ///
+  /// It also could not survive teams becoming platform objects: the roster cap
+  /// was the smallest value among every competition any member had ever
+  /// entered, so an archived or draft competition set to 1 silently capped a
+  /// team playing six others. The roster ceiling now lives in
+  /// `apps/api/src/teams/team-size.ts` and is the same everywhere.
   maxTeamSize Int?
 
   /// Cover art, shown behind the dashboard hero.
@@ -286,16 +291,34 @@ model Competition {
   /// make per competition rather than a platform default.
   publicStandings Boolean @default(false)
 
+  /// Whether this is the competition the platform leads with.
+  ///
+  /// Every surface that shows "the" competition — the landing band, the header
+  /// chip, the arena, the dashboard hero — used to take the first LIVE one in
+  /// whatever order the query returned, which was alphabetical. So a second
+  /// season going live could take over the front page by being named earlier,
+  /// and the only way to choose was to rename a competition.
+  ///
+  /// Ordering only. It never makes a competition visible that its state and
+  /// `publicStandings` do not already make visible, so featuring a DRAFT
+  /// competition shows nobody anything. At most one row is true: setFeatured()
+  /// clears the others in the same transaction.
+  featured Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   rounds       Round[]
   participants CompetitionParticipant[]
-  teams        Team[]
   scoreEvents  ScoreEvent[]
   matchups     Matchup[]
+  /// Challenges authored for this competition. `onDelete: SetNull` on the other
+  /// side: deleting a competition must not destroy questions that may already
+  /// have been used elsewhere.
+  challenges   Challenge[]
 
   @@index([state])
+  @@index([featured])
   @@map("competitions")
 }
 
@@ -313,10 +336,24 @@ model CompetitionParticipant {
   @@map("competition_participants")
 }
 
+/// A team, which belongs to the platform rather than to any one competition.
+///
+/// It used to carry `competitionId`, so "Nexus" in one competition and "Nexus"
+/// in the next were two unrelated rows with two rosters. Combined with the
+/// one-team-at-a-time rule that meant somebody already in a team simply could
+/// not take part in a second competition: creating a team was refused because
+/// they had one, and the one they had belonged to the wrong competition.
+///
+/// A team takes part in a competition when one of its members enrols in that
+/// competition. That is derived rather than stored — see
+/// `teamsInCompetition()` — so there is no join table to keep in step with
+/// `CompetitionParticipant`, and no way for the two to disagree.
 model Team {
-  id            String @id @default(uuid()) @db.Uuid
-  competitionId String @db.Uuid
-  name          String
+  id String @id @default(uuid()) @db.Uuid
+
+  /// Unique platform-wide now that a team is not scoped to a competition. It
+  /// was unique per competition, which is what let two "Nexus" rows exist.
+  name String @unique
 
   /// Short human-readable join code. Unique platform-wide so a participant can
   /// join without also having to identify the competition.
@@ -331,7 +368,6 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  competition  Competition       @relation(fields: [competitionId], references: [id], onDelete: Cascade)
   captain      User              @relation("TeamCaptain", fields: [captainId], references: [id])
   members      TeamMember[]
   scoreEvents  ScoreEvent[]
@@ -339,38 +375,46 @@ model Team {
   matchupsAsB  Matchup[]         @relation("MatchupTeamB")
   joinRequests TeamJoinRequest[]
 
-  @@unique([competitionId, name])
-  @@index([competitionId])
   @@map("teams")
 }
 
 model TeamMember {
   id     String @id @default(uuid()) @db.Uuid
   teamId String @db.Uuid
-  userId String @db.Uuid
 
-  /// Denormalised from the team so the database itself can guarantee one team
-  /// per participant per competition. Enforcing that in service code alone would
-  /// lose the race between two concurrent joins.
-  competitionId String @db.Uuid
+  /// Unique, so the database itself guarantees one team per person across the
+  /// whole platform. It was unique per competition, via a denormalised
+  /// `competitionId` that no longer exists — the rule people actually expect is
+  /// one team at a time, which the service enforced on top and the database
+  /// could not.
+  ///
+  /// Enforcing it here rather than only in service code is what survives two
+  /// concurrent joins.
+  userId String @unique @db.Uuid
 
   joinedAt DateTime @default(now())
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  /// Redundant beside the unique on `userId`, and kept because the service
+  /// looks a membership up by both together.
   @@unique([teamId, userId])
-  @@unique([competitionId, userId])
-  @@index([userId])
   @@map("team_members")
 }
 
+/// A round is a list of challenges of any kind.
+///
+/// It had a `type` of MCQ, CODING or DEBUGGING, which `setChallenges` enforced
+/// against each challenge and which was also the participant's URL. That made a
+/// round all one format, so a week's topic could not be covered by one round.
+/// The type now belongs only to the challenge, which is the only place it was
+/// ever a fact rather than a policy.
 model Round {
   id            String     @id @default(uuid()) @db.Uuid
   competitionId String     @db.Uuid
   name          String
   description   String?
-  type          RoundType
   state         RoundState @default(DRAFT)
   orderIndex    Int
 
@@ -380,13 +424,33 @@ model Round {
   startsAt DateTime?
   endsAt   DateTime?
 
-  /// How long EACH PARTICIPANT gets, not how long the round lasts.
+  /// What the organizer originally set as the round's length, in seconds.
   ///
-  /// The clock is personal: it starts when that participant presses Start, so
-  /// two people entering ten minutes apart each get the full allowance. A round
-  /// -wide deadline would punish anyone who happened to arrive late, which is
-  /// not what a time limit is for. Null means untimed.
+  /// **No longer decides any clock.** A round holds challenges of several kinds
+  /// and each kind is timed separately, so the per-kind columns below are what
+  /// a participant's clock comes from. This is kept as the record of what was
+  /// set, and as what the create form's difficulty tier prefills; the migration
+  /// that added the per-kind columns copied it into every kind each round
+  /// actually holds, so no existing round changed length.
   durationSeconds Int?
+
+  /// How long EACH PARTICIPANT gets for each PART of the round, in seconds.
+  ///
+  /// The clock is personal and now also per part: it starts when that
+  /// participant starts that part, so two people entering ten minutes apart
+  /// each get the full allowance, and the questions and the coding problems are
+  /// timed independently. One round-wide clock meant 15 questions and a bug
+  /// hunt shared 30 minutes between them, which is not what an organizer
+  /// setting "30 minutes" for each of them means.
+  ///
+  /// Null means that part is **untimed**, and it is a real setting rather than
+  /// an absence: a round may hold untimed questions and a 45-minute coding
+  /// problem, because difficulty does not have to match across kinds. Nothing
+  /// falls back to `durationSeconds` — a fallback would need null to mean both
+  /// "inherit" and "no clock" at once.
+  mcqDurationSeconds       Int?
+  codingDurationSeconds    Int?
+  debuggingDurationSeconds Int?
 
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this
@@ -405,12 +469,49 @@ model Round {
   /// Defaults to INDIVIDUAL so existing rounds and their score data are unaffected.
   participationMode ParticipationMode @default(INDIVIDUAL)
 
-  /// Null means unlimited, which is the behaviour every existing round has.
+  /// How many graded submissions ONE PERSON gets per challenge. Null means
+  /// unlimited, which is the behaviour every existing round has.
   attemptLimit Int?
+
+  /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
+  /// means uncapped.
+  ///
+  /// Distinct from `attemptLimit`, and they stack: a team cap of 2 with an
+  /// attempt limit of 3 means up to two members, each with up to three
+  /// submissions. This one counts PEOPLE, because `attemptLimit` already counts
+  /// submissions and counting both would charge a member twice.
+  ///
+  /// Per challenge, not per part. A coding cap of 1 therefore means each coding
+  /// problem gets exactly one solver, so a round of three problems can be
+  /// divided between three people — capping the part instead would force one
+  /// member to do all three and make dividing the work impossible, which is the
+  /// opposite of what mixed rounds are for.
+  ///
+  /// This is the fair version of `Competition.maxTeamSize`: a team of five and
+  /// a team of two get the same number of shots at any one challenge, so size
+  /// stops being an advantage and the cap can be set instead of the roster.
+  mcqTeamAttempts       Int?
+  codingTeamAttempts    Int?
+  debuggingTeamAttempts Int?
 
   /// Points deducted per wrong MCQ. Applied by gradeMcq(), which clamps so a
   /// round can never take a participant below zero.
   negativeMarking Decimal @default(0) @db.Decimal(6, 2)
+
+  /// What the organizer SAID the round would hold, per kind of challenge. Null
+  /// means "not part of this round"; a number is the target.
+  ///
+  /// A plan, never policy. Nothing in the API checks the attached challenges
+  /// against it, deliberately: enforcing it would rebuild `Round.type` under a
+  /// new name, and the whole point of dropping that was to stop the round
+  /// dictating what a challenge may be. What it does do is shape the organizer
+  /// UI — which kinds the challenge picker offers, which form sections appear,
+  /// and what "4 of 6 chosen" is counted against — none of which can be
+  /// derived from the attached challenges, because at the moment the round is
+  /// created there are none.
+  plannedMcqCount       Int?
+  plannedCodingCount    Int?
+  plannedDebuggingCount Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -451,6 +552,17 @@ model Challenge {
   points      Int           @default(10)
   isPublished Boolean       @default(false)
 
+  /// Which competition this challenge was authored for. Null means it belongs
+  /// to the shared library rather than to any one competition.
+  ///
+  /// Ownership for organisation, NOT a restriction on use. A round in another
+  /// competition may still attach it: the library is deliberately shared, which
+  /// is why `MCQAttempt` is unique on (userId, roundId, questionId) rather than
+  /// on the question alone. What this does is let an organizer file an imported
+  /// batch under the competition it was written for, and then find it again
+  /// among hundreds of others.
+  competitionId String? @db.Uuid
+
   /// Bumped on every organizer edit. Submissions capture the version they were
   /// graded against so later edits cannot rewrite historical results.
   version Int @default(1)
@@ -458,6 +570,7 @@ model Challenge {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  competition        Competition?        @relation(fields: [competitionId], references: [id], onDelete: SetNull)
   mcqQuestion        MCQQuestion?
   codingChallenge    CodingChallenge?
   debuggingChallenge DebuggingChallenge?
@@ -467,6 +580,8 @@ model Challenge {
 
   @@index([type, isPublished])
   @@index([category, difficulty])
+  /// The library is browsed per competition and per kind, which is this index.
+  @@index([competitionId, type])
   @@map("challenges")
 }
 
@@ -659,10 +774,27 @@ model SubmissionResult {
 /// when it runs out. Created the moment they press Start and never recreated —
 /// closing the tab and coming back resumes the same attempt with the same
 /// deadline, because wall-clock time is the thing being measured.
+/// One participant's clock for one PART of a round.
+///
+/// It used to be one row per participant per round, which is why a mixed round
+/// had a single clock covering every kind of challenge in it. A round is a list
+/// of challenges of any kind, each kind timed on its own, so the clock is per
+/// kind too.
+///
+/// Only one may be running at a time for a given participant and round. That is
+/// enforced in `startAttempt` rather than by the schema: it is a rule about
+/// `endedAt` and `expiresAt` across rows, which no constraint can express. The
+/// reason is simply that nobody can work on two parts at once, so a second
+/// clock would be burning time they are not using.
 model RoundAttempt {
   id      String @id @default(uuid()) @db.Uuid
   roundId String @db.Uuid
   userId  String @db.Uuid
+
+  /// Which part of the round this clock belongs to. Parts are the kinds of
+  /// challenge the round holds, so this is a challenge type rather than an
+  /// index: a participant chooses which part to start, and the order is theirs.
+  segment ChallengeType
 
   startedAt DateTime @default(now())
 
@@ -679,10 +811,11 @@ model RoundAttempt {
   round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// One attempt per person per round. Re-entering must never hand out a fresh
-  /// clock — that would make the time limit meaningless.
-  @@unique([roundId, userId])
+  /// One attempt per person per PART of a round. Re-entering must never hand
+  /// out a fresh clock — that would make the time limit meaningless.
+  @@unique([roundId, userId, segment])
   @@index([expiresAt])
+  @@index([roundId, userId])
   @@map("round_attempts")
 }
 
@@ -867,10 +1000,6 @@ model TeamJoinRequest {
   teamId String @db.Uuid
   userId String @db.Uuid
 
-  /// Denormalised from the team so a participant's pending requests across one
-  /// competition can be found without joining through teams.
-  competitionId String @db.Uuid
-
   status TeamJoinRequestStatus @default(PENDING)
 
   message String?
@@ -890,7 +1019,10 @@ model TeamJoinRequest {
   /// current state and the audit log holds the history.
   @@unique([teamId, userId])
   @@index([teamId, status])
-  @@index([competitionId, userId, status])
+  /// A person's standing requests, which used to be found per competition
+  /// through a denormalised `competitionId`. A team is no longer scoped to a
+  /// competition, so neither is a request to join one.
+  @@index([userId, status])
   @@map("team_join_requests")
 }
 

@@ -1,9 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsInt,
-  Max,
-  Min,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -46,12 +43,6 @@ export class CreateCompetitionDto {
   @IsDateString()
   registrationClosesAt?: string;
 
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  maxTeamSize?: number;
-
   /// A reference the browser will actually load.
   ///
   /// `img-src` in the web app's middleware is `'self' data: blob:
@@ -78,6 +69,16 @@ export class UpdateCompetitionDto {
   @IsBoolean()
   publicStandings?: boolean;
 
+  /// Makes this the competition the platform leads with. Setting it clears the
+  /// flag on every other competition, so this is the one place "the current
+  /// competition" is decided rather than falling out of query order.
+  ///
+  /// Ordering, not access: a featured competition that is still DRAFT remains
+  /// invisible to participants.
+  @IsOptional()
+  @IsBoolean()
+  featured?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(3)
@@ -102,12 +103,6 @@ export class UpdateCompetitionDto {
   @IsOptional()
   @IsDateString()
   registrationClosesAt?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  maxTeamSize?: number;
 
   /// A reference the browser will actually load.
   ///

@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { CompetitionState } from '@prisma/client';
+import { CompetitionState, ParticipationMode } from '@prisma/client';
 import { LeaderboardService } from './leaderboard.service';
 import type { PrismaService } from '../prisma/prisma.service';
 
@@ -7,6 +7,14 @@ const COMPETITION = {
   id: 'comp-1',
   name: 'Face-Off S1',
   state: CompetitionState.LIVE,
+  // Selected so the payload can say which board this competition leads with.
+  // Two team rounds and one individual: the mix a real contest has, and the
+  // case that decides the flag rather than the obvious all-or-nothing ones.
+  rounds: [
+    { participationMode: ParticipationMode.TEAM },
+    { participationMode: ParticipationMode.TEAM },
+    { participationMode: ParticipationMode.INDIVIDUAL },
+  ],
 };
 
 function makePrisma(rows: unknown[]) {
@@ -85,6 +93,39 @@ describe('LeaderboardService', () => {
     expect(prisma.queryRaw).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the client which board this competition leads with', async () => {
+    const prisma = makePrisma([row()]);
+
+    const { teamBased } = await new LeaderboardService(prisma.asPrisma).forCompetition('comp-1');
+
+    // Two team rounds and one individual: a contest with warm-ups still leads
+    // with its teams.
+    expect(teamBased).toBe(true);
+  });
+
+  it('leads with individuals when no round is scored by team', async () => {
+    const prisma = makePrisma([row()]);
+    prisma.findFirst.mockResolvedValue({
+      ...COMPETITION,
+      rounds: [{ participationMode: ParticipationMode.INDIVIDUAL }],
+    });
+
+    const { teamBased } = await new LeaderboardService(prisma.asPrisma).forCompetition('comp-1');
+
+    // Nothing wrote ScoreEvent.teamId, so opening on the team board would open
+    // on an empty one.
+    expect(teamBased).toBe(false);
+  });
+
+  it('never leaks the round modes it selected into the payload', async () => {
+    const prisma = makePrisma([row()]);
+
+    const { competition } = await new LeaderboardService(prisma.asPrisma).forCompetition('comp-1');
+
+    // The modes are an input to the flag, not part of the public shape.
+    expect(competition).toEqual({ id: 'comp-1', name: 'Face-Off S1', state: 'LIVE' });
+  });
+
   it('hides a draft competition', async () => {
     const prisma = makePrisma([]);
     prisma.findFirst.mockResolvedValue(null);
@@ -121,5 +162,30 @@ describe('LeaderboardService', () => {
     const keys = Object.keys(rows[0]);
     expect(keys).not.toContain('email');
     expect(keys).not.toContain('sourceCode');
+  });
+
+  it('tells the team query a finished competition is settled', async () => {
+    // The flag that stops membership-derived teams appearing in standings that
+    // are already published. A mock cannot verify the SQL, but it can pin that
+    // the right value is bound -- and this is the guard the backfill migration
+    // had to be repaired for breaking.
+    const prisma = makePrisma([]);
+    prisma.findFirst.mockResolvedValue({ ...COMPETITION, state: CompetitionState.ARCHIVED });
+
+    await new LeaderboardService(prisma.asPrisma).teamsForCompetition('comp-1');
+
+    const bound = prisma.queryRaw.mock.calls[0];
+    expect(bound).toBeDefined();
+    // $queryRaw is tagged: the interpolated values follow the strings array.
+    expect(bound.slice(1)).toContain(false);
+  });
+
+  it('treats a running competition as unsettled', async () => {
+    const prisma = makePrisma([]);
+    prisma.findFirst.mockResolvedValue({ ...COMPETITION, state: CompetitionState.LIVE });
+
+    await new LeaderboardService(prisma.asPrisma).teamsForCompetition('comp-1');
+
+    expect(prisma.queryRaw.mock.calls[0].slice(1)).toContain(true);
   });
 });

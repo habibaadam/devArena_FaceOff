@@ -20,7 +20,6 @@ import { useCompetition, useCompetitions, useMyStats, useMyTeams } from '@/lib/h
 import { useRoundProgress } from '@/components/round-progress'
 import { Trophy } from 'lucide-react'
 import type { CompetitionListItem } from '@/lib/types'
-import { ROUND_PATH } from '@/lib/taxonomy';
 
 
 /// Groups competitions by what a participant can actually do with them.
@@ -44,7 +43,18 @@ function DashboardContent() {
 
     const { data: myTeams } = useMyTeams()
 
-    const liveCompetition = (competitions ?? []).find((competition) => competition.state === 'LIVE')
+    // The featured competition when there is one, otherwise the first live one.
+    //
+    // The fallback is what this used to be on its own, and it made "the current
+    // competition" whichever LIVE row came back first — so a second season
+    // going live silently took over this hero. Featuring is now how an
+    // organizer says which, and the fallback keeps the hero working for a
+    // platform where nobody has featured anything.
+    const featuredLive = (competitions ?? []).find(
+        (competition) => competition.featured && competition.state === 'LIVE'
+    )
+    const liveCompetition =
+        featuredLive ?? (competitions ?? []).find((competition) => competition.state === 'LIVE')
 
     const { data: liveDetails } = useCompetition(liveCompetition?.id ?? '')
 
@@ -53,7 +63,6 @@ function DashboardContent() {
     const roundProgress = useRoundProgress(
         liveRound ?? {
             id: '',
-            type: 'MCQ',
             state: 'DRAFT',
             _count: { challenges: 0 },
         }
@@ -61,9 +70,28 @@ function DashboardContent() {
 
     const grouped = groupByState(competitions ?? [])
 
-    // Everything a participant can act on goes in the carousel, live first. The
-    // sections below are then only what is left: finished competitions.
-    const featured = [...grouped.live, ...grouped.open]
+    // Everything a participant can act on goes in the carousel, live first and
+    // the featured competition ahead of its peers. The sections below are then
+    // only what is left: finished competitions.
+    //
+    // Named `actionable`, not `featured`. It used to be `featured`, which is
+    // also the name of the organizer's flag, and that collision is what made
+    // `featured[0]` in the hero below read as "the featured competition" when
+    // it only ever meant "the first one you can do something with".
+    const byFeatured = (items: CompetitionListItem[]) => [
+        ...items.filter((c) => c.featured),
+        ...items.filter((c) => !c.featured),
+    ]
+    const actionable = [...byFeatured(grouped.live), ...byFeatured(grouped.open)]
+
+    // The hero is reserved for a competition an organizer has chosen to feature.
+    //
+    // It used to render `actionable[0]`, so opening registration on anything
+    // took over the top of every participant's dashboard the moment it was
+    // saved. Nothing promotes itself now: an unfeatured competition still shows
+    // in the carousel and in Happening now, which is where a participant can
+    // find it without it being presented as the thing to do.
+    const heroCompetition = actionable.find((competition) => competition.featured) ?? null
     const past = grouped.past
     const hasAny = (competitions?.length ?? 0) > 0
     const available = (competitions ?? []).filter(
@@ -89,7 +117,12 @@ function DashboardContent() {
             }
         }
 
-        if (liveCompetition && liveDetails?.joined === false) {
+        // Only for a FEATURED competition. Otherwise this card named a
+        // competition the participant had not joined and had not been shown
+        // anywhere else on the page, which is the same promotion the hero was
+        // doing. Unfeatured ones fall through to the generic card below, and
+        // are still reachable from the carousel.
+        if (liveCompetition?.featured && liveDetails?.joined === false) {
             return {
                 title: 'Enter the live competition',
                 description: `Register for ${liveCompetition.name} to take part in its rounds.`,
@@ -101,7 +134,10 @@ function DashboardContent() {
         if (liveCompetition && liveDetails?.joined && liveRound) {
             if (
                 liveRound.participationMode === 'TEAM' &&
-                !(myTeams ?? []).some((team) => team.competitionId === liveCompetition.id)
+                // Any team at all. It used to look for a team in THIS
+                // competition, which is what told somebody who had brought
+                // their team into a new competition to go and find one.
+                (myTeams ?? []).length === 0
             ) {
                 return {
                     title: 'Join or create a team',
@@ -115,7 +151,7 @@ function DashboardContent() {
                 return {
                     title: 'Continue competing',
                     description: `Check your progress in ${liveRound.name}.`,
-                    href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
+                    href: `/rounds/${liveRound.id}`,
                     label: 'View round',
                 }
             }
@@ -124,7 +160,7 @@ function DashboardContent() {
                 return {
                     title: roundProgress.started ? 'Finish your round' : 'Start your round',
                     description: `${liveRound.name}: ${roundProgress.attempted} of ${roundProgress.total} challenges completed.`,
-                    href: `/rounds/${liveRound.id}/${ROUND_PATH[liveRound.type]}`,
+                    href: `/rounds/${liveRound.id}`,
                     label: roundProgress.started ? 'Continue round' : 'Start round',
                 }
             }
@@ -186,7 +222,7 @@ function DashboardContent() {
     // the carousel instead of being pinned to the first competition.
     const [activeId, setActiveId] = useState<string | null>(null)
     const handleActive = useCallback((c: CompetitionListItem) => setActiveId(c.id), [])
-    const teamCompetitionId = activeId ?? featured[0]?.id ?? null
+    const teamCompetitionId = activeId ?? actionable[0]?.id ?? null
 
     return (
         <>
@@ -217,7 +253,7 @@ function DashboardContent() {
                 competition is the reason a participant opened this; the
                 carousel below still carries the rest. Live outranks one
                 merely taking registrations. */}
-            {!isLoading && featured[0] && <CompetitionHero competition={featured[0]} />}
+            {!isLoading && heroCompetition && <CompetitionHero competition={heroCompetition} />}
 
             <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
                 <div className="mb-5">
@@ -295,7 +331,7 @@ function DashboardContent() {
                 </div>
             ) : (
                 <>
-                    {featured.length > 0 && teamCompetitionId && (
+                    {actionable.length > 0 && teamCompetitionId && (
                         // Two columns from lg up. Collapsing the three old sections into the
                         // carousel left the page about one screen tall with a lot of air
                         // under it; the rail puts the standings and the team beside the
@@ -307,7 +343,7 @@ function DashboardContent() {
                   boxes rather than as a denser layout. */}
                             <div className="space-y-4">
                                 <CompetitionCarousel
-                                    competitions={featured}
+                                    competitions={actionable}
                                     onActiveChange={handleActive}
                                 />
                                 {/* Directly under the competition: during an event this is the

@@ -101,7 +101,13 @@ describe('CompetitionsService.update — registration opening', () => {
       competition: {
         findUnique: jest.fn().mockResolvedValue(stored),
         update: jest.fn().mockResolvedValue({ ...stored, state: CompetitionState.REGISTRATION }),
+        // Featuring a competition clears the flag on the others, so the save is
+        // a transaction now rather than one update.
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      $transaction: jest
+        .fn()
+        .mockImplementation((writes: Promise<unknown>[]) => Promise.all(writes)),
     } as unknown as PrismaService;
 
     const teams = makeTeams();
@@ -205,8 +211,12 @@ describe('CompetitionsService — solo teams', () => {
       competition: {
         findUnique: jest.fn().mockResolvedValue(stored),
         update: jest.fn().mockResolvedValue({ ...stored, state: CompetitionState.LIVE }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       competitionParticipant: { upsert },
+      $transaction: jest
+        .fn()
+        .mockImplementation((writes: Promise<unknown>[]) => Promise.all(writes)),
     } as unknown as PrismaService;
 
     const service = new CompetitionsService(

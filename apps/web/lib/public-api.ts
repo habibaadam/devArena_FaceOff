@@ -71,6 +71,10 @@ export interface TeamRow {
 }
 
 export interface StandingsPayload {
+  /// Which board the hall sees first, decided by the server from the rounds'
+  /// participation modes — the same flag the signed-in board uses, so the
+  /// projector and the participants' phones never lead with different boards.
+  teamBased: boolean;
   individual: StandingRow[];
   teams: TeamRow[];
   generatedAt: string;

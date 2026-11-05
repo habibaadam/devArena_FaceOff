@@ -6,12 +6,14 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Role, RoundState } from '@prisma/client';
+import { ChallengeType, Role, RoundState } from '@prisma/client';
 import { UseGuards } from '@nestjs/common';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../common/decorators';
 import { ROLE_RANK } from '../auth/guards/roles.guard';
@@ -63,26 +65,91 @@ export class RoundsController {
     return this.rounds.attemptPreview(id, user.id);
   }
 
-  /// Starts this participant's clock. Idempotent: pressing it twice, or
-  /// refreshing mid-round, returns the attempt already running rather than
-  /// handing out a second deadline.
+  /// Starts this participant's clock for one part of the round. Idempotent:
+  /// pressing it twice, or refreshing mid-part, returns the attempt already
+  /// running rather than handing out a second deadline.
+  ///
+  /// `segment` is required. A round's parts are timed separately, so there is
+  /// no such thing as starting "the round" any more.
   @Post('rounds/:id/attempt')
   @HttpCode(HttpStatus.OK)
   @UseGuards(VerifiedEmailGuard)
   startAttempt(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
   ) {
-    return this.rounds.startAttempt(id, user.id);
+    return this.rounds.startAttempt(id, user.id, segment);
   }
 
+  /// Ends a part early, so the next one can be started.
+  ///
+  /// Only one part is timed at a time, so somebody who finishes the questions
+  /// in ten of their thirty minutes would otherwise be held there. Answering
+  /// the last question closes the part by itself; this is the door for a part
+  /// they do not intend to finish.
+  @Post('rounds/:id/attempt/finish')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(VerifiedEmailGuard)
+  finishSegment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
+  ) {
+    return this.rounds.finishSegment(id, user.id, segment);
+  }
+
+  /// `?type=` narrows the manifest to one kind of challenge, which is how each
+  /// workspace asks for only its own. Omitted, it returns the whole round,
+  /// which is what the hub lists.
   @Get('rounds/:id/challenge-ids')
   @UseGuards(VerifiedEmailGuard)
   challengeIds(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @Query('type', new ParseEnumPipe(ChallengeType, { optional: true }))
+    type?: ChallengeType,
   ) {
-    return this.rounds.challengeIdsForParticipant(id, userId);
+    return this.rounds.challengeIdsForParticipant(id, userId, type);
+  }
+
+  /// The round as a participant would receive it, for an organizer to read
+  /// before anyone competes on it.
+  ///
+  /// Organizer-only and read-only. It writes nothing: no attempt, no submission,
+  /// no score event. Distinct from `GET rounds/:id`, which returns the
+  /// organizer's own view of the round's configuration; this returns the
+  /// participant's view of its content.
+  @Get('rounds/:id/preview')
+  @Roles(Role.ORGANIZER)
+  preview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.rounds.previewForOrganizer(id, userId);
+  }
+
+  /// Trial run from the preview, against the visible cases only.
+  @Post('rounds/:id/preview/run')
+  @Roles(Role.ORGANIZER)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  previewRun(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PreviewRunDto,
+  ) {
+    return this.previewRuns.run(id, dto);
+  }
+
+  /// Graded run from the preview, against every case including hidden ones.
+  /// Persists nothing: no submission row, no score event.
+  @Post('rounds/:id/preview/submit')
+  @Roles(Role.ORGANIZER)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  previewSubmit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PreviewRunDto,
+  ) {
+    return this.previewRuns.submit(id, dto);
   }
 
   /// The round as a participant would receive it, for an organizer to read

@@ -17,6 +17,8 @@ import {
     teamRequestDeclined,
 } from '../notifications/notification-templates'
 import { generateTeamCode, normalizeTeamCode } from './team-code'
+import { MAX_TEAM_SIZE } from './team-size'
+import { competitionsOfTeam, teamsInCompetition } from './team-scope'
 import type { CreateTeamDto, JoinTeamDto } from './dto/team.dto'
 
 const TEAM_SELECT = {
@@ -25,7 +27,6 @@ const TEAM_SELECT = {
     code: true,
     avatarUrl: true,
     captainId: true,
-    competitionId: true,
     createdAt: true,
     members: {
         orderBy: { joinedAt: 'asc' as const },
@@ -42,19 +43,27 @@ const TEAM_SELECT = {
     },
 } satisfies Prisma.TeamSelect
 
-/// Competitions that no longer count towards the one-team-at-a-time rule.
+/// A short, stable discriminator for a team name that would otherwise collide.
 ///
-/// Captaining last season's team must not lock someone out of this season.
-const FINISHED_COMPETITION_STATES: CompetitionState[] = [
-    CompetitionState.COMPLETED,
-    CompetitionState.ARCHIVED,
-]
+/// Team names are unique platform-wide now, which turned the solo-team sweep
+/// into something that could deadlock: two participants with the same display
+/// name, or two with none at all, both wanted the same team name, and the
+/// sweep's retry loop would regenerate exactly the same pair for ever.
+const nameSuffix = (userId: string) => userId.replace(/-/g, '').slice(0, 6)
 
-const LOCKED_STATES: CompetitionState[] = [
-    CompetitionState.LIVE,
-    CompetitionState.COMPLETED,
-    CompetitionState.ARCHIVED,
-]
+/// How relevant a competition is to a team right now.
+///
+/// Complete on purpose, with no fallback: every state has a defined place, so
+/// adding one to the enum is a type error here rather than a silent tie. Most
+/// urgent first — a competition being played outranks one taking entries, which
+/// outranks anything already over.
+const COMPETITION_RANK: Record<CompetitionState, number> = {
+    [CompetitionState.LIVE]: 0,
+    [CompetitionState.REGISTRATION]: 1,
+    [CompetitionState.DRAFT]: 2,
+    [CompetitionState.COMPLETED]: 3,
+    [CompetitionState.ARCHIVED]: 4,
+}
 
 @Injectable()
 export class TeamsService {
@@ -65,25 +74,47 @@ export class TeamsService {
         private readonly notifications: NotificationsService
     ) {}
 
+    /// Create a team, from the competition the participant is entering.
+    ///
+    /// The competition is still the context — it is where the button lives, and
+    /// it is what the enrolment and state checks are about — but the team that
+    /// comes out belongs to the platform and carries into every competition
+    /// this person enters afterwards.
     async create(competitionId: string, userId: string, dto: CreateTeamDto) {
-        await this.assertJoinable(competitionId, userId)
+        await this.assertCanCreate(competitionId, userId)
 
-        const team = await this.withUniqueCode((code) =>
-            this.prisma.team.create({
-                data: {
-                    competitionId,
-                    name: dto.name,
-                    code,
-                    avatarUrl: dto.avatarUrl,
-                    captainId: userId,
+        try {
+            return await this.withUniqueCode((code) =>
+                this.prisma.team.create({
+                    data: {
+                        name: dto.name,
+                        code,
+                        avatarUrl: dto.avatarUrl,
+                        captainId: userId,
 
-                    members: { create: { userId, competitionId } },
-                },
-                select: TEAM_SELECT,
-            })
-        )
-
-        return team
+                        members: { create: { userId } },
+                    },
+                    select: TEAM_SELECT,
+                })
+            )
+        } catch (error) {
+            // Names are unique across the platform now, not per competition, so
+            // this is reachable in a way it was not before: a team called Nexus
+            // in last season blocks the name this season. Worth naming
+            // precisely, because "a record with those values already exists"
+            // gives no clue which field is at fault.
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === 'P2002' &&
+                (error.meta?.target as string[] | undefined)?.includes('name')
+            ) {
+                throw new ConflictException(
+                    `A team called ${dto.name} already exists. Teams carry across ` +
+                        `competitions now, so names are shared platform-wide.`
+                )
+            }
+            throw error
+        }
     }
 
     /// Give every participant without a team one of their own.
@@ -126,9 +157,11 @@ export class TeamsService {
             const teamless = await this.prisma.competitionParticipant.findMany({
                 where: {
                     competitionId,
-                    // TeamMember carries competitionId, so membership in *this*
-                    // competition is one join rather than a second query.
-                    user: { teamMemberships: { none: { competitionId } } },
+                    // Any team at all, not a team in this competition. A team
+                    // carries across competitions, so somebody swept up in a
+                    // previous one already has one and must not be given a
+                    // second.
+                    user: { teamMemberships: { none: {} } },
                 },
                 select: {
                     userId: true,
@@ -140,10 +173,16 @@ export class TeamsService {
 
             // Ids are generated here because `createMany` does not return them
             // and the member rows need them inside the same transaction.
+            // The suffix is not decoration. Team names are unique
+            // platform-wide, and two participants sharing a display name — or
+            // two with no profile, both falling back to the same phrase — would
+            // collide, be caught by the retry below, and be regenerated
+            // identically for ever.
             const teams = teamless.map((participant) => ({
                 id: randomUUID(),
-                competitionId,
-                name: participant.user.profile?.displayName ?? 'Solo competitor',
+                name: `${participant.user.profile?.displayName ?? 'Solo competitor'} ${nameSuffix(
+                    participant.userId
+                )}`,
                 code: generateTeamCode(),
                 captainId: participant.userId,
             }))
@@ -155,7 +194,6 @@ export class TeamsService {
                         data: teams.map((team) => ({
                             teamId: team.id,
                             userId: team.captainId,
-                            competitionId,
                         })),
                     }),
                 ])
@@ -180,12 +218,17 @@ export class TeamsService {
         throw new ConflictException('Could not assign solo teams. Please try again.')
     }
 
+    /// Join a team by its code.
+    ///
+    /// No competition is named, and none is needed: the team is a platform
+    /// object. Which competitions it is playing only matters for the size cap,
+    /// which `addMember` reads from the team rather than from a caller.
     async joinByCode(userId: string, dto: JoinTeamDto) {
         const code = normalizeTeamCode(dto.code)
 
         const team = await this.prisma.team.findUnique({
             where: { code },
-            select: { id: true, competitionId: true, name: true, captainId: true },
+            select: { id: true, name: true, captainId: true },
         })
 
         if (!team) throw new NotFoundException('No team found with that code')
@@ -199,12 +242,12 @@ export class TeamsService {
     /// The only way anyone becomes a team member. Shared by `joinByCode` and by
     /// an approved request, so the two doors cannot drift apart.
     private async addMember(
-        team: { id: string; competitionId: string; name: string; captainId: string },
+        team: { id: string; name: string; captainId: string },
         userId: string
     ): Promise<void> {
         // Everything except capacity. Capacity cannot be judged out here: between
         // reading the count and inserting, any number of other joins can land.
-        this.assertCanJoin(await this.loadJoinContext(team.competitionId, userId, team.id), false)
+        await this.assertNoExistingTeam(userId)
 
         try {
             await this.prisma.$transaction(async (tx) => {
@@ -218,30 +261,16 @@ export class TeamsService {
                 // schema can enforce it.
                 await tx.$queryRaw`SELECT id FROM teams WHERE id = ${team.id}::uuid FOR UPDATE`
 
-                const competition = await tx.competition.findUnique({
-                    where: { id: team.competitionId },
-                    select: { maxTeamSize: true },
-                })
+                await this.assertRosterHasRoom(team.id, tx)
 
-                if (competition?.maxTeamSize) {
-                    const members = await tx.teamMember.count({ where: { teamId: team.id } })
-
-                    if (members >= competition.maxTeamSize) {
-                        throw new ForbiddenException(
-                            `This team is full (${competition.maxTeamSize} members)`
-                        )
-                    }
-                }
-
-                await tx.teamMember.create({
-                    data: { teamId: team.id, userId, competitionId: team.competitionId },
-                })
+                await tx.teamMember.create({ data: { teamId: team.id, userId } })
             })
         } catch (error) {
-            // The unique on (competitionId, userId) is what actually prevents a double
-            // join under concurrency; assertJoinable only gives a nicer message first.
+            // The unique on team_members.userId is what actually prevents a
+            // double join under concurrency; assertNoExistingTeam only gives a
+            // nicer message first.
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-                throw new ConflictException('You are already in a team for this competition')
+                throw new ConflictException('You are already in a team')
             }
             throw error
         }
@@ -250,15 +279,17 @@ export class TeamsService {
     /// Side effects of a join, run together. Only reached once the membership
     /// row exists, so the captain is never told about a rejected join.
     private async settleJoin(
-        team: { id: string; competitionId: string; name: string; captainId: string },
+        team: { id: string; name: string; captainId: string },
         userId: string
     ): Promise<void> {
         await Promise.all([
-            // Their requests to other teams in this competition can no longer
-            // succeed, so captains are not left answering them.
+            // Their requests to any other team can no longer succeed, so
+            // captains are not left answering them. Not scoped to a competition
+            // any more, because a person has one team across all of them and so
+            // every other request is now dead rather than just the ones in this
+            // competition.
             this.prisma.teamJoinRequest.updateMany({
                 where: {
-                    competitionId: team.competitionId,
                     userId,
                     status: TeamJoinRequestStatus.PENDING,
                     teamId: { not: team.id },
@@ -320,7 +351,7 @@ export class TeamsService {
 
         if (!team) throw new NotFoundException('Team not found')
 
-        await this.assertMembershipMutable(teamId)
+        await this.assertRosterMutable(teamId)
 
         if (team.captainId === userId && team._count.members > 1) {
             throw new ForbiddenException(
@@ -335,9 +366,20 @@ export class TeamsService {
 
         if (!membership) throw new NotFoundException('You are not a member of this team')
 
+        // The last member out takes the team with them, UNLESS it has scored.
+        //
+        // A team that scored stays as an empty row, because deleting it would
+        // null those score events and drop it from standings already published.
+        // Nobody is kept in it: the membership goes either way, which is what
+        // lets somebody who competed alone last season join a real team this
+        // one.
         if (team._count.members === 1) {
-            await this.prisma.team.delete({ where: { id: teamId } })
-            return { left: true, disbanded: true }
+            const scored = await this.prisma.scoreEvent.count({ where: { teamId } })
+
+            if (scored === 0) {
+                await this.prisma.team.delete({ where: { id: teamId } })
+                return { left: true, disbanded: true }
+            }
         }
 
         await this.prisma.teamMember.delete({ where: { id: membership.id } })
@@ -346,7 +388,7 @@ export class TeamsService {
 
     async disband(teamId: string, captainId: string) {
         const team = await this.requireCaptain(teamId, captainId)
-        await this.assertMembershipMutable(teamId)
+        await this.assertTeamDeletable(teamId)
 
         const memberCount = await this.prisma.teamMember.count({ where: { teamId } })
 
@@ -357,7 +399,7 @@ export class TeamsService {
 
     async removeMember(teamId: string, captainId: string, targetUserId: string) {
         const team = await this.requireCaptain(teamId, captainId)
-        await this.assertMembershipMutable(teamId)
+        await this.assertRosterMutable(teamId)
 
         if (targetUserId === team.captainId) {
             throw new ForbiddenException('Transfer captaincy before removing yourself')
@@ -402,28 +444,48 @@ export class TeamsService {
     /// own people. Members (and staff, who reach this through other paths) still
     /// see it; everyone else gets the team without it.
     async findOne(teamId: string, viewerId: string) {
-        const team = await this.prisma.team.findUnique({
-            where: { id: teamId },
-            select: TEAM_SELECT,
-        })
+        const [team, competitions] = await Promise.all([
+            this.prisma.team.findUnique({
+                where: { id: teamId },
+                select: TEAM_SELECT,
+            }),
+            // The competitions this team is taking part in, most relevant
+            // first. A second query because this is derived from member
+            // enrolment rather than a relation Prisma can select through.
+            //
+            // It replaces the single `competitionId` the team used to carry,
+            // which every caller read as "the team's competition". A team plays
+            // several now, so the question became which one to show, and the
+            // answer is the one being played.
+            this.prisma.competition.findMany({
+                where: competitionsOfTeam(teamId),
+                select: { id: true, name: true, slug: true, state: true },
+            }),
+        ])
 
         if (!team) throw new NotFoundException('Team not found')
 
+        const ranked = [...competitions].sort(
+            (a, b) => COMPETITION_RANK[a.state] - COMPETITION_RANK[b.state]
+        )
+
         const isMember = team.members.some((m) => m.userId === viewerId)
-        if (isMember) return team
+        if (isMember) return { ...team, competitions: ranked }
 
         // Omit the key rather than null it, so a client cannot tell "no code"
         // from "code withheld" — and cannot accidentally render an empty badge.
         const { code: _withheld, ...withoutCode } = team
         void _withheld
-        return withoutCode
+        return { ...withoutCode, competitions: ranked }
     }
 
     /// Teams in a competition, with this viewer's own request state. Never
     /// includes the join code — it is a bearer credential.
     async listForCompetition(competitionId: string, viewerId: string) {
         const teams = await this.prisma.team.findMany({
-            where: { competitionId },
+            // Teams with at least one enrolled member, which is what taking
+            // part in a competition now means.
+            where: teamsInCompetition(competitionId),
             orderBy: { createdAt: 'asc' },
             select: {
                 id: true,
@@ -435,9 +497,12 @@ export class TeamsService {
             },
         })
 
+        // Scoped to the teams just listed rather than to the competition: a
+        // request belongs to a team, and a team is no longer in one
+        // competition, so there is no competitionId left to filter on.
         const pending = await this.prisma.teamJoinRequest.findMany({
             where: {
-                competitionId,
+                teamId: { in: teams.map((team) => team.id) },
                 userId: viewerId,
                 status: TeamJoinRequestStatus.PENDING,
             },
@@ -453,67 +518,169 @@ export class TeamsService {
         }))
     }
 
-    /// Every team this participant belongs to, most relevant first, so a caller
-    /// never has to guess which competition to ask about.
+    /// This participant's team, as a list of nought or one.
+    ///
+    /// It used to be a list because a person had one team per competition, and
+    /// it was sorted by how urgent each competition was so a caller did not
+    /// have to guess which to show. A person now has one team full stop, so
+    /// there is nothing to rank — the shape is kept because the route and every
+    /// caller read a list, and because "do I have a team" is now answered by
+    /// the length rather than by searching it for a competitionId.
     async myTeams(userId: string) {
-        // Every team, archived competitions included.
-        //
-        // They used to be filtered out, which made the sidebar disagree with
-        // the rest of the app: `findOne` has no such filter, so a member could
-        // open their team from a notification, read the whole roster, and still
-        // have no link to it in the nav. The ordering below is what keeps
-        // archived teams from getting in the way, rather than hiding them.
-        const memberships = await this.prisma.teamMember.findMany({
+        const membership = await this.prisma.teamMember.findUnique({
             where: { userId },
-            orderBy: { joinedAt: 'desc' },
             select: {
-                team: {
+                team: { select: { id: true, name: true, avatarUrl: true } },
+            },
+        })
+
+        return membership ? [membership.team] : []
+    }
+
+    /// The requesting participant's team, or null. Used by the UI to decide
+    /// between "join a team" and "your team".
+    ///
+    /// Takes no competition. The route still carries one, because the button is
+    /// on a competition page, but the answer no longer depends on it: that
+    /// dependence is exactly what told somebody with a team that they had none.
+    async myTeam(userId: string) {
+        const membership = await this.prisma.teamMember.findUnique({
+            where: { userId },
+            select: { teamId: true },
+        })
+
+        return membership ? this.findOne(membership.teamId, userId) : null
+    }
+
+    /// Who carried what, for one competition.
+    ///
+    /// This is what replaced putting individual excellence into the team score.
+    /// Averaging or maxing over members taxes division of labour, because under
+    /// division every member's own total is necessarily low — so the question
+    /// "is this team carrying a passenger?" is answered by showing the split
+    /// rather than by bending the ranking.
+    ///
+    /// `carried` is the number of challenges where this member's result was the
+    /// team's best, which is the figure that matters under best-per-challenge
+    /// scoring: it is what they contributed, not merely what they attempted.
+    async contribution(teamId: string, viewerId: string, competitionId?: string) {
+        const team = await this.prisma.team.findUnique({
+            where: { id: teamId },
+            select: {
+                id: true,
+                members: {
+                    orderBy: { joinedAt: 'asc' },
                     select: {
-                        id: true,
-                        name: true,
-                        avatarUrl: true,
-                        competitionId: true,
-                        competition: { select: { name: true, state: true } },
+                        userId: true,
+                        user: {
+                            select: { profile: { select: { displayName: true, avatarUrl: true } } },
+                        },
                     },
                 },
             },
         })
 
-        /// Complete on purpose, with no fallback: every state has a defined
-        /// place, so adding one to the enum is a type error here rather than a
-        /// silent tie. Most urgent first — a competition being played outranks
-        /// one taking entries, which outranks anything already over.
-        const rank: Record<CompetitionState, number> = {
-            [CompetitionState.LIVE]: 0,
-            [CompetitionState.REGISTRATION]: 1,
-            [CompetitionState.DRAFT]: 2,
-            [CompetitionState.COMPLETED]: 3,
-            [CompetitionState.ARCHIVED]: 4,
+        if (!team) throw new NotFoundException('Team not found')
+
+        // Members only. A rival reading who on a team is weak is not
+        // information this platform should hand out.
+        if (!team.members.some((m) => m.userId === viewerId)) {
+            throw new ForbiddenException('Only members of this team can see its contributions')
         }
 
-        return memberships
-            .map(({ team }) => ({
-                id: team.id,
-                name: team.name,
-                avatarUrl: team.avatarUrl,
-                competitionId: team.competitionId,
-                competitionName: team.competition.name,
-                competitionState: team.competition.state,
-            }))
-            // Stable, so within one state the `joinedAt: desc` the database
-            // applied still holds and the newest team comes first.
-            .sort((a, b) => rank[a.competitionState] - rank[b.competitionState])
-    }
-
-    /// The requesting participant's team for a competition, or null. Used by the UI
-    /// to decide between "join a team" and "your team".
-    async myTeam(competitionId: string, userId: string) {
-        const membership = await this.prisma.teamMember.findUnique({
-            where: { competitionId_userId: { competitionId, userId } },
-            select: { teamId: true },
+        const competitions = await this.prisma.competition.findMany({
+            where: competitionsOfTeam(teamId),
+            select: { id: true, name: true, state: true },
         })
 
-        return membership ? this.findOne(membership.teamId, userId) : null
+        const ranked = [...competitions].sort(
+            (a, b) => COMPETITION_RANK[a.state] - COMPETITION_RANK[b.state]
+        )
+
+        const scope = competitionId
+            ? ranked.find((c) => c.id === competitionId)
+            : ranked[0]
+
+        if (!scope) return { competition: null, members: [], unattributed: 0 }
+
+        const events = await this.prisma.scoreEvent.findMany({
+            where: { teamId, competitionId: scope.id },
+            select: {
+                userId: true,
+                roundId: true,
+                challengeId: true,
+                weightedScore: true,
+                timeToSolveMs: true,
+            },
+            // Ordered so the winner of a tie is the same here as on the board.
+            // Reducing over an unordered findMany meant ties resolved by
+            // whatever order Postgres happened to return, which could change
+            // between polls -- so the panel could credit a challenge to one
+            // member and then to another while nothing had changed.
+            orderBy: [
+                { weightedScore: 'desc' },
+                { timeToSolveMs: 'asc' },
+                { updatedAt: 'asc' },
+            ],
+        })
+
+        // The best result per (round, challenge), and whose it was. Same rule
+        // as the board, including the round in the key: the same challenge in
+        // two rounds is two scoring opportunities, and collapsing them would
+        // credit a member for one and hide the other.
+        const bestBy = new Map<string, { userId: string; score: number }>()
+        for (const event of events) {
+            const score = event.weightedScore.toNumber()
+            const key = `${event.roundId}:${event.challengeId}`
+            const current = bestBy.get(key)
+            if (!current || score > current.score) {
+                bestBy.set(key, { userId: event.userId, score })
+            }
+        }
+
+        const departed = [...bestBy.values()].filter(
+            (best) => !team.members.some((m) => m.userId === best.userId)
+        )
+
+        const carried = new Map<string, { challenges: number; score: number }>()
+        for (const best of bestBy.values()) {
+            const row = carried.get(best.userId) ?? { challenges: 0, score: 0 }
+            row.challenges += 1
+            row.score += best.score
+            carried.set(best.userId, row)
+        }
+
+        const attempted = new Map<string, Set<string>>()
+        for (const event of events) {
+            const set = attempted.get(event.userId) ?? new Set<string>()
+            set.add(`${event.roundId}:${event.challengeId}`)
+            attempted.set(event.userId, set)
+        }
+
+        return {
+            competition: scope,
+            members: team.members.map((member) => ({
+                userId: member.userId,
+                displayName: member.user.profile?.displayName ?? null,
+                avatarUrl: member.user.profile?.avatarUrl ?? null,
+                /// Challenges where this member's result was the team's best.
+                carried: carried.get(member.userId)?.challenges ?? 0,
+                /// Their share of the team's score, which sums to the team total.
+                contributed: carried.get(member.userId)?.score ?? 0,
+                /// Everything they worked on, best or not. Shown beside
+                /// `carried` so duplicated effort is visible as effort rather
+                /// than reading as nothing.
+                attempted: attempted.get(member.userId)?.size ?? 0,
+            })),
+            /// Challenges covered by somebody no longer on the team. Their
+            /// score still counts for the team, so without these the member
+            /// rows do not add up to the total.
+            unattributed: departed.length,
+            /// And their score, so the panel can state a total that matches the
+            /// board. The count alone could not: a departed member's points are
+            /// in the team's score and in none of the member rows.
+            unattributedScore: departed.reduce((sum, best) => sum + best.score, 0),
+        }
     }
 
     // ── Join requests ───────────────────────────────────────────────────────
@@ -523,20 +690,25 @@ export class TeamsService {
     async requestToJoin(teamId: string, userId: string, message?: string) {
         const team = await this.prisma.team.findUnique({
             where: { id: teamId },
-            select: { id: true, competitionId: true, name: true, captainId: true },
+            select: { id: true, name: true, captainId: true },
         })
 
         if (!team) throw new NotFoundException('Team not found')
 
-        const [context, existing] = await Promise.all([
-            this.loadJoinContext(team.competitionId, userId, team.id),
-            this.prisma.teamJoinRequest.findUnique({
-                where: { teamId_userId: { teamId, userId } },
-                select: { status: true },
-            }),
-        ])
+        const existing = await this.prisma.teamJoinRequest.findUnique({
+            where: { teamId_userId: { teamId, userId } },
+            select: { status: true },
+        })
 
-        this.assertCanJoin(context, true)
+        // The same checks joining runs, so a request that could never be
+        // approved is refused at the point of asking rather than left for a
+        // captain to decline. Capacity is checked again at approval, because a
+        // team can fill up while a request waits.
+        await this.assertNoExistingTeam(userId)
+
+        // Checked before the request is recorded as well as at approval, so
+        // nobody waits on a request that cannot be granted.
+        await this.assertRosterHasRoom(teamId)
 
         if (existing?.status === TeamJoinRequestStatus.PENDING) {
             throw new ConflictException('You have already asked to join this team')
@@ -549,7 +721,6 @@ export class TeamsService {
             create: {
                 teamId,
                 userId,
-                competitionId: team.competitionId,
                 message: message?.trim() || null,
             },
             update: {
@@ -656,7 +827,7 @@ export class TeamsService {
                 userId: true,
                 status: true,
                 team: {
-                    select: { id: true, competitionId: true, name: true, captainId: true },
+                    select: { id: true, name: true, captainId: true },
                 },
             },
         })
@@ -699,7 +870,7 @@ export class TeamsService {
 
     private async notifyRequester(
         userId: string,
-        team: { id: string; name: string; competitionId: string },
+        team: { id: string; name: string },
         approved: boolean
     ): Promise<void> {
         try {
@@ -731,81 +902,118 @@ export class TeamsService {
         return team
     }
 
-    /// Leaving, disbanding and removing are refused once the competition is live.
+    /// Whether the roster may change at all.
     ///
-    /// Deleting a team sets `ScoreEvent.teamId` to null, so a disband mid-round
-    /// silently erases the team from the standings — points the members earned
-    /// together simply vanish from the team board. Joining is still allowed (a
-    /// latecomer does no harm), and captaincy can still be transferred, which is
-    /// what an organizer needs when a captain goes missing mid-event.
-    private async assertMembershipMutable(teamId: string): Promise<void> {
-        const team = await this.prisma.team.findUnique({
-            where: { id: teamId },
-            select: { competition: { select: { state: true } } },
+    /// Only a LIVE competition blocks it, because only a live competition is
+    /// still deciding who a team's score is made of. Removing a membership
+    /// touches no `ScoreEvent` — the rows keep their `teamId` — so a finished
+    /// competition's standings are unaffected by somebody leaving afterwards.
+    /// Deleting the team is the operation that would damage them, and
+    /// `assertTeamDeletable` is what guards that.
+    ///
+    /// Joining stays open even while live (a latecomer does no harm), and so
+    /// does captaincy transfer, which is what an organizer needs when a captain
+    /// goes missing mid-event.
+    private async assertRosterMutable(teamId: string): Promise<void> {
+        const live = await this.prisma.competition.findFirst({
+            where: { ...competitionsOfTeam(teamId), state: CompetitionState.LIVE },
+            select: { name: true },
         })
 
-        if (!team) return
-
-        if (LOCKED_STATES.includes(team.competition.state)) {
+        if (live) {
             throw new ForbiddenException(
-                team.competition.state === CompetitionState.LIVE ?
-                    'Team membership is locked while the competition is live' :
-                'This competition has finished, so its teams can no longer be changed')
+                `Team membership is locked while ${live.name} is live`
+            )
         }
     }
 
-    /// Everything the join rules need, in one round trip. Read in parallel and
-    /// asserted in memory — the database is ~370ms away, so five sequential
-    /// queries here was most of the wait on every join.
-    private async loadJoinContext(competitionId: string, userId: string, teamId?: string) {
-        const [competition, enrolled, existing, memberCount] = await Promise.all([
+    /// Whether the team itself may be deleted.
+    ///
+    /// Stricter than a roster change, and tested against the scores rather than
+    /// against competition states. `ScoreEvent.teamId` is `onDelete: SetNull`,
+    /// so deleting a team erases it from every standing it ever appeared in —
+    /// which is the harm. A team that never scored has nothing to erase and can
+    /// go freely, whatever its competitions have been doing.
+    ///
+    /// Asking about the scores rather than the states is what unlocks the case
+    /// the per-competition rule got wrong: a person whose team only ever played
+    /// a finished competition could not change it, and since a team now carries
+    /// across competitions that meant they were stuck with it for ever.
+    private async assertTeamDeletable(teamId: string): Promise<void> {
+        await this.assertRosterMutable(teamId)
+
+        const scored = await this.prisma.scoreEvent.count({ where: { teamId } })
+
+        if (scored > 0) {
+            throw new ForbiddenException(
+                'This team has scored in a competition, so it cannot be deleted — its ' +
+                    'standings would lose it. Leave the team instead; it stays in the ' +
+                    'results it earned.'
+            )
+        }
+    }
+
+    /// Refuses once a team is at the platform ceiling.
+    ///
+    /// Takes a client so the join path can run it inside its transaction, where
+    /// `addMember` has already taken SELECT ... FOR UPDATE on the team row --
+    /// security fix F-03, which exists because five simultaneous joins into a
+    /// team capped at two all passed. Inside that lock the count and the insert
+    /// ARE serialised, so concurrent joins queue.
+    ///
+    /// The exception is `requestToJoin`, which calls this outside any
+    /// transaction. That one is a pre-check with no write -- it exists so
+    /// nobody waits on a request that could never be granted -- and the
+    /// authoritative check still runs under the lock when it is approved.
+    private async assertRosterHasRoom(
+        teamId: string,
+        client: Prisma.TransactionClient | PrismaService = this.prisma
+    ): Promise<void> {
+        const members = await client.teamMember.count({ where: { teamId } })
+
+        if (members >= MAX_TEAM_SIZE) {
+            throw new ForbiddenException(`This team is full (${MAX_TEAM_SIZE} members)`)
+        }
+    }
+
+    /// Refuses when this person is already in a team.
+    ///
+    /// The one rule that survived from the old join context, and the only one
+    /// that was ever really about the person rather than about a competition.
+    /// Teams used to be per competition, so this had to say WHICH team was in
+    /// the way and whether it belonged to the competition being joined. A
+    /// person now has one team across everything, so there is one message.
+    private async assertNoExistingTeam(userId: string): Promise<void> {
+        const existing = await this.prisma.teamMember.findUnique({
+            where: { userId },
+            select: { team: { select: { name: true } } },
+        })
+
+        if (existing) {
+            throw new ConflictException(
+                `You are already in ${existing.team.name}. A team carries across ` +
+                    `competitions, so leave it before joining another.`
+            )
+        }
+    }
+
+    /// Whether this person may create a team while entering a competition.
+    ///
+    /// The competition checks are unchanged — it must exist, be open, and they
+    /// must be enrolled. What is gone is the rule that made a team from another
+    /// competition a blocker worth explaining: having a team now simply means
+    /// there is nothing to create.
+    private async assertCanCreate(competitionId: string, userId: string): Promise<void> {
+        const [competition, enrolled] = await Promise.all([
             this.prisma.competition.findUnique({
                 where: { id: competitionId },
-                select: { id: true, state: true, maxTeamSize: true },
+                select: { id: true, state: true },
             }),
             this.prisma.competitionParticipant.findUnique({
                 where: { competitionId_userId: { competitionId, userId } },
                 select: { id: true },
             }),
-            // Deliberately NOT scoped to this competition.
-            //
-            // The database guarantees one team per competition; the rule people
-            // actually expect is one team at a time. With four competitions
-            // taking registrations at once, the narrower rule let somebody
-            // captain two teams simultaneously, which nobody reading "your
-            // team" on the dashboard would guess.
-            //
-            // Finished competitions are excluded by `notIn` rather than active
-            // ones by `in`: a state added later then counts as active, which
-            // errs towards refusing a join rather than silently allowing a
-            // second team.
-            this.prisma.teamMember.findFirst({
-                where: {
-                    userId,
-                    team: {
-                        competition: { state: { notIn: FINISHED_COMPETITION_STATES } },
-                    },
-                },
-                select: {
-                    teamId: true,
-                    competitionId: true,
-                    team: {
-                        select: { name: true, competition: { select: { name: true } } },
-                    },
-                },
-            }),
-            teamId ? this.prisma.teamMember.count({ where: { teamId } }) : Promise.resolve(0),
         ])
-
-        return { competition, enrolled: Boolean(enrolled), existing, memberCount }
-    }
-
-    /// Pure, so the checks keep one readable order however the data was read.
-    private assertCanJoin(
-        ctx: Awaited<ReturnType<TeamsService['loadJoinContext']>>,
-        checkCapacity: boolean
-    ): void {
-        const { competition } = ctx
 
         if (!competition || competition.state === CompetitionState.DRAFT) {
             throw new NotFoundException('Competition not found')
@@ -818,36 +1026,11 @@ export class TeamsService {
             throw new ForbiddenException('This competition has already finished')
         }
 
-        if (!ctx.enrolled) {
-            throw new ForbiddenException('Join the competition before joining a team')
+        if (!enrolled) {
+            throw new ForbiddenException('Join the competition before creating a team')
         }
 
-        if (ctx.existing) {
-            // Naming the team and the competition matters here: the whole
-            // reason this rule was missed is that somebody in three teams
-            // across three competitions could not tell which one was blocking
-            // them.
-            const sameCompetition = ctx.existing.competitionId === competition.id
-
-            throw new ConflictException(
-                sameCompetition
-                    ? `You are already in ${ctx.existing.team.name} for this competition`
-                    : `You are in ${ctx.existing.team.name} for ${ctx.existing.team.competition.name}. ` +
-                          `Leave that team before joining another.`
-            )
-        }
-
-        if (
-            checkCapacity &&
-            competition.maxTeamSize &&
-            ctx.memberCount >= competition.maxTeamSize
-        ) {
-            throw new ForbiddenException(`This team is full (${competition.maxTeamSize} members)`)
-        }
-    }
-
-    private async assertJoinable(competitionId: string, userId: string): Promise<void> {
-        this.assertCanJoin(await this.loadJoinContext(competitionId, userId), false)
+        await this.assertNoExistingTeam(userId)
     }
 
     /// Retries on a code collision rather than pre-checking, which would still race.

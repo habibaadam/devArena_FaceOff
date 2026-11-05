@@ -1,10 +1,11 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthGate } from '@/components/auth-gate';
 import { Shell } from '@/components/shell';
-import { RoundStartGate } from '@/components/round-start-gate';
+import { RoundSegmentGate } from '@/components/round-start-gate';
 import { RoundStateBadge } from '@/components/ui/badge';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
@@ -14,6 +15,7 @@ import { brokenFor, useProblemEditor } from '@/lib/use-problem-editor';
 import { useAutoSubmit, useRoundClock } from '@/lib/use-round-clock';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
+import { FinishPart } from '@/components/round/finish-part';
 import {
   DEBUGGING_VERDICT,
   RunResults,
@@ -101,7 +103,7 @@ function DebuggingWorkspace({
 
   // Same contract as the coding round: the component holding the code is the
   // only one that can send it, and the round is already in the query cache.
-  const { remainingMs, label: timeLabel } = useRoundClock(roundId);
+  const { remainingMs, label: timeLabel } = useRoundClock(roundId, 'DEBUGGING');
 
   const autoSubmitted = useAutoSubmit({
     remainingMs,
@@ -158,18 +160,30 @@ function DebuggingRound({ roundId }: { roundId: string }) {
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
-  const { label, remainingMs } = useRoundClock(roundId);
+  const { label, remainingMs } = useRoundClock(roundId, 'DEBUGGING');
+  const requested = useSearchParams().get('challenge');
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const { data: ids } = useQuery({
-    queryKey: ['round-question-ids', roundId],
-    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids`),
+    // Only this round's DEBUGGING challenges. A round holds challenges of any
+    // kind now, so an unfiltered manifest would page this workspace through
+    // problems it cannot render.
+    queryKey: ['round-question-ids', roundId, 'DEBUGGING'],
+    queryFn: () =>
+      api<{ challengeIds: string[] }>(`/rounds/${roundId}/challenge-ids?type=DEBUGGING`),
     retry: false,
   });
 
+  // Opens on the problem the hub linked to, when it linked to one. Checked
+  // against the manifest rather than trusted: a stale link, or one for a
+  // challenge in another round, falls back to the first instead of rendering
+  // an empty workspace.
   useEffect(() => {
-    if (ids && ids.challengeIds.length > 0 && !activeId) setActiveId(ids.challengeIds[0]);
-  }, [ids, activeId]);
+    if (activeId || !ids || ids.challengeIds.length === 0) return;
+    setActiveId(
+      requested && ids.challengeIds.includes(requested) ? requested : ids.challengeIds[0],
+    );
+  }, [ids, activeId, requested]);
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -209,7 +223,7 @@ function DebuggingRound({ roundId }: { roundId: string }) {
         <RoundClosed competitionId={round.competitionId} state={round.state} />
       ) : (
         <>
-          <RoundRules round={round} />
+          <RoundRules round={round} kinds={['DEBUGGING']} />
 
       {ids && ids.challengeIds.length > 1 && (
         <nav aria-label="Bugs" className="mb-5 flex flex-wrap gap-2">
@@ -243,7 +257,13 @@ function DebuggingRound({ roundId }: { roundId: string }) {
         </>
       )}
 
-      <RoundExitLinks competitionId={round.competitionId} />
+      {/* Only one part of a round is timed at a time, so finishing this one is
+          how a participant reaches the next without waiting out its clock. */}
+      <div className="mt-6 flex justify-center">
+        <FinishPart roundId={roundId} segment="DEBUGGING" />
+      </div>
+
+      <RoundExitLinks competitionId={round.competitionId} roundId={roundId} />
     </>
   );
 }
@@ -256,9 +276,9 @@ export default function DebuggingRoundPage({ params }: { params: Promise<{ id: s
         {/* The clock is personal and starts on a button, so the round itself
             does not render until this participant has chosen to begin. Untimed
             rounds pass straight through. */}
-        <RoundStartGate roundId={id}>
+        <RoundSegmentGate roundId={id} segment="DEBUGGING">
           <DebuggingRound roundId={id} />
-        </RoundStartGate>
+        </RoundSegmentGate>
       </Shell>
     </AuthGate>
   );

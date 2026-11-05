@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { teamsInCompetition } from '../teams/team-scope';
 import { validatePairings } from './matchup-validation';
 import type { SetMatchupsDto } from './dto/matchup.dto';
 
@@ -28,10 +29,10 @@ export class MatchupsService {
 
   /// Every fixture for a competition, optionally narrowed to one round.
   ///
-  /// Scores are **derived, never stored**: a team's score is the sum of its
-  /// members' weighted scores, which is the same definition the team
-  /// leaderboard uses. One grouped query covers every team in every fixture
-  /// rather than two queries per fixture.
+  /// Scores are **derived, never stored**: a team's score is its best result on
+  /// each challenge, summed — the same definition the team leaderboard uses, so
+  /// a fixture and the board can never disagree about who is ahead. One grouped
+  /// query covers every team in every fixture rather than two per fixture.
   async list(competitionId: string, roundId?: string | null): Promise<MatchupView[]> {
     const matchups = await this.prisma.matchup.findMany({
       where: { competitionId, ...(roundId === undefined ? {} : { roundId }) },
@@ -50,19 +51,41 @@ export class MatchupsService {
       ...new Set(matchups.flatMap((m) => [m.teamA.id, m.teamB.id])),
     ];
 
-    const [totals, members] = await Promise.all([
+    // A team's BEST result on each challenge of each round, floored per round
+    // and then summed — the same rule the team leaderboard uses, so a fixture
+    // and the board can never disagree about who is ahead.
+    //
+    // It was a plain `_sum` over every member's events, which paid a team three
+    // times for three members answering the same question. `groupBy` cannot
+    // express "max per challenge, then sum", so the rows come back per
+    // (team, round, challenge) and are reduced here.
+    //
+    // `roundId` is in the key because the same challenge may be attached to two
+    // rounds of one competition, and each attachment is its own scoring
+    // opportunity whose `weightedScore` is normalised against its own round's
+    // weight. Keyed on the challenge alone, the two collapsed into one and one
+    // round's weight was silently discarded.
+    const [bests, members] = await Promise.all([
       this.prisma.scoreEvent.groupBy({
-        by: ['teamId'],
+        by: ['teamId', 'roundId', 'challengeId'],
         where: {
           competitionId,
           teamId: { in: teamIds },
           ...(roundId ? { roundId } : {}),
         },
-        _sum: { weightedScore: true },
+        _max: { weightedScore: true },
       }),
+      // Members ENROLLED IN THIS COMPETITION, matching the leaderboard. A team
+      // carries across competitions now, so its platform-wide size would show
+      // a team of five against the score of the one person competing here —
+      // and the fixture card and the board would print different sizes for the
+      // same team.
       this.prisma.teamMember.groupBy({
         by: ['teamId'],
-        where: { teamId: { in: teamIds } },
+        where: {
+          teamId: { in: teamIds },
+          user: { participations: { some: { competitionId } } },
+        },
         _count: { _all: true },
       }),
     ]);
@@ -76,18 +99,31 @@ export class MatchupsService {
         rawScore: { gt: 0 },
         ...(roundId ? { roundId } : {}),
       },
-      select: { teamId: true, challengeId: true },
+      select: { teamId: true, roundId: true, challengeId: true },
     });
 
-    const scoreBy = new Map(
-      totals.map((t) => [t.teamId as string, Number(t._sum.weightedScore ?? 0)]),
-    );
+    const scoreBy = new Map<string, number>();
+    // Summed per round first, so a round that negative marking took below zero
+    // is floored there rather than subtracting from rounds already banked —
+    // the rule the round rules promise a participant.
+    const perRound = new Map<string, number>();
+    for (const row of bests) {
+      if (!row.teamId) continue;
+      const key = `${row.teamId}:${row.roundId}`;
+      perRound.set(key, (perRound.get(key) ?? 0) + Number(row._max.weightedScore ?? 0));
+    }
+    for (const [key, roundScore] of perRound) {
+      const teamId = key.slice(0, key.indexOf(':'));
+      scoreBy.set(teamId, (scoreBy.get(teamId) ?? 0) + Math.max(0, roundScore));
+    }
     const memberBy = new Map(members.map((m) => [m.teamId, m._count._all]));
     const solvedBy = new Map<string, Set<string>>();
     for (const row of solvedRows) {
       if (!row.teamId) continue;
       const set = solvedBy.get(row.teamId) ?? new Set<string>();
-      set.add(row.challengeId);
+      // Keyed with the round, so a challenge solved in two rounds counts twice
+      // — which is what the board now counts too.
+      set.add(`${row.roundId}:${row.challengeId}`);
       solvedBy.set(row.teamId, set);
     }
 
@@ -116,8 +152,10 @@ export class MatchupsService {
     userId: string,
     roundId?: string | null,
   ): Promise<MatchupView | null> {
-    const membership = await this.prisma.teamMember.findFirst({
-      where: { userId, team: { competitionId } },
+    // Their team, full stop. It used to be "their team in this competition",
+    // which a team carrying across competitions makes meaningless.
+    const membership = await this.prisma.teamMember.findUnique({
+      where: { userId },
       select: { teamId: true },
     });
     if (!membership) return null;
@@ -142,8 +180,12 @@ export class MatchupsService {
       if (!round) throw new NotFoundException('That round is not in this competition');
     }
 
+    // The teams taking part, which is now derived from member enrolment rather
+    // than read off the team. Still the right set to validate pairings against:
+    // a fixture between two teams, one of which nobody entered, is not a
+    // fixture.
     const teams = await this.prisma.team.findMany({
-      where: { competitionId },
+      where: teamsInCompetition(competitionId),
       select: { id: true },
     });
 

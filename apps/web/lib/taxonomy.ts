@@ -116,6 +116,30 @@ export const categoryLabel = (value: string): string =>
 /// DATA_STRUCTURES rather than DATABASES_SQL, because it comes first in schema
 /// order. That is the likelier reading of the bare word, and "Databases"
 /// reaches DATABASES_SQL as you would expect — both are pinned in the spec.
+/// What a paper calls a topic, against what the platform calls it.
+///
+/// Prefix matching gets "Databases" to DATABASES_SQL, but it cannot get
+/// "Version Control" to GIT_GITHUB — there is no shared prefix. Every one of
+/// these was found in a real submitted question bank, where five of the eight
+/// topic names matched nothing and silently took the organizer's bulk default
+/// instead. An alias is a judgement about someone else's taxonomy, so the
+/// review screen still shows what was chosen and lets it be changed.
+const CATEGORY_ALIASES: Record<string, Category> = {
+  version_control: 'GIT_GITHUB',
+  git: 'GIT_GITHUB',
+  software_design: 'SOFTWARE_ARCHITECTURE',
+  design_patterns: 'SOFTWARE_ARCHITECTURE',
+  oop: 'PROGRAMMING_FUNDAMENTALS',
+  object_oriented_programming: 'PROGRAMMING_FUNDAMENTALS',
+  programming_languages: 'PROGRAMMING_FUNDAMENTALS',
+  sdlc: 'ENGINEERING_PRACTICES',
+  software_development_lifecycle: 'ENGINEERING_PRACTICES',
+  agile: 'ENGINEERING_PRACTICES',
+  linux: 'DEVOPS',
+  shell: 'DEVOPS',
+  networking: 'CLOUD',
+};
+
 export function matchCategory(input: string | null): Category | null {
   if (!input) return null;
 
@@ -123,6 +147,9 @@ export function matchCategory(input: string | null): Category | null {
 
   const exact = CATEGORIES.find((c) => c.toLowerCase() === normalized);
   if (exact) return exact;
+
+  const alias = CATEGORY_ALIASES[normalized];
+  if (alias) return alias;
 
   // "Databases" should reach DATABASES_SQL, "Backend" reach BACKEND_ENGINEERING.
   const partial = CATEGORIES.find(
@@ -179,17 +206,68 @@ export const ALL_LANGUAGES = [
   'CSHARP',
 ] as const;
 
-/// Which participant page serves each round type. Central so adding a format
-/// does not mean hunting down every `type === 'MCQ' ? … : …` ternary.
-export const ROUND_PATH: Record<string, string> = {
+/// What each kind of challenge is called in the interface, rather than its enum
+/// name. A round holds challenges of any kind, so this labels the challenge,
+/// never the round: a round is named by the organizer.
+export const CHALLENGE_TYPE_NAME: Record<string, string> = {
+  MCQ: 'Question',
+  CODING: 'Coding problem',
+  DEBUGGING: 'Bug hunt',
+};
+
+/// What a PART of a round is called: the group of challenges of one kind that
+/// a participant starts, and times, together.
+///
+/// Distinct from CHALLENGE_TYPE_NAME, which names one challenge. A round holds
+/// up to three parts, each with its own clock, so the plural is what a
+/// participant reads on the hub and on a Start panel.
+export const SEGMENT_LABEL: Record<string, string> = {
+  MCQ: 'Question set',
+  CODING: 'Coding problems',
+  DEBUGGING: 'Bug hunts',
+};
+
+/// Which workspace serves each kind of challenge. The round hub links out to
+/// these; nothing else should need to know the mapping.
+export const CHALLENGE_PATH: Record<string, string> = {
   MCQ: 'mcq',
   CODING: 'coding',
   DEBUGGING: 'debugging',
 };
 
-/// What each round format is called in the interface, rather than its enum name.
-export const ROUND_TYPE_NAME: Record<string, string> = {
-  MCQ: 'Multiple choice',
-  CODING: 'Code sprint',
-  DEBUGGING: 'Bug hunt',
-};
+/// What a round holds, in words: "6 questions · 2 coding problems".
+///
+/// A round is a list of challenges of any kind, so there is no single noun for
+/// its contents any more. Falls back to a bare count when the server has not
+/// sent the breakdown, which keeps older cached responses readable rather than
+/// rendering "undefined".
+///
+/// Keyed on strings rather than ChallengeType because lib/types.ts imports from
+/// this file, and the other direction would be a cycle.
+export function describeContents(
+  counts: Partial<Record<string, number>> | undefined,
+  total: number,
+): string {
+  const parts: string[] = [];
+
+  const push = (n: number | undefined, one: string, many: string) => {
+    if (!n) return;
+    parts.push(`${n} ${n === 1 ? one : many}`);
+  };
+
+  push(counts?.MCQ, 'question', 'questions');
+  push(counts?.CODING, 'coding problem', 'coding problems');
+  push(counts?.DEBUGGING, 'bug hunt', 'bug hunts');
+
+  if (parts.length === 0) return `${total} ${total === 1 ? 'challenge' : 'challenges'}`;
+
+  return parts.join(' · ');
+}
+
+/// How many people a team may hold.
+///
+/// Duplicated from `apps/api/src/teams/team-size.ts`, which is the source of
+/// truth and the only place that enforces it; there is no shared package to put
+/// it in. `taxonomy.spec.ts` reads that file and fails if the two drift, the
+/// same way it guards the enums against `schema.prisma`.
+export const MAX_TEAM_SIZE = 5;

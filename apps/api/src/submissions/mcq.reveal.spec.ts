@@ -4,7 +4,6 @@ import {
   Prisma,
   RevealMode,
   RoundState,
-  RoundType,
 } from '@prisma/client';
 import { McqService } from './mcq.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -18,7 +17,6 @@ function buildService(revealMode: RevealMode, roundState: RoundState = RoundStat
   const round = {
     id: 'round-1',
     competitionId: 'comp-1',
-    type: RoundType.MCQ,
     state: roundState,
     startsAt: new Date(Date.now() - 60_000),
     endsAt: null,

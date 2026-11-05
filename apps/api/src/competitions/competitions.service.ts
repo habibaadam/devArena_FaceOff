@@ -9,6 +9,7 @@ import {
 import { CompetitionState, RoundState } from '@prisma/client';
 import { allowedTransitions, canTransition } from './competition-state';
 import { PrismaService } from '../prisma/prisma.service';
+import { CHALLENGE_TYPE_SELECT, countByType } from '../rounds/challenge-counts';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TeamsService } from '../teams/teams.service';
 import { competitionOpenForRegistration } from '../notifications/notification-templates';
@@ -47,7 +48,6 @@ export class CompetitionsService {
         registrationClosesAt: dto.registrationClosesAt
           ? new Date(dto.registrationClosesAt)
           : null,
-        maxTeamSize: dto.maxTeamSize,
         coverUrl: dto.coverUrl,
       },
     });
@@ -79,23 +79,42 @@ export class CompetitionsService {
       }
     }
 
-    const updated = await this.prisma.competition.update({
-      where: { id },
-      data: {
-        name: dto.name,
-        description: dto.description,
-        state: dto.state,
-        coverUrl: dto.coverUrl,
-        publicStandings: dto.publicStandings,
-        registrationOpensAt: dto.registrationOpensAt
-          ? new Date(dto.registrationOpensAt)
-          : undefined,
-        registrationClosesAt: dto.registrationClosesAt
-          ? new Date(dto.registrationClosesAt)
-          : undefined,
-        maxTeamSize: dto.maxTeamSize,
-      },
-    });
+    // Featuring is exclusive: at most one competition leads the platform, so
+    // turning it on here turns it off everywhere else. Done in the same
+    // transaction as the write, because two organizers featuring different
+    // competitions at the same moment would otherwise leave both set, and every
+    // reader takes the first match — meaning the front page would then depend
+    // on row order again, which is the bug this flag exists to fix.
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.competition.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          description: dto.description,
+          state: dto.state,
+          coverUrl: dto.coverUrl,
+          publicStandings: dto.publicStandings,
+          featured: dto.featured,
+          registrationOpensAt: dto.registrationOpensAt
+            ? new Date(dto.registrationOpensAt)
+            : undefined,
+          registrationClosesAt: dto.registrationClosesAt
+            ? new Date(dto.registrationClosesAt)
+            : undefined,
+          },
+      }),
+      // A no-op when `featured` is absent or false, so an ordinary save does
+      // not touch any other row. The empty `in` is what makes it a no-op:
+      // Prisma renders it as a false predicate, whereas a sentinel like
+      // `id: ''` would be sent to Postgres as a uuid cast and fail.
+      this.prisma.competition.updateMany({
+        where:
+          dto.featured === true
+            ? { id: { not: id }, featured: true }
+            : { id: { in: [] } },
+        data: { featured: false },
+      }),
+    ]);
 
     // The transition *into* REGISTRATION, not merely a save that happens to
     // carry that state. An organizer editing the name of a competition already
@@ -208,20 +227,24 @@ export class CompetitionsService {
   }
 
   /// Participants see only competitions that have left DRAFT.
+  ///
+  /// Featured first, then newest. The dashboard leads with the first row, which
+  /// used to make "the current competition" whichever one happened to be
+  /// created last.
   async listForParticipants() {
     return this.prisma.competition.findMany({
       where: { state: { not: CompetitionState.DRAFT } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ featured: 'desc' }, { createdAt: 'desc' }],
       select: {
         id: true,
         slug: true,
         name: true,
         description: true,
         state: true,
+        featured: true,
         registrationOpensAt: true,
         registrationClosesAt: true,
         coverUrl: true,
-        maxTeamSize: true,
         _count: { select: { participants: true } },
       },
     });
@@ -246,11 +269,11 @@ export class CompetitionsService {
         // So the dashboard can offer the audience link, and only when there is
         // actually something at the other end of it.
         publicStandings: true,
+        featured: true,
         registrationOpensAt: true,
         registrationClosesAt: true,
         // Not sensitive, and the team panel needs it to show "n of N members"
         // and to tell someone a team is full before they try to join it.
-        maxTeamSize: true,
         rounds: {
           where: { state: { in: PARTICIPANT_ROUND_STATES } },
           orderBy: { orderIndex: 'asc' },
@@ -258,7 +281,6 @@ export class CompetitionsService {
             id: true,
             name: true,
             description: true,
-            type: true,
             state: true,
             orderIndex: true,
             startsAt: true,
@@ -266,12 +288,16 @@ export class CompetitionsService {
             // So the dashboard can say "45 minutes" about a round that has not
             // started yet, and count down once it has.
             durationSeconds: true,
+            mcqDurationSeconds: true,
+            codingDurationSeconds: true,
+            debuggingDurationSeconds: true,
             difficulty: true,
             allowedLanguages: true,
             // A participant needs to know a round scores through their team
             // before it starts, not when their submission is refused.
             participationMode: true,
             _count: { select: { challenges: true } },
+            challenges: CHALLENGE_TYPE_SELECT,
           },
         },
       },
@@ -284,7 +310,17 @@ export class CompetitionsService {
       select: { joinedAt: true },
     });
 
-    return { ...competition, joined: participation !== null, joinedAt: participation?.joinedAt ?? null };
+    return {
+      ...competition,
+      // The raw link rows are replaced by their tally: the client needs to know
+      // what the round holds, not to receive a row per challenge.
+      rounds: competition.rounds.map(({ challenges, ...round }) => ({
+        ...round,
+        challengeCounts: countByType(challenges),
+      })),
+      joined: participation !== null,
+      joinedAt: participation?.joinedAt ?? null,
+    };
   }
 
   async findOneForOrganizer(id: string) {
@@ -293,14 +329,24 @@ export class CompetitionsService {
       include: {
         rounds: {
           orderBy: { orderIndex: 'asc' },
-          include: { _count: { select: { challenges: true } } },
+          include: {
+            _count: { select: { challenges: true } },
+            challenges: CHALLENGE_TYPE_SELECT,
+          },
         },
         _count: { select: { participants: true } },
       },
     });
 
     if (!competition) throw new NotFoundException('Competition not found');
-    return competition;
+
+    return {
+      ...competition,
+      rounds: competition.rounds.map(({ challenges, ...round }) => ({
+        ...round,
+        challengeCounts: countByType(challenges),
+      })),
+    };
   }
 
   async join(competitionId: string, userId: string) {

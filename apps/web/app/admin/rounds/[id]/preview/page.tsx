@@ -22,9 +22,19 @@ import {
   RunResults,
 } from '@/components/round/coding-results';
 import { brokenFor, starterFor, useProblemEditor } from '@/lib/use-problem-editor';
-import { ROUND_TYPE_NAME } from '@/lib/taxonomy';
+import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL } from '@/lib/taxonomy';
+import {
+  PROBLEM_NOUN,
+  RoundManifest,
+  splitManifest,
+  workspaceFor,
+  type ManifestEntry,
+  type PartState,
+  type RoundTarget,
+} from '@/components/round/round-manifest';
 import type {
   Challenge,
+  ChallengeType,
   Language,
   McqSubmitResponse,
   PreviewRunResponse,
@@ -41,35 +51,71 @@ function previewMcqScore(correct: boolean, points: number, penalty: number): num
   return deducted === 0 ? 0 : -deducted;
 }
 
-/// The round's clock, run entirely in the browser.
+/// One clock per PART of the round, run entirely in the browser.
 ///
-/// A participant's clock comes from their RoundAttempt row, via useRoundClock.
-/// The preview has no attempt and must not create one, so the countdown starts
-/// from `durationSeconds` when the organizer presses Start and ticks locally.
+/// A participant's clocks come from their RoundAttempt rows, via useRoundClock.
+/// The preview has none and must not create any, so each part's countdown
+/// starts from that part's own allowance when the organizer starts it, and
+/// ticks locally.
 ///
 /// It reuses `useCountdown` rather than formatting its own, so the digits read
-/// the same as a participant's. What it cannot reproduce is a clock that
-/// survives a refresh: a participant's expiry is stored server-side, and this
-/// one restarts. Said on the panel rather than left to be discovered.
-function usePreviewClock(durationSeconds: number | null | undefined) {
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const { remainingMs, label } = useCountdown(expiresAt);
+/// the same as a participant's, and it enforces the same one-at-a-time rule —
+/// otherwise the preview would let an organizer do something no participant
+/// can. What it cannot reproduce is a clock that survives a refresh: a
+/// participant's expiry is stored server-side, and these restart. Said on the
+/// panel rather than left to be discovered.
+function usePreviewClocks(round: RoundPreview | undefined) {
+  const [expiries, setExpiries] = useState<Partial<Record<ChallengeType, string>>>({});
+  const [ended, setEnded] = useState<Partial<Record<ChallengeType, true>>>({});
+
+  const durationOf = (segment: ChallengeType): number | null =>
+    (segment === 'MCQ'
+      ? round?.mcqDurationSeconds
+      : segment === 'CODING'
+        ? round?.codingDurationSeconds
+        : round?.debuggingDurationSeconds) ?? null;
+
+  // The part whose clock is running, if any. Read before the countdown so the
+  // hook order never changes with the data.
+  const now = Date.now();
+  const running =
+    (Object.keys(expiries) as ChallengeType[]).find(
+      (segment) =>
+        !ended[segment] && new Date(expiries[segment] ?? 0).getTime() > now,
+    ) ?? null;
+
+  const { remainingMs, label } = useCountdown(running ? expiries[running] ?? null : null);
 
   return {
-    timed: Boolean(durationSeconds),
-    started: expiresAt !== null,
+    running,
     remainingMs,
     label,
-    start: () =>
-      setExpiresAt(new Date(Date.now() + (durationSeconds ?? 0) * 1000).toISOString()),
+    durationOf,
+    startedAt: (segment: ChallengeType) => expiries[segment] ?? null,
+    closed: (segment: ChallengeType) =>
+      Boolean(ended[segment]) ||
+      (expiries[segment] !== undefined &&
+        new Date(expiries[segment] ?? 0).getTime() <= now),
+    start: (segment: ChallengeType) => {
+      const seconds = durationOf(segment);
+      if (!seconds) return;
+      setExpiries((previous) => ({
+        ...previous,
+        [segment]: new Date(Date.now() + seconds * 1000).toISOString(),
+      }));
+    },
+    finish: (segment: ChallengeType) =>
+      setEnded((previous) => ({ ...previous, [segment]: true })),
   };
 }
 
-/// The Start panel, mirroring what a participant meets on a timed round.
+/// The Start panel, mirroring what a participant meets on a timed part.
 function PreviewStartGate({
+  segment,
   durationSeconds,
   onStart,
 }: {
+  segment: ChallengeType;
   durationSeconds: number;
   onStart: () => void;
 }) {
@@ -79,7 +125,7 @@ function PreviewStartGate({
     <div className="flex min-h-[48vh] items-center justify-center py-8">
       <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 sm:p-8">
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
-          Timed round
+          {SEGMENT_LABEL[segment] ?? segment} · timed
         </p>
 
         <p className="mt-5 font-mono text-[clamp(2.75rem,12vw,3.5rem)] font-semibold leading-none tabular-nums">
@@ -90,8 +136,9 @@ function PreviewStartGate({
         </p>
 
         <p className="mt-4 text-[14px] leading-relaxed text-ink-dim">
-          This is what a participant gets once they press Start. Starting here runs a clock in
-          this tab only: nothing is recorded, and a refresh resets it.
+          This is what a participant gets for this part once they press Start. The other parts
+          of the round have their own clocks. Starting here runs a clock in this tab only:
+          nothing is recorded, and a refresh resets it.
         </p>
 
         <Button className="mt-6 w-full" onClick={onStart}>
@@ -116,23 +163,38 @@ function PreviewNotice() {
   );
 }
 
-/// An MCQ round, answered locally.
+/// The round's questions, answered locally.
 ///
 /// The answer key comes from the preview payload, so selecting an option
 /// synthesizes the response `POST /submissions/mcq` would have returned —
 /// including honouring revealMode, which is the part an organizer most needs to
 /// check before a round goes live.
-function McqPreview({ preview }: { preview: RoundPreview }) {
+///
+/// Answers are held by the page rather than here, because the hub has to show
+/// how far through the set the organizer is, exactly as a participant's hub
+/// reads it from `GET /submissions/mcq/progress`.
+function McqPreview({
+  preview,
+  challenges,
+  answers,
+  onAnswer,
+}: {
+  preview: RoundPreview;
+  /// The round's MCQ challenges, not `preview.challenges`: a mixed round's
+  /// coding problems are a different workspace.
+  challenges: Challenge[];
+  answers: Record<string, McqSubmitResponse>;
+  onAnswer: (challengeId: string, response: McqSubmitResponse) => void;
+}) {
   const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, McqSubmitResponse>>({});
 
-  const challenge = preview.challenges[index];
+  const challenge = challenges[index];
   const penalty = Math.abs(Number(preview.negativeMarking ?? 0));
 
   if (!challenge) {
     return (
       <p className="panel p-6 text-center text-[14px] text-ink-dim">
-        This round has no challenges attached yet.
+        This round has no questions attached yet.
       </p>
     );
   }
@@ -157,7 +219,7 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
           }
         : { recorded: true, answeredAt: new Date().toISOString(), revealed: false };
 
-    setAnswers((previous) => ({ ...previous, [challenge.id]: synthesized }));
+    onAnswer(challenge.id, synthesized);
   };
 
   const result = answers[challenge.id];
@@ -171,25 +233,25 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
           key={challenge.id}
           challenge={challenge}
           index={index}
-          total={preview.challenges.length}
+          total={challenges.length}
           answered={Boolean(result)}
           // McqFeedback is the revealed response itself, so the synthesized
           // one passes straight through: the component takes the identical
           // path a participant's answer would.
           feedback={result && result.revealed ? result : null}
-          isLast={index === preview.challenges.length - 1}
+          isLast={index === challenges.length - 1}
           direction={1}
           penalty={penalty}
           onSubmit={answer}
           submitting={false}
           submitError={null}
-          onNext={() => setIndex((i) => Math.min(i + 1, preview.challenges.length - 1))}
+          onNext={() => setIndex((i) => Math.min(i + 1, challenges.length - 1))}
         />
       </div>
 
-      {preview.challenges.length > 1 && (
+      {challenges.length > 1 && (
         <nav aria-label="Questions" className="mt-6 flex flex-wrap justify-center gap-2">
-          {preview.challenges.map((entry, i) => (
+          {challenges.map((entry, i) => (
             <button
               key={entry.id}
               type="button"
@@ -210,7 +272,7 @@ function McqPreview({ preview }: { preview: RoundPreview }) {
   );
 }
 
-/// A coding or debugging round, played against the real judge.
+/// One coding or debugging problem, played against the real judge.
 ///
 /// Run and Submit go to the preview endpoints, which read the challenge's own
 /// test cases server-side. That is why Submit can report hidden cases at all:
@@ -220,6 +282,8 @@ function CodePreview({
   challenge,
   remainingMs,
   timeLabel,
+  graded,
+  onGraded,
 }: {
   preview: RoundPreview;
   challenge: Challenge;
@@ -230,11 +294,18 @@ function CodePreview({
   /// Formatted remaining time from the preview's local clock, or null when the
   /// round is untimed or the clock has not been started.
   timeLabel: string | null;
+  /// Held by the page, keyed by challenge, so leaving a problem and coming back
+  /// still shows its verdict — which is what a participant gets, because their
+  /// workspace refetches `my-submissions` on mount.
+  graded: PreviewSubmitResponse | null;
+  onGraded: (challengeId: string, result: PreviewSubmitResponse | null) => void;
 }) {
   const [runResults, setRunResults] = useState<RunResult[] | null>(null);
-  const [graded, setGraded] = useState<PreviewSubmitResponse | null>(null);
 
-  const debugging = preview.type === 'DEBUGGING';
+  // The challenge says what it is, not the round: a mixed round holds both
+  // coding problems and bug hunts, and each needs a different seed in the
+  // editor.
+  const debugging = challenge.type === 'DEBUGGING';
   const languages: Language[] =
     preview.allowedLanguages.length > 0 ? preview.allowedLanguages : ['PYTHON'];
 
@@ -267,9 +338,9 @@ function CodePreview({
         body: body(),
       }),
     onSuccess: (data) => {
-      setGraded(null);
+      onGraded(challenge.id, null);
       setRunResults(data.available ? data.results : null);
-      if (!data.available) setGraded(data);
+      if (!data.available) onGraded(challenge.id, data);
     },
   });
 
@@ -281,7 +352,7 @@ function CodePreview({
       }),
     onSuccess: (data) => {
       setRunResults(null);
-      setGraded(data);
+      onGraded(challenge.id, data);
     },
   });
 
@@ -367,9 +438,37 @@ function CodePreview({
   return debugging ? <DebuggingView {...shared} /> : <ProblemView {...shared} />;
 }
 
+/// A link back to the round, matching the step a participant takes to leave a
+/// workspace. Their route is the browser's back button and the hub's own URL;
+/// the preview has no routes, so this is the equivalent control.
+function BackToRound({ onBack }: { onBack: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onBack}
+      className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-dim hover:text-ink"
+    >
+      <ArrowLeft aria-hidden size={14} />
+      Back to the round
+    </button>
+  );
+}
+
 function RoundPreviewBody({ roundId }: { roundId: string }) {
   const { data: me } = useCurrentUser();
-  const [activeId, setActiveId] = useState<string | null>(null);
+
+  // Which screen of the round is open. Null is the hub, which is where a
+  // participant now starts: the preview used to put every challenge on one
+  // page, in two stacked sections, which is not a screen anybody competing
+  // has ever seen.
+  const [view, setView] = useState<RoundTarget | null>(null);
+
+  // Progress, held here because the hub shows it. These stand in for the two
+  // endpoints a participant's hub polls — `submissions/mcq/progress` and
+  // `my-submissions` — neither of which has anything to return for a preview,
+  // since a preview records nothing.
+  const [answers, setAnswers] = useState<Record<string, McqSubmitResponse>>({});
+  const [graded, setGraded] = useState<Record<string, PreviewSubmitResponse | null>>({});
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['round-preview', roundId],
@@ -377,12 +476,50 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
     retry: false,
   });
 
-  const clock = usePreviewClock(data?.durationSeconds);
+  const clocks = usePreviewClocks(data);
 
-  const active = useMemo(() => {
-    if (!data) return null;
-    return data.challenges.find((c) => c.id === activeId) ?? data.challenges[0] ?? null;
-  }, [data, activeId]);
+  // Memoised, not `data?.challenges ?? []` inline: the fallback array is a new
+  // identity on every render, which silently defeated both memos below.
+  const challenges = useMemo(() => data?.challenges ?? [], [data]);
+  const { questions, problems } = splitManifest(challenges);
+  const kinds = useMemo(() => [...new Set(challenges.map((c) => c.type))], [challenges]);
+
+  // The manifest rows, from the same shape the participant hub is given. The
+  // preview payload carries the whole challenge; the hub only ever needed four
+  // fields of it.
+  const entries: ManifestEntry[] = useMemo(
+    () =>
+      challenges.map((c) => ({
+        id: c.id,
+        type: c.type,
+        title: c.title,
+        points: c.points,
+      })),
+    [challenges],
+  );
+
+  // The same PartState the participant hub builds, from local clocks instead of
+  // from the API. The manifest is shared, so the preview's hub shows each
+  // part's allowance and state exactly as a participant's does.
+  const parts: Partial<Record<ChallengeType, PartState>> = {};
+  for (const kind of kinds) {
+    parts[kind] = {
+      durationSeconds: clocks.durationOf(kind),
+      started: clocks.startedAt(kind) !== null,
+      closed: clocks.closed(kind),
+      timeLabel: clocks.running === kind ? clocks.label : null,
+      blocked: Boolean(clocks.running && clocks.running !== kind),
+    };
+  }
+
+  const active = view?.kind === 'problem' ? problems.find((c) => c.id === view.id) ?? null : null;
+
+  // The problems in the SAME workspace as the open one. Coding and debugging
+  // are separate pages for a participant, so a bug hunt is not reachable from
+  // the coding workspace's problem nav and must not be reachable from the
+  // preview's either.
+  const workspace = active ? workspaceFor(active.type) : null;
+  const peers = workspace ? problems.filter((c) => workspaceFor(c.type) === workspace) : [];
 
   if (isLoading) return <SkeletonRows rows={4} />;
 
@@ -399,6 +536,12 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
 
   if (!data) return null;
 
+  const submitted = new Set(
+    Object.entries(graded)
+      .filter(([, result]) => result !== null)
+      .map(([id]) => id),
+  );
+
   return (
     <>
       <header className="mb-5">
@@ -414,77 +557,144 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl">{data.name}</h1>
             <RoundStateBadge state={data.state} />
-            <Badge tone="neutral">{ROUND_TYPE_NAME[data.type] ?? data.type}</Badge>
+            {/* What the round holds, which is no longer one thing. */}
+            {kinds.map((kind) => (
+              <Badge key={kind} tone="neutral">
+                {CHALLENGE_TYPE_NAME[kind] ?? kind}
+              </Badge>
+            ))}
           </div>
 
-          {clock.started && clock.remainingMs !== null && (
+          {clocks.running && clocks.remainingMs !== null && (
             <div className="text-right">
               <p className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">
-                Time left
+                {SEGMENT_LABEL[clocks.running] ?? clocks.running} · time left
               </p>
               <p
                 aria-hidden
                 className={
-                  clock.remainingMs === 0
+                  clocks.remainingMs === 0
                     ? 'tabular font-mono text-2xl text-danger'
                     : 'tabular font-mono text-2xl text-live'
                 }
               >
-                {clock.remainingMs === 0 ? "Time's up" : clock.label}
+                {clocks.remainingMs === 0 ? "Time's up" : clocks.label}
               </p>
             </div>
           )}
         </div>
 
-        <p className="mt-2 max-w-prose text-[13.5px] leading-relaxed text-ink-faint">
-          This is the round as a participant sees it, including the question and option order they
-          would get. Answers and submissions here are not recorded.{' '}
-          {data.type === 'MCQ'
-            ? 'Option letters are shuffled per participant, so the A to D you see will not match any individual.'
-            : 'Code runs on the real judge against the challenge’s own test cases.'}
-        </p>
+        {/* Only on the hub. Inside a workspace the participant's own screen is
+            what should be on show, and PreviewNotice already labels it. */}
+        {view === null && (
+          <p className="mt-2 max-w-prose text-[13.5px] leading-relaxed text-ink-faint">
+            This is the round as a participant meets it, starting where they start and moving
+            the way they move. Nothing you do here is recorded.{' '}
+            {questions.length > 0 &&
+              'Option letters are shuffled per participant, so the A to D you see will not match any individual. '}
+            {problems.length > 0 &&
+              'Code runs on the real judge against the challenge’s own test cases.'}
+          </p>
+        )}
       </header>
 
-      <RoundRules round={data} />
-
-      {clock.timed && !clock.started ? (
-        <PreviewStartGate durationSeconds={data.durationSeconds ?? 0} onStart={clock.start} />
-      ) : data.challenges.length === 0 ? (
+      {challenges.length === 0 ? (
         <p className="panel p-6 text-center text-[14px] text-ink-dim">
           No challenges are attached to this round yet, so there is nothing to preview.
         </p>
-      ) : data.type === 'MCQ' ? (
-        <McqPreview preview={data} />
-      ) : (
+      ) : view === null ? (
         <>
-          {data.challenges.length > 1 && (
-            <nav aria-label="Problems" className="mb-5 flex flex-wrap gap-2">
-              {data.challenges.map((entry, index) => (
+          <RoundRules round={data} kinds={kinds} />
+          <PreviewNotice />
+          <div className="mt-4">
+            <RoundManifest
+              entries={entries}
+              parts={parts}
+              onOpen={setView}
+              progress={{ answered: Object.keys(answers).length, total: questions.length }}
+              submitted={submitted}
+            />
+          </div>
+        </>
+      ) : view.kind === 'questions' ? (
+        <>
+          <BackToRound onBack={() => setView(null)} />
+          {/* Gated on THIS part's clock, which is what a participant meets:
+              they start the question set, not the round. */}
+          {clocks.durationOf('MCQ') && !clocks.startedAt('MCQ') ? (
+            <PreviewStartGate
+              segment="MCQ"
+              durationSeconds={clocks.durationOf('MCQ') ?? 0}
+              onStart={() => clocks.start('MCQ')}
+            />
+          ) : (
+        <>
+          <RoundRules round={data} kinds={['MCQ']} />
+          <McqPreview
+            preview={data}
+            challenges={questions}
+            answers={answers}
+            onAnswer={(challengeId, response) =>
+              setAnswers((previous) => ({ ...previous, [challengeId]: response }))
+            }
+          />
+        </>
+          )}
+        </>
+      ) : active ? (
+        <>
+          <BackToRound onBack={() => setView(null)} />
+          {clocks.durationOf(active.type) && !clocks.startedAt(active.type) ? (
+            <PreviewStartGate
+              segment={active.type}
+              durationSeconds={clocks.durationOf(active.type) ?? 0}
+              onStart={() => clocks.start(active.type)}
+            />
+          ) : (
+        <>
+          <RoundRules round={data} kinds={[active.type]} />
+
+          {/* The same nav the participant's workspace renders, with the same
+              noun and the same "only when there is more than one" rule. */}
+          {workspace && workspace !== 'mcq' && peers.length > 1 && (
+            <nav
+              aria-label={`${PROBLEM_NOUN[workspace]}s`}
+              className="mb-5 flex flex-wrap gap-2"
+            >
+              {peers.map((entry, index) => (
                 <Button
                   key={entry.id}
                   size="sm"
-                  variant={active?.id === entry.id ? 'primary' : 'secondary'}
-                  onClick={() => setActiveId(entry.id)}
+                  variant={active.id === entry.id ? 'primary' : 'secondary'}
+                  onClick={() => setView({ kind: 'problem', id: entry.id, type: entry.type })}
                 >
-                  Problem {index + 1}
+                  {PROBLEM_NOUN[workspace]} {index + 1}
                 </Button>
               ))}
             </nav>
           )}
 
-          {active && (
-            // Keyed so switching problems resets the editor rather than
-            // carrying one problem's code into another.
-            <CodePreview
-              key={`${active.id}:${me?.id ?? 'anon'}`}
-              preview={data}
-              challenge={active}
-              remainingMs={clock.remainingMs}
-              timeLabel={clock.started && clock.remainingMs ? clock.label : null}
-            />
+          {/* Keyed so switching problems resets the editor rather than
+              carrying one problem's code into another. */}
+          <CodePreview
+            key={`${active.id}:${me?.id ?? 'anon'}`}
+            preview={data}
+            challenge={active}
+            // This part's clock, not the round's. Only the running part has a
+            // countdown, so auto-submit fires against the right one.
+            remainingMs={clocks.running === active.type ? clocks.remainingMs : null}
+            timeLabel={
+              clocks.running === active.type && clocks.remainingMs ? clocks.label : null
+            }
+            graded={graded[active.id] ?? null}
+            onGraded={(challengeId, result) =>
+              setGraded((previous) => ({ ...previous, [challengeId]: result }))
+            }
+          />
+        </>
           )}
         </>
-      )}
+      ) : null}
     </>
   );
 }

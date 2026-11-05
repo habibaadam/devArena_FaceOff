@@ -29,12 +29,23 @@
  */
 import { PrismaClient, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { MAX_TEAM_SIZE } from '../src/teams/team-size';
 
 const prisma = new PrismaClient();
 
 const DEV_PASSWORD = 'Competition2026';
 const EMAIL_DOMAIN = 'dummy.devarena.test';
 const CODE_PREFIX = 'DUMMY-';
+
+/// Teams taking part in a competition.
+///
+/// Inlined rather than imported from src/: a seed script that reaches into
+/// application internals breaks whenever they move. It mirrors
+/// `teamsInCompetition` in src/teams/team-scope.ts — a team takes part when one
+/// of its members has enrolled.
+const inCompetition = (competitionId: string) => ({
+  members: { some: { user: { participations: { some: { competitionId } } } } },
+});
 
 /// Named for an arena draw rather than generically, so a screenshot of the
 /// pairing screen reads like a real card instead of "Team 1 vs Team 2".
@@ -128,7 +139,7 @@ function assertSeedable(): void {
 async function findCompetition(key: string) {
   const competition = await prisma.competition.findFirst({
     where: { OR: [{ slug: key }, ...(/^[0-9a-f-]{36}$/i.test(key) ? [{ id: key }] : [])] },
-    select: { id: true, name: true, slug: true, maxTeamSize: true },
+    select: { id: true, name: true, slug: true },
   });
   if (!competition) {
     console.error(`No competition matches "${key}". Pass a slug or an id.`);
@@ -151,7 +162,6 @@ async function list(): Promise<void> {
       slug: true,
       name: true,
       state: true,
-      _count: { select: { teams: true } },
     },
   });
 
@@ -162,17 +172,19 @@ async function list(): Promise<void> {
 
   console.log('');
   for (const competition of competitions) {
-    const dummies = await prisma.team.count({
-      where: { competitionId: competition.id, code: { startsWith: CODE_PREFIX } },
-    });
+    // Two counts rather than a `_count` on the competition: teams are not a
+    // relation of a competition any more, they are derived from enrolment.
+    const [teams, dummies] = await Promise.all([
+      prisma.team.count({ where: inCompetition(competition.id) }),
+      prisma.team.count({
+        where: { ...inCompetition(competition.id), code: { startsWith: CODE_PREFIX } },
+      }),
+    ]);
     console.log(`${competition.name}`);
     console.log(`  id     ${competition.id}`);
     console.log(`  slug   ${competition.slug}`);
     console.log(`  state  ${competition.state}`);
-    console.log(
-      `  teams  ${competition._count.teams}` +
-        (dummies > 0 ? ` (${dummies} dummy)` : ''),
-    );
+    console.log(`  teams  ${teams}` + (dummies > 0 ? ` (${dummies} dummy)` : ''));
     console.log('');
   }
   console.log('The id is the one in the organizer console URL:');
@@ -181,7 +193,7 @@ async function list(): Promise<void> {
 
 async function remove(competitionId: string): Promise<void> {
   const teams = await prisma.team.findMany({
-    where: { competitionId, code: { startsWith: CODE_PREFIX } },
+    where: { ...inCompetition(competitionId), code: { startsWith: CODE_PREFIX } },
     select: { id: true, name: true },
   });
   if (teams.length === 0) {
@@ -219,7 +231,10 @@ async function main(): Promise<void> {
   }
 
   const teamCount = count('teams', 8, TEAM_NAMES.length);
-  const perTeam = count('members', 3, competition.maxTeamSize ?? 4);
+  // Capped by the platform ceiling, not by the competition. maxTeamSize is
+  // retired, and seeding past MAX_TEAM_SIZE produced teams the app would then
+  // refuse to let anyone join.
+  const perTeam = count('members', 3, MAX_TEAM_SIZE);
   const passwordHash = await bcrypt.hash(DEV_PASSWORD, 12);
 
   for (let t = 0; t < teamCount; t += 1) {
@@ -247,15 +262,14 @@ async function main(): Promise<void> {
       );
     }
 
+    // Keyed on the name alone, which is now unique platform-wide. Seeding a
+    // second competition therefore reuses these same teams rather than making
+    // a parallel set — which is the point of teams carrying across
+    // competitions, and worth seeing in the seed data.
     const team = await prisma.team.upsert({
-      where: { competitionId_name: { competitionId: competition.id, name } },
+      where: { name },
       update: {},
-      create: {
-        competitionId: competition.id,
-        name,
-        code,
-        captainId: members[0].id,
-      },
+      create: { name, code, captainId: members[0].id },
       select: { id: true },
     });
 
@@ -263,18 +277,26 @@ async function main(): Promise<void> {
       await prisma.teamMember.upsert({
         where: { teamId_userId: { teamId: team.id, userId: member.id } },
         update: {},
-        create: {
-          teamId: team.id,
-          userId: member.id,
-          competitionId: competition.id,
+        create: { teamId: team.id, userId: member.id },
+      });
+
+      // Enrolment, which this script never did: a team belonged to a
+      // competition by column, so its members did not have to have entered.
+      // Taking part is now derived from enrolment, so without this the dummy
+      // teams would not appear in the competition at all.
+      await prisma.competitionParticipant.upsert({
+        where: {
+          competitionId_userId: { competitionId: competition.id, userId: member.id },
         },
+        update: {},
+        create: { competitionId: competition.id, userId: member.id },
       });
     }
 
     console.log(`  ${name.padEnd(20)} ${code}  ${perTeam} member(s)`);
   }
 
-  const total = await prisma.team.count({ where: { competitionId: competition.id } });
+  const total = await prisma.team.count({ where: inCompetition(competition.id) });
   console.log('');
   console.log(`${teamCount} dummy team(s) ready. ${total} team(s) in the competition in all.`);
   console.log(`Sign in as any member with the password ${DEV_PASSWORD}.`);
