@@ -6,6 +6,47 @@ serialises deploys against each other.
 
 ---
 
+## Before the FIRST deploy that uses this mechanism — do this, in this order
+
+The pending chain is **not additive**. `20261103090000_drop_round_type` drops
+`rounds.type`, and `20261103140000_global_teams` drops three `competitionId`
+columns — and `drop_round_type` runs **before** the migration most likely to
+fail. Prisma applies one migration per transaction, so an abort at
+`global_teams` leaves `rounds.type` already gone while the old container is
+still serving and still querying it. The general safety property of this
+pipeline ("a failed deploy, not an outage") does **not** hold for this
+particular set.
+
+So do not let `global_teams` fire.
+
+1. **Snapshot the database.** RDS console, or `aws rds
+   create-db-snapshot`. Once this chain applies, image rollback is not a
+   recovery path — see "Rolling back" below. The snapshot is the recovery path.
+
+2. **Resolve the multi-team users first**, so the guard has nothing to object to:
+
+   ```bash
+   psql "$DATABASE_URL" -f apps/api/prisma/diagnose-multi-team.sql
+   ```
+
+   Read `their_scores_for_this_team`: the team somebody actually competed for is
+   the one carrying their score events, and that is the membership to keep. This
+   column is trustworthy at this moment specifically — `global_teams` runs
+   before the backfill, so `score_events.teamId` has not yet been written to by
+   it. Where both sides read 0, keep the earlier `joinedAt`.
+
+   Then, one statement at a time, with the row in front of you:
+
+   ```sql
+   DELETE FROM team_members WHERE id = '<membership_id to drop>';
+   ```
+
+   Re-run the diagnostic until it returns no rows.
+
+3. **Check the compose environment** (next section), then deploy.
+
+---
+
 ## How a deploy runs now
 
 ```
@@ -46,11 +87,13 @@ The step fails and the old container is still serving. Nothing is on fire.
 
 ### 1. Read which migration, and why
 
-```bash
-docker compose logs --tail=120 api | sed -n '/applying migrations/,$p'
-```
+Open the failed **Tell the instance to pull and restart** step in the Actions
+run. The SSM output block holds Prisma's error. That is the only copy: the
+migrate container runs with `--rm`, so its logs are gone, and the serving
+container no longer migrates and never had them. (`get-command-invocation`
+truncates around 24 KB, so read it promptly.)
 
-Or ask the database, which is authoritative:
+Then ask the database, which is authoritative:
 
 ```sql
 SELECT migration_name, started_at, finished_at, rolled_back_at, logs
@@ -112,11 +155,32 @@ On the box, point the `api` service at that SHA tag and `docker compose up -d ap
 **`latest` keeps resolving to the newest image**, so a plain `pull` will fetch
 the broken one again.
 
-A rollback puts old code against a database the new migrations may already have
-changed. Prisma migrations here are additive — new nullable columns, new tables
-— so old code ignores what it does not know about. That holds for the current
-set; it is not a general guarantee, and a migration that drops or renames a
-column breaks it. Check before relying on it.
+**A rollback is only available while the pending chain has NOT been applied.**
+
+Rolling back puts old code against whatever schema the database now has. That is
+survivable when every migration in flight is additive — new nullable columns,
+new tables — because old code ignores what it does not know about. It is not
+survivable for the current chain, which drops `rounds.type`, `teams.competitionId`,
+`team_members.competitionId` and `team_join_requests.competitionId`. Prisma
+Client issues explicit column lists, so old code hitting `rounds` after
+`drop_round_type` gets `column rounds.type does not exist` on every query.
+
+So:
+
+| Situation | Recovery |
+|---|---|
+| Deploy failed **before** migrations applied | Roll back the image by SHA tag. Safe |
+| Migrations applied, container will not start | **Not** image rollback. Fix forward, or restore the snapshot you took |
+| Migrations aborted mid-chain | Earlier ones are applied. See "If the chain stopped partway" — and note the old container may now be degraded |
+
+Check `_prisma_migrations` before choosing. Guessing here is how one outage
+becomes two.
+
+**After any aborted deploy, re-pin the compose file to the previous SHA tag.**
+The abort happens after `docker compose pull`, so the broken `latest` is sitting
+on the box, and the `docker image prune` never ran. Any later `docker compose up
+-d api` — by you, or by a boot-time unit — would start the new code against a
+half-migrated schema, and that one would be serving.
 
 ---
 
@@ -137,8 +201,13 @@ the deploy that applies them:
   case the repair cannot detect: a team that existed at the time but whose
   roster has changed since.
 
-Before that deploy, run this read-only count against production and record it
-here. It is how many attributions the last migration will clear:
+Two numbers, because one of them is created during the same deploy. Run both
+read-only against production before deploying, and record them here.
+
+**A — attributions already in settled competitions.** Likely 0 on production,
+because the backfill that creates them has not run there yet. This on its own
+is NOT the answer, which is the trap: it reads 0 and looks like nothing will
+happen.
 
 ```sql
 SELECT count(*) FROM score_events se
@@ -146,5 +215,35 @@ JOIN competitions c ON c.id = se."competitionId"
 WHERE se."teamId" IS NOT NULL AND c.state IN ('COMPLETED','ARCHIVED');
 ```
 
-Production count on «date»: «record it here before deploying».
-On Aiven dev this was 8 before the repair and 0 after.
+**B — what the backfill will add there, earlier in the same deploy.** This is
+the number that matters. It is a valid forecast because by the time the backfill
+runs, `global_teams` has made `team_members.userId` unique, so each person
+matches one team:
+
+```sql
+SELECT count(*) FROM score_events se
+JOIN competitions c  ON c.id = se."competitionId"
+JOIN rounds r        ON r.id = se."roundId"
+JOIN team_members tm ON tm."userId" = se."userId"
+WHERE se."teamId" IS NULL
+  AND r."participationMode" <> 'INDIVIDUAL'
+  AND c.state IN ('COMPLETED','ARCHIVED');
+```
+
+`A + B` is how many attributions the clear migration will remove. Every one is
+copied to `score_event_team_attribution_cleared_20261106` first, so the decision
+is reversible — see that migration's header for the restore statement.
+
+Production, «date»: A = «…», B = «…».
+On Aiven dev: A was 0 before the backfill and 8 after; B forecasts the 8.
+
+### What the user will see afterwards
+
+Every COMPLETED and ARCHIVED competition's **team** board goes empty, and reads
+"No team standings for this competition." The individual board is untouched and
+still shows exactly what each person scored.
+
+Matchup cards in those competitions are stored rows and will render **0–0**,
+because they sum the attributions that were just cleared. That is a known
+consequence, not a separate bug; if it matters, hide fixtures for a settled
+competition with no attributed scores before deploying.

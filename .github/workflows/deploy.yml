@@ -69,52 +69,85 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: |
-          # The ORDER is the safety property, not a preference: pull the new
-          # image, run its migrations with it, and only then replace the
-          # serving container. `set -e` is the first command, so a migration
-          # that cannot apply aborts the script before `up -d` and the old
-          # container keeps answering -- a failed deploy instead of an outage.
-          # The STATUS check below then fails the step.
+          # The command list is a literal heredoc rather than JSON inlined into
+          # YAML: the host assertions below need nested quotes, and hand-escaping
+          # them through two layers is how a deploy script acquires a bug that
+          # only shows up in production.
+          #
+          # AWS-RunShellScript joins the array into one script, so `set -eu` on
+          # the first line governs all of it and shell variables persist across
+          # elements.
+          #
+          # The ORDER is the safety property: pull the new image, migrate with
+          # it, and only then replace the serving container. A migration that
+          # cannot apply aborts before `up -d` and the old container keeps
+          # answering -- a failed deploy instead of an outage.
+          cat > /tmp/deploy-cmds.json <<'JSON'
+          {"commands":[
+            "set -eu",
+            "set -o pipefail",
+            "cd /opt/faceoff",
+            "aws ecr get-login-password --region AWS_REGION_PLACEHOLDER | docker login --username AWS --password-stdin ECR_PLACEHOLDER",
+            "docker compose pull api",
+            "RUN_HOST=$(docker compose run --rm -T --no-deps api node -e 'process.stdout.write(new URL(process.env.DATABASE_URL).host)')",
+            "SVC_HOST=$(docker compose exec -T api node -e 'process.stdout.write(new URL(process.env.DATABASE_URL).host)' 2>/dev/null || echo SKIP)",
+            "test -n \"$RUN_HOST\"",
+            "[ \"$SVC_HOST\" = SKIP ] || [ \"$RUN_HOST\" = \"$SVC_HOST\" ]",
+            "echo migrating $RUN_HOST",
+            "docker compose run --rm -T --no-deps api node node_modules/prisma/build/index.js migrate deploy",
+            "docker compose run --rm -T --no-deps api node node_modules/prisma/build/index.js migrate status",
+            "docker compose up -d api",
+            "docker image prune -f"
+          ]}
+          JSON
+          sed -i "s|AWS_REGION_PLACEHOLDER|${{ vars.AWS_REGION }}|; s|ECR_PLACEHOLDER|${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com|" /tmp/deploy-cmds.json
+
           CMD_ID=$(aws ssm send-command \
             --instance-ids "${{ vars.INSTANCE_ID }}" \
             --document-name "AWS-RunShellScript" \
             --comment "deploy $SHA" \
-            --parameters 'commands=[
-              "set -e",
-              "cd /opt/faceoff",
-              "aws ecr get-login-password --region ${{ vars.AWS_REGION }} | docker login --username AWS --password-stdin ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com",
-              "docker compose pull api",
-              "docker compose run --rm api node node_modules/prisma/build/index.js migrate deploy",
-              "docker compose up -d api",
-              "docker image prune -f"
-            ]' \
+            --parameters file:///tmp/deploy-cmds.json \
             --query "Command.CommandId" --output text)
 
           echo "SSM command $CMD_ID"
-          aws ssm wait command-executed \
-            --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" || true
+
+          # Polled rather than `aws ssm wait command-executed`, which caps at
+          # 5s x 20 attempts. Pulling a ~700MB image, waiting for the database,
+          # and running migrations goes past 100s easily -- and on waiter
+          # timeout the status reads InProgress and the step fails while the
+          # rollout is still succeeding on the box. A deploy that reports red
+          # when it is going green is worse than a slow one: the operator's
+          # next move is a rollback.
+          for i in $(seq 1 120); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in
+              Pending|InProgress|Delayed) sleep 5 ;;
+              *) break ;;
+            esac
+          done
 
           aws ssm get-command-invocation \
             --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" \
             --query "{Status:Status,Code:ResponseCode,Out:StandardOutputContent,Err:StandardErrorContent}" --output json
 
-          # Without this the step passes whatever happened on the box: the wait is
-          # followed by `|| true`, and get-command-invocation exits 0 while merely
-          # *reporting* a failure. A deploy that never ran would go green, and the
-          # health check below would confirm it by talking to the OLD container.
-          STATUS=$(aws ssm get-command-invocation \
-            --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" \
-            --query Status --output text)
+          # The one-off migrate container is --rm, so this SSM output is the
+          # only surviving copy of Prisma's error. Read it here, not in
+          # `docker compose logs`.
           if [ "$STATUS" != "Success" ]; then
-            echo "::error::SSM command finished as $STATUS. ResponseCode -1 with no output means"
-            echo "::error::the agent never ran it; check: aws ssm describe-instance-information"
+            echo "::error::SSM command finished as $STATUS. The output above holds the reason."
+            echo "::error::ResponseCode -1 with no output means the agent never ran it;"
+            echo "::error::check: aws ssm describe-instance-information"
             exit 1
           fi
 
       - name: Confirm it came back up
         run: |
-          # The entrypoint waits for the database and runs migrations first, so
-          # give it room before deciding the deploy failed.
+          # Migrations already ran, in the step above. The entrypoint only waits
+          # for the database now, so this is the container starting, not a
+          # migration -- but give it room anyway: the wait loop allows 30
+          # attempts at 4s before it gives up.
           for i in $(seq 1 30); do
             if curl -fsS "https://api.akwannya-hub.org/health/live" > /dev/null; then
               echo "api is live"; exit 0
