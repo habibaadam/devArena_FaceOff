@@ -25,7 +25,7 @@ done
 # The deploy now runs `migrate deploy` as its own step, against this same image,
 # BEFORE the serving container is replaced. A migration that cannot apply fails
 # the deploy while the old container is still serving. See
-# .github/workflows/deploy.yml and docs/deploy-migration-runbook.md.
+# .github/workflows/deploy.yml and infra/DEPLOY-RUNBOOK.md.
 #
 # The database wait above stays: the API needs its database at start either way,
 # and a slow database must remain a wait rather than become a crash.

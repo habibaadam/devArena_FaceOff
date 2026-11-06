@@ -18,3 +18,8 @@ jobs:
       # Tests were never run in CI, so a broken one could merge unnoticed. The
       # root script covers both apps/api and apps/web.
       - run: pnpm test
+      # The command the IMAGE runs, and the only one using tsconfig.build.json
+      # -- which sets rootDir: src and excludes specs and prisma, so it can
+      # disagree with `pnpm typecheck` above. A merge artifact that broke
+      # `nest build` reached the registry because nothing here ran it.
+      - run: pnpm --filter api build
