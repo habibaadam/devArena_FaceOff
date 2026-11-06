@@ -214,9 +214,19 @@ function TeamBoard({ competitionId }: { competitionId: string }) {
   if (!data) return null;
 
   if (data.rows.length === 0) {
+    const settled =
+      data.competition.state === 'COMPLETED' || data.competition.state === 'ARCHIVED';
+
     return (
       <div className="panel p-6 sm:p-10 text-center text-[14px] text-ink-dim">
-        No teams have been created for this competition yet.
+        {settled
+          ? // A settled competition can have had teams and still show none:
+            // attribution was cleared from finished competitions because a
+            // backfill had written it from rosters recorded after the fact.
+            // Saying "no teams were created" would be a plain untruth on a
+            // competition whose teams people remember playing in.
+            'No team standings for this competition.'
+          : 'No teams have been created for this competition yet.'}
       </div>
     );
   }

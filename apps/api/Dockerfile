@@ -47,8 +47,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #   1. bcrypt is a compiled addon. Copying the tree that was just built on this
 #      exact base image avoids rebuilding it, and avoids the class of bug where
 #      the runtime image silently gets a different binary.
-#   2. `prisma migrate deploy` runs at container start (see docker-entrypoint.sh),
-#      and the Prisma CLI is a devDependency. A --prod install would drop it.
+#   2. `prisma migrate deploy` runs from THIS image, as its own deploy step
+#      before the serving container is replaced (.github/workflows/deploy.yml),
+#      and the Prisma CLI is a devDependency. A --prod install would drop it
+#      and the migrate step would fail with the old container already gone.
+#      It no longer runs at container start -- see docker-entrypoint.sh for why.
 # The cost is image size (~700 MB). For a single long-lived service on an
 # instance we already own, that is the cheaper trade than a fragile install.
 COPY --from=build /repo/node_modules ./node_modules
