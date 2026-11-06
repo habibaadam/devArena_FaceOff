@@ -14,8 +14,21 @@ until node -e "const{PrismaClient}=require('@prisma/client');new PrismaClient().
   sleep 4
 done
 
-echo "[entrypoint] applying migrations"
-node node_modules/prisma/build/index.js migrate deploy
+# Migrations deliberately do NOT run here.
+#
+# They used to, on this line, before the API bound a port -- and with `set -e`
+# a migration that could not apply exited the container instead of serving.
+# `docker compose up -d api` has already replaced the old container by then, so
+# a refused migration was a total outage with nothing left answering: 502 until
+# someone rolled the image back by hand.
+#
+# The deploy now runs `migrate deploy` as its own step, against this same image,
+# BEFORE the serving container is replaced. A migration that cannot apply fails
+# the deploy while the old container is still serving. See
+# .github/workflows/deploy.yml and docs/deploy-migration-runbook.md.
+#
+# The database wait above stays: the API needs its database at start either way,
+# and a slow database must remain a wait rather than become a crash.
 
 echo "[entrypoint] starting api"
 exec "$@"
