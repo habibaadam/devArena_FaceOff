@@ -78,6 +78,13 @@ jobs:
           # the first line governs all of it and shell variables persist across
           # elements.
           #
+          # The probe uses --entrypoint node, bypassing docker-entrypoint.sh,
+          # for the same reason `exec` does: both sides of the comparison must
+          # see the same thing. Through the entrypoint it captured that script's
+          # progress lines as well as the host, so the two could never be equal
+          # -- and the mismatch aborted the deploy with its reason sealed inside
+          # a shell variable. Both checks now print what they saw.
+          #
           # The ORDER is the safety property: pull the new image, migrate with
           # it, and only then replace the serving container. A migration that
           # cannot apply aborts before `up -d` and the old container keeps
@@ -89,10 +96,10 @@ jobs:
             "cd /opt/faceoff",
             "aws ecr get-login-password --region AWS_REGION_PLACEHOLDER | docker login --username AWS --password-stdin ECR_PLACEHOLDER",
             "docker compose pull api",
-            "RUN_HOST=$(docker compose run --rm -T --no-deps api node -e 'process.stdout.write(new URL(process.env.DATABASE_URL).host)')",
+            "RUN_HOST=$(docker compose run --rm -T --no-deps --entrypoint node api -e 'process.stdout.write(new URL(process.env.DATABASE_URL).host)')",
             "SVC_HOST=$(docker compose exec -T api node -e 'process.stdout.write(new URL(process.env.DATABASE_URL).host)' 2>/dev/null || echo SKIP)",
-            "test -n \"$RUN_HOST\"",
-            "[ \"$SVC_HOST\" = SKIP ] || [ \"$RUN_HOST\" = \"$SVC_HOST\" ]",
+            "test -n \"$RUN_HOST\" || { echo \"the migrate container has no DATABASE_URL; it would migrate nothing\"; exit 1; }",
+            "if [ \"$SVC_HOST\" != SKIP ] && [ \"$RUN_HOST\" != \"$SVC_HOST\" ]; then echo \"would migrate against the wrong database: run=[$RUN_HOST] service=[$SVC_HOST]\"; exit 1; fi",
             "echo migrating $RUN_HOST",
             "docker compose run --rm -T --no-deps api node node_modules/prisma/build/index.js migrate deploy",
             "docker compose run --rm -T --no-deps api node node_modules/prisma/build/index.js migrate status",
