@@ -33,3 +33,23 @@ export function countByKey(rows: readonly { type: string; title: string }[]) {
   }
   return counts;
 }
+
+/// Whether an imported draft is already in the library.
+///
+/// The type is half the key, so a debugging question and a coding challenge may
+/// share a title without either duplicating the other. The coding importer's
+/// own check hardcoded `'CODING'` for every draft, which meant that once
+/// debugging questions imported through the same screen, any debugging question
+/// whose title matched a coding challenge was reported as already present and
+/// skipped — created nowhere, reported as nothing wrong.
+///
+/// Extracted from the review screen's `useMemo` so the rule has a test. Inline
+/// in a component it had none, and the type argument was wrong for a year of
+/// nobody noticing because no debugging question had ever reached it.
+export function alreadyInLibrary(
+  counts: ReadonlyMap<string, number>,
+  draft: { debugging: boolean; title: string | null | undefined },
+): boolean {
+  if (!draft.title) return false;
+  return counts.has(libraryKey(draft.debugging ? 'DEBUGGING' : 'CODING', draft.title));
+}
