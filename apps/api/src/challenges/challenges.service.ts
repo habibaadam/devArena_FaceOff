@@ -118,6 +118,15 @@ export class ChallengesService {
       );
     }
 
+    // Mirrors createCoding. Without a visible case the participant is shown no
+    // example of what the fixed program should print, and a debugging question
+    // has no statement or output format to fall back on either.
+    if (!dto.testCases.some((tc) => !tc.isHidden)) {
+      throw new BadRequestException(
+        'A debugging challenge needs at least one visible test case so participants can see the expected output',
+      );
+    }
+
     if (Object.keys(dto.brokenCode).length === 0) {
       throw new BadRequestException('Provide the broken code in at least one language');
     }
@@ -140,6 +149,7 @@ export class ChallengesService {
               ? new Prisma.Decimal(dto.cpuTimeLimit)
               : undefined,
             memoryLimitKb: dto.memoryLimitKb,
+            maxFileSizeKb: dto.maxFileSizeKb,
             testCases: {
               create: dto.testCases.map((tc, orderIndex) => ({
                 stdin: tc.stdin,
