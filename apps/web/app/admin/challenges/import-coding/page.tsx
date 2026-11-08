@@ -17,7 +17,7 @@ import { api, ApiError, apiUrl } from '@/lib/api';
 import { CATEGORY_OPTIONS, DIFFICULTIES, asOptions } from '@/lib/taxonomy';
 import { cn } from '@/lib/cn';
 import { patchDraft } from '@/lib/patch-draft';
-import { countByKey, libraryKey } from '@/lib/duplicates';
+import { alreadyInLibrary, countByKey } from '@/lib/duplicates';
 import { challengeRoute, codingBody, debuggingBody } from '@/lib/debugging-payload';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
@@ -288,7 +288,7 @@ function ImportCoding() {
   const alreadyHere = useMemo(() => {
     const counts = countByKey(library ?? []);
     return (draft: Draft) =>
-      Boolean(draft.prose?.title) && counts.has(libraryKey('CODING', draft.prose!.title!));
+      alreadyInLibrary(counts, { debugging: draft.debugging, title: draft.prose?.title });
   }, [library]);
 
   const importable = useMemo(
@@ -565,11 +565,30 @@ function QuestionCard({
   onVerify: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Held here rather than in the draft: a half-typed filename is not part of
+  // the question, and putting it in the draft would mark the draft edited.
+  const [newFileName, setNewFileName] = useState('');
   const prose = draft.prose;
   const code = draft.code;
 
   const setProse = (change: Partial<NonNullable<Draft['prose']>>) =>
     onPatch({ prose: prose ? { ...prose, ...change } : prose });
+
+  /// Bug report, failing output and context files are shown to the participant
+  /// but never run, so editing one does NOT invalidate the verdict. Only the
+  /// code and the test cases do, because only those change what was verified.
+  const setEvidence = (change: Partial<NonNullable<Draft['code']>>) => {
+    if (!code) return;
+    onPatch({ code: { ...code, ...change } }, false);
+  };
+
+  const setContextFile = (name: string, contents: string | null) => {
+    if (!code) return;
+    const next = { ...(code.contextFiles ?? {}) };
+    if (contents === null) delete next[name];
+    else next[name] = contents;
+    setEvidence({ contextFiles: next });
+  };
 
   const setCase = (i: number, change: Partial<SidecarCase>) => {
     if (!code) return;
@@ -667,27 +686,106 @@ function QuestionCard({
               />
             </div>
 
-            <TextAreaField
-              label="Statement"
-              className="min-h-28"
-              value={prose?.statement ?? ''}
-              onChange={(e) => setProse({ statement: e.target.value })}
-            />
+            {draft.debugging ? (
+              <div className="space-y-4 border-t border-line pt-4">
+                <p className="font-mono text-[10px] uppercase tracking-[0.13em] text-ink-faint">
+                  The evidence · what the participant gets in place of a statement
+                </p>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <TextAreaField
-                label="Input format"
-                className="min-h-20 font-mono text-[12.5px]"
-                value={prose?.inputFormat ?? ''}
-                onChange={(e) => setProse({ inputFormat: e.target.value })}
-              />
-              <TextAreaField
-                label="Output format"
-                className="min-h-20 font-mono text-[12.5px]"
-                value={prose?.outputFormat ?? ''}
-                onChange={(e) => setProse({ outputFormat: e.target.value })}
-              />
-            </div>
+                <TextAreaField
+                  label="Bug report"
+                  className="min-h-24"
+                  value={code?.bugReport ?? ''}
+                  onChange={(e) => setEvidence({ bugReport: e.target.value })}
+                />
+
+                <TextAreaField
+                  label="Failing test output"
+                  className="min-h-24 font-mono text-[12.5px]"
+                  value={code?.failingTestOutput ?? ''}
+                  onChange={(e) => setEvidence({ failingTestOutput: e.target.value })}
+                />
+
+                <div className="border-t border-line pt-4">
+                  <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.13em] text-ink-faint">
+                    Context files · read-only, shown beside the bug
+                  </p>
+                  <div className="space-y-2">
+                    {Object.entries(code?.contextFiles ?? {}).map(([name, contents]) => (
+                      <div key={name} className="border border-line">
+                        <p className="flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5">
+                          <span className="font-mono text-[11px] text-ink-dim">{name}</span>
+                          <span className="ml-auto">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setContextFile(name, null)}
+                            >
+                              Remove
+                            </Button>
+                          </span>
+                        </p>
+                        <div className="p-2">
+                          <TextAreaField
+                            label=""
+                            className="min-h-20 font-mono text-[12.5px]"
+                            value={contents}
+                            onChange={(e) => setContextFile(name, e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const name = newFileName.trim();
+                        if (name) {
+                          setContextFile(name, '');
+                          setNewFileName('');
+                        }
+                      }}
+                    >
+                      Add a file
+                    </Button>
+                    <span className="ml-2 inline-block w-48 align-middle">
+                      <Field
+                        label=""
+                        placeholder="RULES.md"
+                        value={newFileName}
+                        onChange={(e) => setNewFileName(e.target.value)}
+                      />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <TextAreaField
+                  label="Statement"
+                  className="min-h-28"
+                  value={prose?.statement ?? ''}
+                  onChange={(e) => setProse({ statement: e.target.value })}
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextAreaField
+                    label="Input format"
+                    className="min-h-20 font-mono text-[12.5px]"
+                    value={prose?.inputFormat ?? ''}
+                    onChange={(e) => setProse({ inputFormat: e.target.value })}
+                  />
+                  <TextAreaField
+                    label="Output format"
+                    className="min-h-20 font-mono text-[12.5px]"
+                    value={prose?.outputFormat ?? ''}
+                    onChange={(e) => setProse({ outputFormat: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
 
             {code && (
               <div>
