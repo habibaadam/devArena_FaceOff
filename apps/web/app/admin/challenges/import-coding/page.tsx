@@ -19,6 +19,12 @@ import { cn } from '@/lib/cn';
 import { patchDraft } from '@/lib/patch-draft';
 import { alreadyInLibrary, countByKey } from '@/lib/duplicates';
 import { challengeRoute, codingBody, debuggingBody } from '@/lib/debugging-payload';
+import {
+  codingVerdict,
+  debuggingVerdict,
+  type DryRunOutcome,
+  type Verdict,
+} from '@/lib/verdict';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
 /// of code.
@@ -115,23 +121,6 @@ interface Preview {
   summary: { found: number; ready: number; needingAttention: number; skippedLines: number };
 }
 
-type DryRun =
-  | { available: true; results: { index: number; passed: boolean; outcome: string }[] }
-  | { available: false; reason: string };
-
-/// Whether a question has been proven to work.
-///
-/// `unavailable` is deliberately distinct from `failed`: Judge0 does not run
-/// locally and the tunnel can drop, so "could not check" must not read as "this
-/// question is broken". Import is allowed on `unavailable` and refused on
-/// `failed`.
-type Verdict =
-  | { state: 'unverified' }
-  | { state: 'verifying' }
-  | { state: 'passed'; passed: number; total: number }
-  | { state: 'failed'; passed: number; total: number; firstFailure: string }
-  | { state: 'unavailable'; reason: string };
-
 /// A draft is the editable working copy. Everything on the review screen may be
 /// changed before import, because there is no way to change it afterwards.
 interface Draft extends Joined {
@@ -217,47 +206,51 @@ function ImportCoding() {
   const verify = async (index: number) => {
     const draft = drafts[index];
     const language = draft.languages[0];
-    const source = draft.code?.referenceSolution?.[language];
+    const fix = draft.code?.referenceSolution?.[language];
 
-    if (!draft.code || !language || !source) {
+    if (!draft.code || !language || !fix) {
       patch(index, {
         verdict: { state: 'unavailable', reason: 'No reference solution to run.' },
       });
       return;
     }
 
+    // A debugging question needs its BROKEN code run as well. Proving the fix
+    // works says nothing about whether there is a bug to find: starter code
+    // that happens to pass every case hands full marks to anyone who submits it
+    // untouched, which is the one failure a reviewer cannot see by reading.
+    const broken = draft.debugging ? draft.code.starterCode?.[language] : undefined;
+    if (draft.debugging && !broken) {
+      patch(index, {
+        verdict: { state: 'unavailable', reason: 'No broken code to run.' },
+      });
+      return;
+    }
+
     patch(index, { verdict: { state: 'verifying' } });
 
-    try {
-      const result = await api<DryRun>('/execution/dry-run', {
+    const testCases = draft.code.testCases.map((c) => ({
+      stdin: c.stdin,
+      expectedOutput: c.expectedOutput,
+    }));
+    const limits = draft.code.limits ?? {};
+    const dryRun = (sourceCode: string) =>
+      api<DryRunOutcome>('/execution/dry-run', {
         method: 'POST',
-        body: {
-          language,
-          sourceCode: source,
-          testCases: draft.code.testCases.map((c) => ({
-            stdin: c.stdin,
-            expectedOutput: c.expectedOutput,
-          })),
-          ...(draft.code.limits ?? {}),
-        },
+        body: { language, sourceCode, testCases, ...limits },
       });
 
-      if (!result.available) {
-        patch(index, { verdict: { state: 'unavailable', reason: result.reason } });
+    try {
+      const fixedRun = await dryRun(fix);
+
+      // Short-circuit when the judge is already unreachable: the second call
+      // would spend another of 20 a minute to learn the same thing.
+      if (!broken || !fixedRun.available) {
+        patch(index, { verdict: codingVerdict(fixedRun) });
         return;
       }
 
-      const failures = result.results.filter((r) => !r.passed);
-      patch(index, {
-        verdict: failures.length
-          ? {
-              state: 'failed',
-              passed: result.results.length - failures.length,
-              total: result.results.length,
-              firstFailure: `case ${failures[0].index + 1}: ${failures[0].outcome}`,
-            }
-          : { state: 'passed', passed: result.results.length, total: result.results.length },
-      });
+      patch(index, { verdict: debuggingVerdict(fixedRun, await dryRun(broken)) });
     } catch (error) {
       patch(index, {
         verdict: {
@@ -270,7 +263,9 @@ function ImportCoding() {
 
   const verifyAll = async () => {
     // Sequential, like the create loop: each verification is a batch of Judge0
-    // submissions, and the endpoint is throttled to 20 a minute.
+    // submissions, and the endpoint is throttled to 20 a minute. A debugging
+    // question spends two of those twenty, because its broken code is run as
+    // well, so a batch of debugging drafts gets through half as many per minute.
     for (let i = 0; i < drafts.length; i += 1) {
       if (drafts[i].verdict.state === 'passed') continue;
       await verify(i);
@@ -548,6 +543,8 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
     return <Badge tone="success">Verified · {verdict.passed} of {verdict.total}</Badge>;
   if (verdict.state === 'failed')
     return <Badge tone="danger">Failed · {verdict.passed} of {verdict.total}</Badge>;
+  if (verdict.state === 'bug-absent')
+    return <Badge tone="danger">No bug · broken code passes all {verdict.total}</Badge>;
   if (verdict.state === 'unavailable') return <Badge tone="warn">Not checked</Badge>;
   return <Badge tone="neutral">Unverified</Badge>;
 }
