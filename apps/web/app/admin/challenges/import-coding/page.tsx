@@ -18,6 +18,7 @@ import { CATEGORY_OPTIONS, DIFFICULTIES, asOptions } from '@/lib/taxonomy';
 import { cn } from '@/lib/cn';
 import { patchDraft } from '@/lib/patch-draft';
 import { countByKey, libraryKey } from '@/lib/duplicates';
+import { challengeRoute, codingBody, debuggingBody } from '@/lib/debugging-payload';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
 /// of code.
@@ -100,6 +101,7 @@ interface Joined {
     testCases: SidecarCase[];
     bugReport?: string;
     failingTestOutput?: string;
+    contextFiles?: Record<string, string>;
   } | null;
   category: string | null;
   difficulty: string | null;
@@ -318,29 +320,17 @@ function ImportCoding() {
       // rate limiter would reject a burst of parallel creates.
       for (const draft of importable) {
         try {
-          await api('/challenges/coding', {
+          // A debugging question and a coding question arrive in the same two
+          // files and differ only by the presence of a bug report, but they are
+          // created through different endpoints under different field names.
+          // Posting every draft to /challenges/coding created debugging
+          // questions as coding challenges and silently discarded the bug
+          // report, the failing output and the context files.
+          await api(challengeRoute(draft), {
             method: 'POST',
-            body: {
-              title: draft.prose?.title,
-              category: draft.category,
-              difficulty: draft.difficulty,
-              points: draft.prose?.points,
-              ...(competitionId ? { competitionId } : {}),
-              statement: draft.prose?.statement,
-              ...(draft.prose?.inputFormat ? { inputFormat: draft.prose.inputFormat } : {}),
-              ...(draft.prose?.outputFormat ? { outputFormat: draft.prose.outputFormat } : {}),
-              ...(draft.prose?.constraints ? { constraints: draft.prose.constraints } : {}),
-              ...(draft.code && Object.keys(draft.code.starterCode).length > 0
-                ? { starterCode: draft.code.starterCode }
-                : {}),
-              ...(draft.code?.limits ?? {}),
-              testCases: draft.code?.testCases.map((c) => ({
-                stdin: c.stdin,
-                expectedOutput: c.expectedOutput,
-                isHidden: c.isHidden,
-                ...(c.weight ? { weight: c.weight } : {}),
-              })),
-            },
+            body: draft.debugging
+              ? debuggingBody(draft, competitionId)
+              : codingBody(draft, competitionId),
           });
           ok += 1;
           created.push(draft.index);
