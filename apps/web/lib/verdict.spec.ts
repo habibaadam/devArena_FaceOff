@@ -1,4 +1,12 @@
-import { codingVerdict, debuggingVerdict, type DryRunOutcome } from './verdict';
+import {
+  codingVerdict,
+  countUnavailable,
+  debuggingVerdict,
+  needsBrokenRun,
+  retryAfterMs,
+  type DryRunOutcome,
+  type Verdict,
+} from './verdict';
 
 const run = (...passed: boolean[]): DryRunOutcome => ({
   available: true,
@@ -74,5 +82,78 @@ describe('codingVerdict', () => {
 
   it('is unavailable when the judge is down', () => {
     expect(codingVerdict(down('no judge'))).toEqual({ state: 'unavailable', reason: 'no judge' });
+  });
+});
+
+describe('needsBrokenRun', () => {
+  // The defect this closes: the broken run used to be issued whenever the fixed
+  // run was merely *available*, including when it was FAILING. A throw on that
+  // second call (a 429, a dropped tunnel) landed in the catch as `unavailable`,
+  // which is importable -- so a question whose own reference solution provably
+  // fails its own tests could be created, and nothing in the challenges API can
+  // edit it afterwards.
+  it('is false when the fix failed, so a failing verdict is never overwritten', () => {
+    expect(needsBrokenRun(run(true, false), true)).toBe(false);
+  });
+
+  it('is false when the judge was unreachable for the fix', () => {
+    expect(needsBrokenRun(down('tunnel closed'), true)).toBe(false);
+  });
+
+  it('is false for a coding draft, which has no broken code', () => {
+    expect(needsBrokenRun(run(true, true), false)).toBe(false);
+  });
+
+  it('is true only when the fix passed and there is broken code to run', () => {
+    expect(needsBrokenRun(run(true, true), true)).toBe(true);
+  });
+
+  it('is false when the fix run came back with no cases', () => {
+    expect(needsBrokenRun(run(), true)).toBe(false);
+  });
+});
+
+describe('retryAfterMs', () => {
+  // 25 debugging drafts cost 50 dry-runs against a 20-a-minute limit, so a
+  // mid-batch 429 is the expected path for this bank, not an edge case. Each
+  // one used to be recorded as `unavailable`, which is importable -- so the bug
+  // gate silently did not run on most of the bank.
+  it('reads the Retry-After seconds off a 429', () => {
+    expect(retryAfterMs({ status: 429, retryAfterSeconds: 12 })).toBe(12_000);
+  });
+
+  it('falls back to a default wait when a 429 carries no Retry-After', () => {
+    expect(retryAfterMs({ status: 429 })).toBeGreaterThan(0);
+  });
+
+  it('is null for anything that is not a rate limit', () => {
+    expect(retryAfterMs({ status: 500 })).toBeNull();
+    expect(retryAfterMs(new Error('socket hang up'))).toBeNull();
+    expect(retryAfterMs(undefined)).toBeNull();
+  });
+
+  it('ignores a nonsensical Retry-After rather than waiting forever', () => {
+    expect(retryAfterMs({ status: 429, retryAfterSeconds: -1 })).toBeGreaterThan(0);
+    expect(retryAfterMs({ status: 429, retryAfterSeconds: 10_000 })).toBeLessThanOrEqual(60_000);
+  });
+});
+
+describe('countUnavailable', () => {
+  // The footer counted an unjudged draft as "ready to import". For a coding
+  // question `unavailable` means "we did not confirm the fix works"; for a
+  // debugging question it also means "we did not confirm a bug exists", and the
+  // organizer was never told the difference.
+  it('counts the verdicts that were never judged', () => {
+    const verdicts: Verdict[] = [
+      { state: 'passed', passed: 2, total: 2 },
+      { state: 'unavailable', reason: 'rate limited' },
+      { state: 'unavailable', reason: 'tunnel closed' },
+      { state: 'unverified' },
+    ];
+    expect(countUnavailable(verdicts)).toBe(2);
+  });
+
+  it('is zero when everything was judged', () => {
+    expect(countUnavailable([{ state: 'passed', passed: 1, total: 1 }])).toBe(0);
   });
 });
