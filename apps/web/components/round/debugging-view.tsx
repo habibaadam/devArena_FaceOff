@@ -131,7 +131,18 @@ export function DebuggingView({
               Exhibits · read only
             </p>
             {contextFiles.map(([name, content], index) => (
-              <details key={name} className="border-b border-line/60 last:border-0">
+              // The first exhibit is open. These used to be genuinely
+              // supplementary -- a file you consult if you want it -- but a
+              // debugging question has no statement field, so the first exhibit
+              // is now where the specification itself lives. Collapsed by
+              // default, a participant could sit looking at a bug report with
+              // no idea the rules they are being judged against are one click
+              // away, and nothing on screen says so.
+              <details
+                key={name}
+                open={index === 0}
+                className="border-b border-line/60 last:border-0"
+              >
                 <summary className="flex cursor-pointer items-center gap-2.5 px-4 py-2.5 font-mono text-[12.5px] text-ink-dim hover:text-ink">
                   <span className="border border-line-bright px-1.5 text-[9px] uppercase tracking-[0.1em] text-ink-faint">
                     EX {String.fromCharCode(65 + index)}
