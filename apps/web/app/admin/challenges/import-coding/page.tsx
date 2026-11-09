@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
@@ -29,6 +29,9 @@ import {
   type Verdict,
 } from '@/lib/verdict';
 import { contextFileNameError } from '@/lib/context-files';
+import { settleVerdict, verifiedInputs } from '@/lib/verified-inputs';
+import { createGate } from '@/lib/create-gate';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
 /// of code.
@@ -152,6 +155,12 @@ function ImportCoding() {
   const [verifyingAll, setVerifyingAll] = useState(false);
   const [summary, setSummary] = useState<Preview['summary'] | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  // Always the latest list. verify() is called from a closure created when the
+  // button was pressed, so reading `drafts` inside it meant a 25-draft pass
+  // checked draft 15 against whatever draft 15 looked like a minute earlier.
+  const draftsRef = useRef<Draft[]>([]);
+  draftsRef.current = drafts;
+  const [confirmingCreate, setConfirmingCreate] = useState(false);
 
   // Which competition this batch was written for. Filed on every question so a
   // bank of twenty-five can be found again; it does not stop another
@@ -209,7 +218,8 @@ function ImportCoding() {
     );
 
   const verify = async (index: number) => {
-    const draft = drafts[index];
+    const draft = draftsRef.current[index];
+    if (!draft) return;
     const language = draft.languages[0];
     const fix = draft.code?.referenceSolution?.[language];
 
@@ -233,6 +243,14 @@ function ImportCoding() {
     }
 
     patch(index, { verdict: { state: 'verifying' } });
+
+    // What is about to be run, remembered exactly. The wait below can last a
+    // full minute, and an edit in that window resets the card to unverified;
+    // the late result must not then write `passed` on top of code that was
+    // never run. See lib/verified-inputs.ts.
+    const fingerprint = verifiedInputs(draft);
+    const settle = (verdict: Verdict) =>
+      setDrafts((current) => settleVerdict(current, index, fingerprint, verdict));
 
     const testCases = draft.code.testCases.map((c) => ({
       stdin: c.stdin,
@@ -270,17 +288,15 @@ function ImportCoding() {
       // call anyway meant a throw on it replaced that `failed` with
       // `unavailable` -- which imports.
       if (!broken || !needsBrokenRun(fixedRun, true)) {
-        patch(index, { verdict: codingVerdict(fixedRun) });
+        settle(codingVerdict(fixedRun));
         return;
       }
 
-      patch(index, { verdict: debuggingVerdict(fixedRun, await dryRun(broken)) });
+      settle(debuggingVerdict(fixedRun, await dryRun(broken)));
     } catch (error) {
-      patch(index, {
-        verdict: {
-          state: 'unavailable',
-          reason: error instanceof ApiError ? error.displayMessage : 'The judge could not be reached.',
-        },
+      settle({
+        state: 'unavailable',
+        reason: error instanceof ApiError ? error.displayMessage : 'The judge could not be reached.',
       });
     }
   };
@@ -300,8 +316,11 @@ function ImportCoding() {
     // submissions, and the endpoint is throttled to 20 a minute. A debugging
     // question spends two of those twenty, because its broken code is run as
     // well, so a batch of debugging drafts gets through half as many per minute.
-    for (let i = 0; i < drafts.length; i += 1) {
-      if (drafts[i].verdict.state === 'passed') continue;
+    for (let i = 0; i < draftsRef.current.length; i += 1) {
+      const state = draftsRef.current[i].verdict.state;
+      // `verifying` too: a card the organizer started by hand is already
+      // spending its two dry runs, and a second pass over it doubles that.
+      if (state === 'passed' || state === 'verifying') continue;
       await verify(i);
     }
   };
@@ -346,6 +365,14 @@ function ImportCoding() {
     () => countUnavailable(importable.map((d) => d.verdict)),
     [importable],
   );
+
+  // Anything mid-run, whether from Verify all or from a card's own button.
+  const anyVerifying = verifyingAll || drafts.some((d) => d.verdict.state === 'verifying');
+  const gate = createGate({
+    verifying: anyVerifying,
+    unchecked,
+    importable: importable.length,
+  });
 
   const create = useMutation({
     mutationFn: async () => {
@@ -452,7 +479,10 @@ function ImportCoding() {
         <Button
           className="mt-4"
           loading={upload.isPending}
-          disabled={!pdf || !sidecar}
+          // Replacing the list mid-pass is what let a verdict land on a
+          // different question; the fingerprint now refuses that, but starting
+          // it at all is still never what the organizer meant.
+          disabled={!pdf || !sidecar || anyVerifying}
           onClick={() => upload.mutate()}
         >
           Read the files
@@ -504,6 +534,7 @@ function ImportCoding() {
             key={`${draft.id}-${index}`}
             draft={draft}
             duplicate={alreadyHere(draft)}
+            locked={verifyingAll}
             onPatch={(change, invalidates) => patch(index, change, invalidates)}
             onVerify={() => verify(index)}
           />
@@ -554,13 +585,36 @@ function ImportCoding() {
           </div>
           <Button
             loading={create.isPending}
-            disabled={importable.length === 0}
-            onClick={() => create.mutate()}
+            // Blocked while anything is running: Create took a snapshot of
+            // whatever had been checked so far while the pass kept writing
+            // verdicts underneath it.
+            disabled={gate.blocked}
+            onClick={() => (gate.confirm ? setConfirmingCreate(true) : create.mutate())}
           >
-            Create {importable.length} {importable.length === 1 ? 'challenge' : 'challenges'}
+            {anyVerifying
+              ? 'Verifying…'
+              : `Create ${importable.length} ${importable.length === 1 ? 'challenge' : 'challenges'}`}
           </Button>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmingCreate}
+        title={`Create ${importable.length} without checking ${unchecked}?`}
+        // Says what will happen and what cannot be undone. `unavailable` imports
+        // on purpose, because the judge is often unreachable, but the cost of
+        // that is not the same for a bug hunt as for a coding problem.
+        description={gate.confirm ?? ''}
+        confirmLabel={`Create ${importable.length} anyway`}
+        cancelLabel="Go back and verify"
+        destructive={false}
+        loading={create.isPending}
+        onCancel={() => setConfirmingCreate(false)}
+        onConfirm={() => {
+          setConfirmingCreate(false);
+          create.mutate();
+        }}
+      />
     </>
   );
 }
@@ -626,12 +680,16 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
 function QuestionCard({
   draft,
   duplicate,
+  locked,
   onPatch,
   onVerify,
 }: {
   draft: Draft;
   /// Already in the library, so the commit leaves it out.
   duplicate: boolean;
+  /// A Verify all pass is running. A card's own Verify would spend its dry runs
+  /// a second time and race the pass for the last write.
+  locked: boolean;
   onPatch: (change: Partial<Draft>, invalidates?: boolean) => void;
   onVerify: () => void;
 }) {
@@ -701,6 +759,7 @@ function QuestionCard({
             size="sm"
             variant="secondary"
             loading={draft.verdict.state === 'verifying'}
+            disabled={locked}
             onClick={onVerify}
           >
             Verify
