@@ -892,12 +892,15 @@ function ChallengesContent() {
             {/* Two importers, because the two formats need different files. The
                 MCQ one takes a single document; coding and debugging need the
                 prose and the code separately, since PDF extraction mangles
-                code. Labelled by what they import rather than by how. */}
+                code. Labelled by what they import rather than by how -- and the
+                second one names bug hunts explicitly, because the library has a
+                Bug hunts tab and an organizer otherwise has no way of knowing
+                which screen fills it. */}
             <Link href="/admin/challenges/import">
               <Button variant="secondary">Import questions</Button>
             </Link>
             <Link href="/admin/challenges/import-coding">
-              <Button variant="secondary">Import problems</Button>
+              <Button variant="secondary">Import problems &amp; bug hunts</Button>
             </Link>
             <Button
               variant={creating === 'MCQ' ? 'primary' : 'secondary'}
