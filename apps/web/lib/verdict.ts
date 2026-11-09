@@ -66,3 +66,53 @@ export function debuggingVerdict(fixed: DryRunOutcome, broken: DryRunOutcome): V
   const bites = broken.results.some((r) => !r.passed);
   return bites ? onTheFix : { state: 'bug-absent', total: broken.results.length };
 }
+
+/// Whether the broken code is worth a second dry run.
+///
+/// The broken run used to be issued whenever the fixed run was merely
+/// *available*, which included when it was FAILING. A throw on that second call
+/// -- a 429, a dropped tunnel -- landed in the caller's catch as `unavailable`,
+/// and `unavailable` is importable. So a question whose own reference solution
+/// provably fails its own tests could be created, and nothing in the challenges
+/// API can edit a challenge afterwards.
+///
+/// Grading the fix first also means a failing question keeps the verdict that
+/// names the failing case, which is what an author needs to repair it.
+export function needsBrokenRun(fixed: DryRunOutcome, hasBroken: boolean): boolean {
+  if (!hasBroken) return false;
+  return codingVerdict(fixed).state === 'passed';
+}
+
+/// How long to wait before retrying a rate-limited dry run, or null if the
+/// failure was not a rate limit.
+///
+/// `/execution/dry-run` allows 20 a minute, and a debugging draft spends two of
+/// them. A bank of 25 therefore costs 50 calls, so a mid-batch 429 is the
+/// expected path rather than an edge case -- and every one of them used to be
+/// recorded as `unavailable`, which imports. The API client already surfaces
+/// the response's Retry-After, so the wait does not have to be guessed.
+const DEFAULT_RETRY_MS = 5_000;
+const MAX_RETRY_MS = 60_000;
+
+export function retryAfterMs(error: unknown): number | null {
+  if (typeof error !== 'object' || error === null) return null;
+  if ((error as { status?: unknown }).status !== 429) return null;
+
+  const seconds = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    return DEFAULT_RETRY_MS;
+  }
+  // Clamped: a server that asks for an hour would otherwise hang the batch with
+  // no way for the organizer to tell the difference from a stall.
+  return Math.min(seconds * 1000, MAX_RETRY_MS);
+}
+
+/// How many of these verdicts were never judged.
+///
+/// The footer counted an unjudged draft as ready to import. For a coding
+/// question `unavailable` means "we did not confirm the fix works"; for a
+/// debugging question it also means "we did not confirm a bug exists", and the
+/// organizer was never shown that difference.
+export function countUnavailable(verdicts: readonly Verdict[]): number {
+  return verdicts.filter((v) => v.state === 'unavailable').length;
+}

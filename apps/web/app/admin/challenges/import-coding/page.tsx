@@ -21,10 +21,14 @@ import { alreadyInLibrary, countByKey } from '@/lib/duplicates';
 import { challengeRoute, codingBody, debuggingBody } from '@/lib/debugging-payload';
 import {
   codingVerdict,
+  countUnavailable,
   debuggingVerdict,
+  needsBrokenRun,
+  retryAfterMs,
   type DryRunOutcome,
   type Verdict,
 } from '@/lib/verdict';
+import { contextFileNameError } from '@/lib/context-files';
 
 /// Review screen for a coding-question batch: a PDF of prose and a JSON sidecar
 /// of code.
@@ -234,18 +238,37 @@ function ImportCoding() {
       expectedOutput: c.expectedOutput,
     }));
     const limits = draft.code.limits ?? {};
-    const dryRun = (sourceCode: string) =>
+    const once = (sourceCode: string) =>
       api<DryRunOutcome>('/execution/dry-run', {
         method: 'POST',
         body: { language, sourceCode, testCases, ...limits },
       });
 
+    // A bank of 25 debugging drafts costs 50 dry runs against a limit of 20 a
+    // minute, so a 429 part-way through Verify all is the expected path, not an
+    // edge case. Recording it as `unavailable` would be worse than useless:
+    // `unavailable` imports, so the bug gate would silently not have run on
+    // most of the bank. Wait out the window the server asked for instead.
+    const dryRun = async (sourceCode: string) => {
+      try {
+        return await once(sourceCode);
+      } catch (error) {
+        const wait = retryAfterMs(error);
+        if (wait === null) throw error;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        return once(sourceCode);
+      }
+    };
+
     try {
       const fixedRun = await dryRun(fix);
 
-      // Short-circuit when the judge is already unreachable: the second call
-      // would spend another of 20 a minute to learn the same thing.
-      if (!broken || !fixedRun.available) {
+      // Grade the fix BEFORE spending a second call. A question whose own
+      // reference solution fails is wrong whatever its broken code does, and
+      // `failed` carries the failing case an author needs. Issuing the second
+      // call anyway meant a throw on it replaced that `failed` with
+      // `unavailable` -- which imports.
+      if (!broken || !needsBrokenRun(fixedRun, true)) {
         patch(index, { verdict: codingVerdict(fixedRun) });
         return;
       }
@@ -303,6 +326,15 @@ function ImportCoding() {
   const duplicateCount = useMemo(() => drafts.filter(alreadyHere).length, [drafts, alreadyHere]);
 
   const blocked = drafts.length - importable.length;
+
+  // Importable, but nothing confirmed. For a coding question that means the fix
+  // was not checked; for a debugging question it also means nothing checked
+  // that there is a bug to find. Counted separately because the footer used to
+  // fold these into "Ready to import".
+  const unchecked = useMemo(
+    () => countUnavailable(importable.map((d) => d.verdict)),
+    [importable],
+  );
 
   const create = useMutation({
     mutationFn: async () => {
@@ -375,18 +407,26 @@ function ImportCoding() {
           <ArrowLeft aria-hidden size={14} />
           Back to the challenge library
         </Link>
-        <h1 className="mt-3 text-2xl">Import coding questions</h1>
+        <h1 className="mt-3 text-2xl">Import coding problems and bug hunts</h1>
         <p className="mt-2 max-w-prose text-[14px] leading-relaxed text-ink-dim">
-          Two files: the PDF of questions, and the JSON sidecar holding the code and test cases.
-          Nothing is created until each question has been run against its own tests on the judge.
+          Two files: the questions as a PDF or .docx, and the JSON sidecar holding the code and
+          test cases. Nothing is created until each question has been run against its own tests
+          on the judge.
+        </p>
+        <p className="mt-2 max-w-prose text-[14px] leading-relaxed text-ink-dim">
+          Both kinds arrive through this one screen, because they are the same two files. A
+          question whose sidecar entry carries a <strong className="text-ink">bug report</strong>{' '}
+          becomes a <strong className="text-ink">bug hunt</strong>: its starter code is the broken
+          source rather than a scaffold, and it is verified twice over, once to prove the fix
+          works and once to prove the bug bites.
         </p>
       </header>
 
       <section className="panel hairline mb-6 p-4 sm:p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <FilePick
-            label="Questions, as a PDF"
-            accept=".pdf,application/pdf"
+            label="Questions, as a PDF or .docx"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             file={pdf}
             onPick={setPdf}
           />
@@ -414,6 +454,7 @@ function ImportCoding() {
           <Stat label="Clean" value={summary.ready} />
           <Stat label="Need attention" value={summary.needingAttention} tone="warn" />
           <Stat label="Ready to import" value={importable.length} tone="success" />
+          {unchecked > 0 && <Stat label="Unchecked" value={unchecked} tone="warn" />}
 
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="secondary" onClick={verifyAll}>
@@ -425,7 +466,7 @@ function ImportCoding() {
 
       {summary && summary.found === 0 && (
         <div className="panel hairline p-6 text-center">
-          <p className="text-[15px]">No questions found in that PDF.</p>
+          <p className="text-[15px]">No questions found in that document.</p>
           <p className="mx-auto mt-2 max-w-prose text-[13.5px] leading-relaxed text-ink-dim">
             The parser looks for lines reading{' '}
             <code className="font-mono text-ink">=== QUESTION q1 ===</code>. If the document uses
@@ -567,6 +608,7 @@ function QuestionCard({
   const [newFileName, setNewFileName] = useState('');
   const prose = draft.prose;
   const code = draft.code;
+  const newFileNameError = contextFileNameError(newFileName, code?.contextFiles ?? {});
 
   const setProse = (change: Partial<NonNullable<Draft['prose']>>) =>
     onPatch({ prose: prose ? { ...prose, ...change } : prose });
@@ -734,27 +776,39 @@ function QuestionCard({
                     ))}
                   </div>
                   <div className="mt-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        const name = newFileName.trim();
-                        if (name) {
-                          setContextFile(name, '');
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={newFileNameError !== null}
+                        onClick={() => {
+                          setContextFile(newFileName.trim(), '');
                           setNewFileName('');
-                        }
-                      }}
-                    >
-                      Add a file
-                    </Button>
-                    <span className="ml-2 inline-block w-48 align-middle">
-                      <Field
-                        label=""
-                        placeholder="RULES.md"
-                        value={newFileName}
-                        onChange={(e) => setNewFileName(e.target.value)}
-                      />
-                    </span>
+                        }}
+                      >
+                        Add a file
+                      </Button>
+                      <span className="inline-block w-56 align-middle">
+                        <Field
+                          label=""
+                          aria-label="New context file name"
+                          placeholder="RULES.md"
+                          value={newFileName}
+                          onChange={(e) => setNewFileName(e.target.value)}
+                        />
+                      </span>
+                    </div>
+                    {/* Shown only once something has been typed, so an empty
+                        field does not read as an error. Adding a name that is
+                        already here used to replace its contents with an empty
+                        string, and RULES.md -- the name this placeholder
+                        suggests -- is the one file every question in the bank
+                        has. */}
+                    {newFileName.trim() !== '' && newFileNameError !== null && (
+                      <p className="mt-1.5 text-[12.5px] leading-relaxed text-warn">
+                        {newFileNameError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
