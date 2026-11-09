@@ -136,3 +136,49 @@ describe('detailSections when the detail row is missing', () => {
     expect(sections[0].body).toMatch(/no .*detail|not been stored|missing/i);
   });
 });
+
+describe('detailSections omits empty sections', () => {
+  // starterCode is nullable in the schema, and brokenCode can arrive as {}.
+  // An empty parts array is truthy, so the panel rendered a bare "BROKEN CODE"
+  // heading with nothing beneath it, which reads as the import having lost the
+  // code rather than as there being none.
+  it('drops Broken code when a bug hunt has none', () => {
+    const c = debugging();
+    c.debuggingChallenge!.brokenCode = {};
+    expect(labels(c)).not.toContain('Broken code');
+  });
+
+  it('drops Starter code when a coding problem has none', () => {
+    const c: OrganizerChallenge = {
+      id: 'c9',
+      type: 'CODING',
+      title: 'No starter',
+      codingChallenge: {
+        statement: 'Do the thing.',
+        inputFormat: null,
+        outputFormat: null,
+        constraints: null,
+        starterCode: null,
+        cpuTimeLimit: 2,
+        memoryLimitKb: 128000,
+        testCases: [{ id: 't', stdin: '1', expectedOutput: '1', isHidden: false, weight: 1 }],
+      },
+    };
+    expect(labels(c)).not.toContain('Starter code');
+  });
+
+  it('drops Test cases when there are none', () => {
+    const c = debugging();
+    c.debuggingChallenge!.testCases = [];
+    expect(labels(c)).not.toContain('Test cases');
+  });
+
+  // The type subtlety the interface deliberately admits: cpuTimeLimit is a
+  // Decimal(5,2), which Prisma serialises to a string over the wire.
+  it('renders the limits when cpuTimeLimit arrives as a string', () => {
+    const c = debugging();
+    c.debuggingChallenge!.cpuTimeLimit = '2.00';
+    const limits = detailSections(c).find((s) => s.label === 'Limits');
+    expect(limits?.body).toContain('2.00');
+  });
+});

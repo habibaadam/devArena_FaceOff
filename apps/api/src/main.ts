@@ -34,6 +34,16 @@ async function bootstrap(): Promise<void> {
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Accept'],
+    // Response headers a cross-origin caller may READ. Without this the browser
+    // hides Retry-After from script entirely -- it is not one of the seven
+    // CORS-safelisted response headers -- so headers.get('Retry-After') returns
+    // null however correctly the server sends it.
+    //
+    // Two things depended on it and both were silently dead: the importer's
+    // retry after a rate limit fell back to a wait far shorter than the window
+    // it was waiting out, and describeError's "Try again in N seconds" never
+    // had an N to show anywhere in the app.
+    exposedHeaders: ['Retry-After'],
     maxAge: 600,
   });
 
