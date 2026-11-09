@@ -131,16 +131,21 @@ export function DebuggingView({
               Exhibits · read only
             </p>
             {contextFiles.map(([name, content], index) => (
-              // The first exhibit is open. These used to be genuinely
+              // Every exhibit is open. These used to be genuinely
               // supplementary -- a file you consult if you want it -- but a
-              // debugging question has no statement field, so the first exhibit
-              // is now where the specification itself lives. Collapsed by
-              // default, a participant could sit looking at a bug report with
-              // no idea the rules they are being judged against are one click
-              // away, and nothing on screen says so.
+              // debugging question has no statement field, so the exhibits are
+              // now where the specification itself lives. Collapsed, a
+              // participant could sit looking at a bug report with no idea the
+              // rules they are judged against are one click away.
+              //
+              // Opening only the first would have been enough if "first" meant
+              // anything: contextFiles is a jsonb column, and Postgres does not
+              // preserve object key order, so index 0 is whichever filename
+              // happens to sort first. Each body is already height-capped and
+              // scrollable, so opening all of them costs nothing.
               <details
                 key={name}
-                open={index === 0}
+                open
                 className="border-b border-line/60 last:border-0"
               >
                 <summary className="flex cursor-pointer items-center gap-2.5 px-4 py-2.5 font-mono text-[12.5px] text-ink-dim hover:text-ink">

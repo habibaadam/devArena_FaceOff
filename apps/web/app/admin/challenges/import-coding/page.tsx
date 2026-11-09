@@ -149,6 +149,7 @@ function ImportCoding() {
 
   const [pdf, setPdf] = useState<File | null>(null);
   const [sidecar, setSidecar] = useState<File | null>(null);
+  const [verifyingAll, setVerifyingAll] = useState(false);
   const [summary, setSummary] = useState<Preview['summary'] | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
 
@@ -285,6 +286,16 @@ function ImportCoding() {
   };
 
   const verifyAll = async () => {
+    if (verifyingAll) return;
+    setVerifyingAll(true);
+    try {
+      await verifyEach();
+    } finally {
+      setVerifyingAll(false);
+    }
+  };
+
+  const verifyEach = async () => {
     // Sequential, like the create loop: each verification is a batch of Judge0
     // submissions, and the endpoint is throttled to 20 a minute. A debugging
     // question spends two of those twenty, because its broken code is run as
@@ -457,8 +468,19 @@ function ImportCoding() {
           {unchecked > 0 && <Stat label="Unchecked" value={unchecked} tone="warn" />}
 
           <div className="ml-auto flex gap-2">
-            <Button size="sm" variant="secondary" onClick={verifyAll}>
-              Verify all
+            {/* Disabled while a pass is running. A rate-limit wait is a full
+                minute of no visible progress, and the natural response to that
+                is to press the button again -- which started a second loop
+                over the same drafts, doubled the dry-run spend, and caused
+                more of the 429s the wait exists to absorb. */}
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={verifyingAll}
+              disabled={verifyingAll}
+              onClick={verifyAll}
+            >
+              {verifyingAll ? 'Verifying…' : 'Verify all'}
             </Button>
           </div>
         </section>
@@ -503,6 +525,17 @@ function ImportCoding() {
               <span className="text-ink-faint">
                 {' '}
                 · {blocked} still {blocked === 1 ? 'needs' : 'need'} verifying or fixing
+              </span>
+            )}
+            {/* Counted here and not only in the summary strip, which has
+                scrolled out of sight by the time there are 25 cards. These
+                WILL be created: `unavailable` is importable on purpose,
+                because the judge is often unreachable. The organizer should
+                still know the gate did not run on them. */}
+            {unchecked > 0 && (
+              <span className="text-warn">
+                {' '}
+                · {unchecked} {unchecked === 1 ? 'was' : 'were'} never run on the judge
               </span>
             )}
           </p>

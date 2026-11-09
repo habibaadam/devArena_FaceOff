@@ -80,6 +80,12 @@ const caseParts = (cases: OrganizerCase[]) =>
     body: `stdin\n${c.stdin}\nexpected\n${c.expectedOutput}`,
   }));
 
+/// A section with no parts is left out entirely. `[]` is truthy, so rendering
+/// it gave a heading with nothing beneath, which reads as the import having
+/// lost the content rather than as there being none to show.
+const withParts = (label: string, parts: { name: string; body: string }[]): DetailSection[] =>
+  parts.length > 0 ? [{ label, mono: true, parts }] : [];
+
 const limits = (cpu: number | string, memoryKb: number): DetailSection => ({
   label: 'Limits',
   body: `${cpu}s CPU · ${memoryKb.toLocaleString()} KB memory`,
@@ -93,9 +99,9 @@ export function detailSections(challenge: OrganizerChallenge): DetailSection[] {
     return [
       { label: 'Bug report', body: bug.bugReport },
       { label: 'Failing output', mono: true, body: bug.failingTestOutput },
-      ...(exhibits.length > 0 ? [{ label: 'Exhibits', mono: true, parts: exhibits }] : []),
-      { label: 'Broken code', mono: true, parts: named(bug.brokenCode) },
-      { label: 'Test cases', mono: true, parts: caseParts(bug.testCases) },
+      ...withParts('Exhibits', exhibits),
+      ...withParts('Broken code', named(bug.brokenCode)),
+      ...withParts('Test cases', caseParts(bug.testCases)),
       limits(bug.cpuTimeLimit, bug.memoryLimitKb),
     ];
   }
@@ -108,8 +114,8 @@ export function detailSections(challenge: OrganizerChallenge): DetailSection[] {
       ...(code.inputFormat ? [{ label: 'Input format', mono: true, body: code.inputFormat }] : []),
       ...(code.outputFormat ? [{ label: 'Output format', mono: true, body: code.outputFormat }] : []),
       ...(code.constraints ? [{ label: 'Constraints', body: code.constraints }] : []),
-      { label: 'Starter code', mono: true, parts: named(code.starterCode) },
-      { label: 'Test cases', mono: true, parts: caseParts(code.testCases) },
+      ...withParts('Starter code', named(code.starterCode)),
+      ...withParts('Test cases', caseParts(code.testCases)),
       limits(code.cpuTimeLimit, code.memoryLimitKb),
     ];
   }

@@ -122,8 +122,21 @@ describe('retryAfterMs', () => {
     expect(retryAfterMs({ status: 429, retryAfterSeconds: 12 })).toBe(12_000);
   });
 
-  it('falls back to a default wait when a 429 carries no Retry-After', () => {
-    expect(retryAfterMs({ status: 429 })).toBeGreaterThan(0);
+  // The path that actually runs. Retry-After is not a CORS-safelisted response
+  // header, so unless the API exposes it explicitly the browser hides it from
+  // script and retryAfterSeconds is always undefined. The fallback therefore
+  // has to outlast the server's own window on its own: /execution/dry-run
+  // blocks for 60s and waiting does not shorten it, so a 5s retry simply 429s
+  // again, propagates, and records the draft as importable `unavailable`.
+  it('waits out the whole window when a 429 carries no Retry-After', () => {
+    expect(retryAfterMs({ status: 429 })).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it('waits out the window when the header was hidden by CORS', () => {
+    // What ApiError actually looks like in a browser: the field exists on the
+    // class and is undefined, because headers.get('Retry-After') returned null.
+    expect(retryAfterMs({ status: 429, retryAfterSeconds: undefined }))
+      .toBeGreaterThanOrEqual(60_000);
   });
 
   it('is null for anything that is not a rate limit', () => {
@@ -133,8 +146,16 @@ describe('retryAfterMs', () => {
   });
 
   it('ignores a nonsensical Retry-After rather than waiting forever', () => {
-    expect(retryAfterMs({ status: 429, retryAfterSeconds: -1 })).toBeGreaterThan(0);
-    expect(retryAfterMs({ status: 429, retryAfterSeconds: 10_000 })).toBeLessThanOrEqual(60_000);
+    // A negative wait is not a wait; fall back rather than skipping the pause.
+    expect(retryAfterMs({ status: 429, retryAfterSeconds: -1 })).toBeGreaterThanOrEqual(60_000);
+
+    // Asserted against the intent, not against the constant: a server asking
+    // for nearly three hours must be clamped to something an organizer can sit
+    // through, while still outlasting the window it is waiting out.
+    const absurd = retryAfterMs({ status: 429, retryAfterSeconds: 10_000 });
+    expect(absurd).toBeLessThan(10_000 * 1000);
+    expect(absurd).toBeLessThanOrEqual(2 * 60_000);
+    expect(absurd).toBeGreaterThanOrEqual(60_000);
   });
 });
 

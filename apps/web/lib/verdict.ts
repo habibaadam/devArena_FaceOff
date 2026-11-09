@@ -91,8 +91,25 @@ export function needsBrokenRun(fixed: DryRunOutcome, hasBroken: boolean): boolea
 /// expected path rather than an edge case -- and every one of them used to be
 /// recorded as `unavailable`, which imports. The API client already surfaces
 /// the response's Retry-After, so the wait does not have to be guessed.
-const DEFAULT_RETRY_MS = 5_000;
-const MAX_RETRY_MS = 60_000;
+/// The wait when the server did not tell us how long to wait.
+///
+/// This is the path that actually runs in a browser, not a rare fallback.
+/// Retry-After is not a CORS-safelisted response header, so a cross-origin
+/// caller sees it only if the API publishes it through Access-Control-Expose-
+/// Headers. The API now does, but this value must still survive on its own:
+/// a deployment that forgets the header, or a proxy that strips it, would
+/// otherwise silently reduce the retry to a nap.
+///
+/// /execution/dry-run blocks for 60s and the block is not shortened by
+/// waiting, so anything less than a full window simply 429s again, propagates,
+/// and records the draft as `unavailable` -- which imports. One second of
+/// slack past the window rather than exactly on its boundary.
+const DEFAULT_RETRY_MS = 61_000;
+
+/// A server asking for an hour would otherwise hang the batch with no way for
+/// the organizer to tell it apart from a stall. Two minutes is past any window
+/// this API sets and still visibly finite.
+const MAX_RETRY_MS = 120_000;
 
 export function retryAfterMs(error: unknown): number | null {
   if (typeof error !== 'object' || error === null) return null;
