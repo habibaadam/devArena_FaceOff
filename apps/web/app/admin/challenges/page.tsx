@@ -889,18 +889,28 @@ function ChallengesContent() {
         subtitle="Author questions and problems, then publish them for use in rounds."
         actions={
           <>
-            {/* Two importers, because the two formats need different files. The
-                MCQ one takes a single document; coding and debugging need the
-                prose and the code separately, since PDF extraction mangles
-                code. Labelled by what they import rather than by how -- and the
-                second one names bug hunts explicitly, because the library has a
-                Bug hunts tab and an organizer otherwise has no way of knowing
-                which screen fills it. */}
+            {/* One button per kind, matching the three view tabs and the three
+                New buttons beside these. There are only TWO importers -- the
+                MCQ one takes a single document, while coding and debugging need
+                the prose and the code separately, since PDF extraction mangles
+                code -- so Import problems and Import bug hunts land on the same
+                screen, which sorts each question by whether its sidecar entry
+                carries a bug report.
+
+                A combined "Import problems & bug hunts" button was tried and
+                was worse: it is the only control on this page that names two
+                kinds, so an organizer looking for the one that fills the Bug
+                hunts tab had to read it as a list rather than recognise it. Two
+                buttons to one route costs nothing; a missing button costs the
+                organizer the feature. */}
             <Link href="/admin/challenges/import">
               <Button variant="secondary">Import questions</Button>
             </Link>
             <Link href="/admin/challenges/import-coding">
-              <Button variant="secondary">Import problems &amp; bug hunts</Button>
+              <Button variant="secondary">Import problems</Button>
+            </Link>
+            <Link href="/admin/challenges/import-coding">
+              <Button variant="secondary">Import bug hunts</Button>
             </Link>
             <Button
               variant={creating === 'MCQ' ? 'primary' : 'secondary'}
