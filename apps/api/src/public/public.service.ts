@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
 import { MatchupsService } from '../matchups/matchups.service';
 import { toStageItem } from './stage-item';
+import { challengeTitles } from './challenge-titles';
 import { buildSpotlights, type Spotlight } from './spotlights';
 
 /// How many scoring events the ticker asks for when it has no cursor.
@@ -29,7 +30,7 @@ export class PublicService {
   /// rather than forbidden. Saying "this exists but you may not see it" to an
   /// unauthenticated caller confirms which slugs are real, which is the one
   /// thing an anonymous endpoint should not do.
-  private async requirePublic(slug: string) {
+  async requirePublic(slug: string) {
     const competition = await this.prisma.competition.findFirst({
       where: {
         slug,
@@ -222,7 +223,8 @@ export class PublicService {
       },
     });
 
-    const titles = await this.challengeTitles(
+    const titles = await challengeTitles(
+      this.prisma,
       rows.filter((r) => r.source === 'CODING').map((r) => r.challengeId),
     );
 
@@ -263,7 +265,10 @@ export class PublicService {
       },
     });
 
-    const titles = await this.challengeTitles(rows.map((r) => r.challengeId));
+    const titles = await challengeTitles(
+      this.prisma,
+      rows.map((r) => r.challengeId),
+    );
 
     const spotlights = buildSpotlights(
       rows.flatMap((r) =>
@@ -286,19 +291,5 @@ export class PublicService {
 
     this.spotlightCache.set(competition.id, { at: Date.now(), spotlights });
     return { spotlights };
-  }
-
-  /// `ScoreEvent.challengeId` carries no foreign key, so there is no relation
-  /// to include — the titles come back in one extra query rather than one per
-  /// row.
-  private async challengeTitles(ids: string[]): Promise<Map<string, string>> {
-    const unique = [...new Set(ids)];
-    if (unique.length === 0) return new Map();
-
-    const challenges = await this.prisma.challenge.findMany({
-      where: { id: { in: unique } },
-      select: { id: true, title: true },
-    });
-    return new Map(challenges.map((c) => [c.id, c.title]));
   }
 }
