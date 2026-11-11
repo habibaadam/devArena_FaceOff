@@ -4,9 +4,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
 import { MatchupsService } from '../matchups/matchups.service';
 import { toStageItem } from './stage-item';
+import { buildSpotlights, type Spotlight } from './spotlights';
 
 /// How many scoring events the ticker asks for when it has no cursor.
 const EVENT_PAGE = 20;
+
+const SPOTLIGHT_ROWS = 500;
+const SPOTLIGHT_TTL_MS = 5000;
 
 @Injectable()
 export class PublicService {
@@ -15,6 +19,8 @@ export class PublicService {
     private readonly leaderboard: LeaderboardService,
     private readonly matchups: MatchupsService,
   ) {}
+
+  private readonly spotlightCache = new Map<string, { at: number; spotlights: Spotlight[] }>();
 
   /// Resolves a slug to a competition, but only one that has been opened to the
   /// public.
@@ -226,6 +232,60 @@ export class PublicService {
       // re-reading the same twenty rows every few seconds.
       cursor: rows[0]?.updatedAt ?? null,
     };
+  }
+
+  /// Player callouts for the audience stage: fastest solve, current streak,
+  /// hottest recent run. Team rounds only, so rows without a team are skipped.
+  async spotlights(slug: string): Promise<{ spotlights: Spotlight[] }> {
+    const competition = await this.requirePublic(slug);
+
+    const cached = this.spotlightCache.get(competition.id);
+    if (cached && Date.now() - cached.at < SPOTLIGHT_TTL_MS) {
+      return { spotlights: cached.spotlights };
+    }
+
+    const rows = await this.prisma.scoreEvent.findMany({
+      where: {
+        competitionId: competition.id,
+        source: 'CODING',
+        rawScore: { gt: 0 },
+        teamId: { not: null },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: SPOTLIGHT_ROWS,
+      select: {
+        updatedAt: true,
+        rawScore: true,
+        timeToSolveMs: true,
+        challengeId: true,
+        user: { select: { profile: { select: { displayName: true } } } },
+        team: { select: { name: true } },
+      },
+    });
+
+    const titles = await this.challengeTitles(rows.map((r) => r.challengeId));
+
+    const spotlights = buildSpotlights(
+      rows.flatMap((r) =>
+        r.team
+          ? [
+              {
+                userName: r.user.profile?.displayName ?? 'A competitor',
+                teamName: r.team.name,
+                challengeId: r.challengeId,
+                challengeTitle: titles.get(r.challengeId) ?? 'a challenge',
+                rawScore: Number(r.rawScore),
+                timeToSolveMs: r.timeToSolveMs,
+                updatedAt: r.updatedAt,
+              },
+            ]
+          : [],
+      ),
+      new Date(),
+    );
+
+    this.spotlightCache.set(competition.id, { at: Date.now(), spotlights });
+    return { spotlights };
   }
 
   /// `ScoreEvent.challengeId` carries no foreign key, so there is no relation

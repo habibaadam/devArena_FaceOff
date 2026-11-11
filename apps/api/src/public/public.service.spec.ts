@@ -97,3 +97,71 @@ describe('PublicService.events', () => {
     await expect(service.events('nope')).rejects.toBeInstanceOf(NotFoundException);
   });
 });
+
+describe('PublicService.spotlights', () => {
+  const NOW = new Date('2026-01-01T10:05:00Z');
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const solve = (over: Record<string, unknown> = {}) =>
+    row({ timeToSolveMs: 90_000, ...over });
+
+  it('asks only for positive coding rows, newest first, capped', async () => {
+    const { service, scoreFindMany } = makeService([]);
+    await service.spotlights('face-off');
+
+    const args = scoreFindMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({
+      competitionId: 'comp-1',
+      source: 'CODING',
+      rawScore: { gt: 0 },
+    });
+    expect(args.orderBy).toEqual({ updatedAt: 'desc' });
+    expect(args.take).toBe(500);
+  });
+
+  it('builds spotlights from the rows with names and titles, and no ids', async () => {
+    const { service } = makeService([solve()]);
+    const { spotlights } = await service.spotlights('face-off');
+
+    expect(spotlights.map((s) => s.kind)).toEqual(['fastest', 'hot']);
+    expect(spotlights[0]).toEqual({
+      kind: 'fastest',
+      who: 'Ama',
+      team: 'Team A',
+      headline: '1m 30s',
+      detail: 'Two Sum, quickest on the field',
+    });
+  });
+
+  it('leaves out rows with no team', async () => {
+    const { service } = makeService([solve({ team: null })]);
+    expect((await service.spotlights('face-off')).spotlights).toEqual([]);
+  });
+
+  it('throws NotFoundException for a non-public slug', async () => {
+    const { service } = makeService([], null);
+    await expect(service.spotlights('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('serves repeat calls from a 5 second cache, then refreshes', async () => {
+    const { service, scoreFindMany } = makeService([solve()]);
+    await service.spotlights('face-off');
+    await service.spotlights('face-off');
+    expect(scoreFindMany).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(new Date(NOW.getTime() + 5_001));
+    await service.spotlights('face-off');
+    expect(scoreFindMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('still 404s a non-public slug while another is cached', async () => {
+    const { service } = makeService([solve()]);
+    await service.spotlights('face-off');
+    (service as any).prisma.competition.findFirst.mockResolvedValue(null);
+    await expect(service.spotlights('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
