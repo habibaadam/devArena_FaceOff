@@ -3,6 +3,7 @@ import { CompetitionState, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
 import { MatchupsService } from '../matchups/matchups.service';
+import { toStageItem } from './stage-item';
 
 /// How many scoring events the ticker asks for when it has no cursor.
 const EVENT_PAGE = 20;
@@ -195,9 +196,10 @@ export class PublicService {
     const rows = await this.prisma.scoreEvent.findMany({
       where: {
         competitionId: competition.id,
-        // Only scores worth announcing. A zero is a graded attempt that did not
-        // land, and "Ama scored 0 on Two Sum" is not a moment.
-        rawScore: { gt: 0 },
+        // Coding: only scores worth announcing, since "Ama scored 0 on Two Sum"
+        // is not a moment. MCQ: every row, right or wrong. Listing only the
+        // correct ones would leak correctness by which answers appear at all.
+        OR: [{ source: 'MCQ' }, { source: 'CODING', rawScore: { gt: 0 } }],
         ...(since ? { updatedAt: { gt: new Date(since) } } : {}),
       },
       orderBy: { updatedAt: 'desc' },
@@ -206,6 +208,7 @@ export class PublicService {
         id: true,
         updatedAt: true,
         rawScore: true,
+        source: true,
         challengeId: true,
         user: { select: { profile: { select: { displayName: true } } } },
         team: { select: { name: true, avatarUrl: true } },
@@ -226,15 +229,7 @@ export class PublicService {
     );
 
     return {
-      events: rows.map((row) => ({
-        id: row.id,
-        at: row.updatedAt,
-        who: row.user.profile?.displayName ?? 'A competitor',
-        team: row.team ? { name: row.team.name, avatarUrl: row.team.avatarUrl } : null,
-        challenge: titles.get(row.challengeId) ?? 'a challenge',
-        round: row.round.name,
-        points: Number(row.rawScore),
-      })),
+      events: rows.map((row) => toStageItem(row, titles)),
       // Handed back so the client can poll from where it left off rather than
       // re-reading the same twenty rows every few seconds.
       cursor: rows[0]?.updatedAt ?? null,
