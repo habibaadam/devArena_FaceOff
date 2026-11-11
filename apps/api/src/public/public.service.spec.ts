@@ -26,7 +26,7 @@ function makeService(rows: unknown[], competition: unknown = COMPETITION) {
     challenge: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', title: 'Two Sum' }]) },
   } as unknown as PrismaService;
   const service = new PublicService(prisma, {} as LeaderboardService, {} as MatchupsService);
-  return { service, scoreFindMany };
+  return { service, scoreFindMany, challengeFindMany: prisma.challenge.findMany as jest.Mock };
 }
 
 describe('PublicService.events', () => {
@@ -80,6 +80,16 @@ describe('PublicService.events', () => {
     const args = scoreFindMany.mock.calls[0][0];
     expect(args.where.updatedAt).toEqual({ gt: new Date('2026-01-01T00:00:00Z') });
     expect(args.take).toBe(20);
+  });
+
+  it('looks up titles for coding rows only, and skips the query when there are none', async () => {
+    const mixed = makeService([row({ challengeId: 'c1' }), row({ id: 'm', source: 'MCQ', challengeId: 'q9' })]);
+    await mixed.service.events('face-off');
+    expect(mixed.challengeFindMany.mock.calls[0][0].where.id).toEqual({ in: ['c1'] });
+
+    const mcqOnly = makeService([row({ source: 'MCQ', challengeId: 'q9' })]);
+    await mcqOnly.service.events('face-off');
+    expect(mcqOnly.challengeFindMany).not.toHaveBeenCalled();
   });
 
   it('throws NotFoundException for a non-public slug', async () => {

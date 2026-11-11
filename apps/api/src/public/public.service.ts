@@ -216,16 +216,8 @@ export class PublicService {
       },
     });
 
-    // `ScoreEvent.challengeId` carries no foreign key, so there is no relation
-    // to include — the titles come back in one extra query rather than one per
-    // row.
-    const titles = new Map(
-      (
-        await this.prisma.challenge.findMany({
-          where: { id: { in: [...new Set(rows.map((r) => r.challengeId))] } },
-          select: { id: true, title: true },
-        })
-      ).map((c) => [c.id, c.title]),
+    const titles = await this.challengeTitles(
+      rows.filter((r) => r.source === 'CODING').map((r) => r.challengeId),
     );
 
     return {
@@ -234,5 +226,19 @@ export class PublicService {
       // re-reading the same twenty rows every few seconds.
       cursor: rows[0]?.updatedAt ?? null,
     };
+  }
+
+  /// `ScoreEvent.challengeId` carries no foreign key, so there is no relation
+  /// to include — the titles come back in one extra query rather than one per
+  /// row.
+  private async challengeTitles(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+
+    const challenges = await this.prisma.challenge.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, title: true },
+    });
+    return new Map(challenges.map((c) => [c.id, c.title]));
   }
 }
