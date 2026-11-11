@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ParticipationMode, Prisma, RoundState, ScoreSource } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
+import { StageActivity } from '../public/stage-activity';
 import { weightedContribution } from './scoring';
 
 export interface RecordScoreInput {
@@ -27,6 +28,7 @@ export class ScoringService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leaderboard: LeaderboardService,
+    private readonly stageActivity: StageActivity,
   ) {}
 
   /// The total points available in a round, used as the denominator that makes
@@ -105,6 +107,7 @@ export class ScoringService {
 
     // The cached board is now stale; the next poll rebuilds it.
     this.leaderboard.invalidate(input.competitionId);
+    this.stageActivity.scored(input.competitionId, event.id);
 
     return event;
   }

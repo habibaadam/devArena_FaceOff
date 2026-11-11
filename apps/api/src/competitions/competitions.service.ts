@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CHALLENGE_TYPE_SELECT, countByType } from '../rounds/challenge-counts';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TeamsService } from '../teams/teams.service';
+import { StageActivity } from '../public/stage-activity';
 import { competitionOpenForRegistration } from '../notifications/notification-templates';
 import type { CreateCompetitionDto, UpdateCompetitionDto } from './dto/competition.dto';
 
@@ -32,6 +33,7 @@ export class CompetitionsService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly teams: TeamsService,
+    private readonly stageActivity: StageActivity,
   ) {}
 
   async create(dto: CreateCompetitionDto) {
@@ -393,7 +395,12 @@ export class CompetitionsService {
       );
     }
 
-    await this.prisma.competitionParticipant.upsert({
+    const already = await this.prisma.competitionParticipant.findUnique({
+      where: { competitionId_userId: { competitionId, userId } },
+      select: { id: true },
+    });
+
+    const participant = await this.prisma.competitionParticipant.upsert({
       where: { competitionId_userId: { competitionId, userId } },
       create: { competitionId, userId },
       update: {},
@@ -404,6 +411,10 @@ export class CompetitionsService {
     if (competition.state === CompetitionState.LIVE) {
       await this.assignSoloTeams(competitionId);
     }
+
+    // After the solo-team sweep, so a late entrant already has the team the
+    // announcement shows.
+    if (!already) this.stageActivity.joined(competitionId, userId, participant.id);
 
     return { joined: true };
   }

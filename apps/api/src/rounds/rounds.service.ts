@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { ChallengeType, Difficulty, Prisma, RoundState } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
+import { StageActivity } from '../public/stage-activity'
 import { roundEnded, roundStarted } from '../notifications/notification-templates'
 import { seededShuffle, withShuffledOptions } from '../common/shuffle'
 import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
@@ -24,7 +25,8 @@ export class RoundsService {
 
     constructor(
         private readonly prisma: PrismaService,
-        private readonly notifications: NotificationsService
+        private readonly notifications: NotificationsService,
+        private readonly stageActivity: StageActivity
     ) {}
 
     async create(competitionId: string, dto: CreateRoundDto) {
@@ -386,7 +388,7 @@ export class RoundsService {
             )
         }
 
-        return this.prisma.roundAttempt.create({
+        const attempt = await this.prisma.roundAttempt.create({
             data: {
                 roundId,
                 userId,
@@ -395,6 +397,9 @@ export class RoundsService {
                 expiresAt: new Date(now.getTime() + durationSeconds * 1000),
             },
         })
+
+        this.stageActivity.started(round.competitionId, userId, attempt.id, roundId, segment)
+        return attempt
     }
 
     /// Ends this participant's clock for a part, early and deliberately.

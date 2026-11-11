@@ -4,6 +4,10 @@ import { RoundsService } from './rounds.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { SUBMIT_GRACE_MS } from './round-state';
+import type { StageActivity } from '../public/stage-activity';
+
+const stageStub = () =>
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
 
 /// RoundsService now fans out ROUND_STARTED / ROUND_ENDED on transition. None
 /// of the tests below exercise `transition`, so a stub that records calls is
@@ -12,7 +16,7 @@ import { SUBMIT_GRACE_MS } from './round-state';
 const makeService = (prisma: PrismaService) =>
   new RoundsService(prisma, {
     notifyCompetition: jest.fn().mockResolvedValue(0),
-  } as unknown as NotificationsService);
+  } as unknown as NotificationsService, stageStub());
 
 function makePrisma(stored: { id: string; state: RoundState } | null) {
   const round = {
@@ -294,7 +298,7 @@ describe('RoundsService.transition — participant notifications', () => {
       competition: { findUnique: jest.fn().mockResolvedValue({ name: 'Season 1' }) },
     } as unknown as PrismaService;
 
-    return { service: new RoundsService(prisma, notifications), prisma, notifications };
+    return { service: new RoundsService(prisma, notifications, stageStub()), prisma, notifications };
   }
 
   it('announces a round that goes live, naming the competition', async () => {
@@ -427,6 +431,7 @@ describe('RoundsService.transition — the clock', () => {
     const service = new RoundsService(
       prisma,
       { notifyCompetition: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+      stageStub(),
     );
     return { service, prisma };
   }
@@ -508,12 +513,37 @@ describe('RoundsService — per-participant, per-part attempts', () => {
       roundChallenge: { count: jest.fn().mockResolvedValue(3) },
     } as unknown as PrismaService;
 
+    const stage = stageStub();
     const service = new RoundsService(
       prisma,
       { notifyCompetition: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+      stage,
     );
-    return { service, roundAttempt };
+    return { service, roundAttempt, stage };
   }
+
+  it('announces a new start with its segment and the attempt id', async () => {
+    const { service, stage } = build();
+
+    await service.startAttempt('r1', 'u1', ChallengeType.CODING);
+
+    expect(stage.started).toHaveBeenCalledTimes(1);
+    expect(stage.started).toHaveBeenCalledWith('c1', 'u1', 'a1', 'r1', ChallengeType.CODING);
+  });
+
+  it('announces nothing when handing back a running attempt', async () => {
+    const existing = {
+      id: 'a1',
+      segment: ChallengeType.MCQ,
+      endedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service, stage } = build({}, [existing]);
+
+    await service.startAttempt('r1', 'u1', ChallengeType.MCQ);
+
+    expect(stage.started).not.toHaveBeenCalled();
+  });
 
   it('starts the clock at the moment the participant presses Start', async () => {
     const { service, roundAttempt } = build();

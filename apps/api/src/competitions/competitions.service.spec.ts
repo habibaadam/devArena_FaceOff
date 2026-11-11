@@ -4,6 +4,10 @@ import { CompetitionsService } from './competitions.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { TeamsService } from '../teams/teams.service';
+import type { StageActivity } from '../public/stage-activity';
+
+const stageStub = () =>
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
 
 /// CompetitionsService announces to the whole platform when a competition opens
 /// for registration. None of the delete tests touch that path, so a stub is
@@ -17,6 +21,7 @@ const makeService = (prisma: PrismaService) =>
     prisma,
     { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
     makeTeams(),
+    stageStub(),
   );
 
 /// `remove()` asks the data as well as the state, so the mock has to answer for
@@ -113,7 +118,7 @@ describe('CompetitionsService.update — registration opening', () => {
     const teams = makeTeams();
 
     return {
-      service: new CompetitionsService(prisma, notifications, teams),
+      service: new CompetitionsService(prisma, notifications, teams, stageStub()),
       prisma,
       notifications,
       teams,
@@ -205,7 +210,9 @@ describe('CompetitionsService — solo teams', () => {
   function build(storedState: CompetitionState, ensure?: jest.Mock) {
     const stored = { id: 'c1', name: 'Season 1', state: storedState };
     const ensureSoloTeams = ensure ?? jest.fn().mockResolvedValue({ created: 3 });
-    const upsert = jest.fn().mockResolvedValue({});
+    const upsert = jest.fn().mockResolvedValue({ id: 'participant-1' });
+    const findUnique = jest.fn().mockResolvedValue(null);
+    const stage = stageStub();
 
     const prisma = {
       competition: {
@@ -213,7 +220,7 @@ describe('CompetitionsService — solo teams', () => {
         update: jest.fn().mockResolvedValue({ ...stored, state: CompetitionState.LIVE }),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
-      competitionParticipant: { upsert },
+      competitionParticipant: { upsert, findUnique },
       $transaction: jest
         .fn()
         .mockImplementation((writes: Promise<unknown>[]) => Promise.all(writes)),
@@ -223,9 +230,10 @@ describe('CompetitionsService — solo teams', () => {
       prisma,
       { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
       { ensureSoloTeams } as unknown as TeamsService,
+      stage,
     );
 
-    return { service, ensureSoloTeams, upsert };
+    return { service, ensureSoloTeams, upsert, findUnique, stage };
   }
 
   it('assigns solo teams when a competition goes live', async () => {
@@ -269,6 +277,25 @@ describe('CompetitionsService — solo teams', () => {
     expect(ensureSoloTeams).toHaveBeenCalledWith('c1');
   });
 
+  it('announces a first join with the new participant row id', async () => {
+    const { service, stage } = build(CompetitionState.REGISTRATION);
+
+    await service.join('c1', 'user-9');
+
+    expect(stage.joined).toHaveBeenCalledTimes(1);
+    expect(stage.joined).toHaveBeenCalledWith('c1', 'user-9', 'participant-1');
+  });
+
+  it('announces nothing when someone already enrolled joins again', async () => {
+    const { service, stage, findUnique, upsert } = build(CompetitionState.REGISTRATION);
+    findUnique.mockResolvedValue({ id: 'participant-1' });
+
+    await expect(service.join('c1', 'user-9')).resolves.toEqual({ joined: true });
+
+    expect(upsert).toHaveBeenCalled();
+    expect(stage.joined).not.toHaveBeenCalled();
+  });
+
   it('leaves enrolment during registration to the sweep at kick-off', async () => {
     const { service, ensureSoloTeams } = build(CompetitionState.REGISTRATION);
 
@@ -291,6 +318,7 @@ describe('CompetitionsService — deleting a competition', () => {
       prisma,
       { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
       { ensureSoloTeams: jest.fn() } as unknown as TeamsService,
+      stageStub(),
     );
 
     return { service, competition, scoreEvent, round };
