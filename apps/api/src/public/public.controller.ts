@@ -1,7 +1,25 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  HttpException,
+  HttpStatus,
+  Ip,
+  Param,
+  Query,
+  Sse,
+  SseSignal,
+  type MessageEvent,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { finalize, interval, map, merge, type Observable } from 'rxjs';
 import { Public } from '../common/decorators/public.decorator';
 import { PublicService } from './public.service';
+import { StageBus, type StageEvent } from './stage-bus';
+import { StreamLimiter } from './stream-limiter';
+
+/// Keeps idle proxies from closing the connection between real events.
+export const STREAM_HEARTBEAT_MS = 15_000;
 
 /// The audience display's data, readable without an account.
 ///
@@ -18,7 +36,11 @@ import { PublicService } from './public.service';
 /// database.
 @Controller('public/competitions')
 export class PublicController {
-  constructor(private readonly publicData: PublicService) {}
+  constructor(
+    private readonly publicData: PublicService,
+    private readonly bus: StageBus,
+    private readonly limiter: StreamLimiter,
+  ) {}
 
   /// Declared before `:slug/...` so a competition could never be named "live"
   /// and swallow this route.
@@ -55,5 +77,33 @@ export class PublicController {
   @Get(':slug/spotlight')
   spotlight(@Param('slug') slug: string) {
     return this.publicData.spotlights(slug);
+  }
+
+  /// Live activity for the audience stage. Each event's `data` is a StageEvent;
+  /// no SSE event name is set, so clients read it from `onmessage`.
+  @Public()
+  @Sse(':slug/stream')
+  @Header('X-Accel-Buffering', 'no')
+  async stream(
+    @Param('slug') slug: string,
+    @Ip() ip: string,
+    @SseSignal() signal?: AbortSignal,
+  ): Promise<Observable<MessageEvent>> {
+    const competition = await this.publicData.requirePublic(slug);
+
+    const release = this.limiter.acquire(ip || 'unknown');
+    if (!release) {
+      throw new HttpException('Too many open streams from this address', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    // Nest never subscribes if the client left while this handler was
+    // resolving, so `finalize` alone would leak the slot.
+    signal?.addEventListener('abort', release, { once: true });
+
+    const heartbeat = interval(STREAM_HEARTBEAT_MS).pipe(map((): StageEvent => ({ type: 'ping' })));
+
+    return merge(this.bus.stream(competition.id), heartbeat).pipe(
+      map((data) => ({ data })),
+      finalize(release),
+    );
   }
 }
