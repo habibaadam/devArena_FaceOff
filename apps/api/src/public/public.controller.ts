@@ -49,4 +49,11 @@ export class PublicController {
   events(@Param('slug') slug: string, @Query('since') since?: string) {
     return this.publicData.events(slug, since);
   }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get(':slug/spotlight')
+  spotlight(@Param('slug') slug: string) {
+    return this.publicData.spotlights(slug);
+  }
 }
