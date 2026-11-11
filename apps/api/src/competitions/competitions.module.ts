@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { CompetitionsController } from './competitions.controller';
 import { CompetitionsService } from './competitions.service';
+import { StageModule } from '../public/stage.module';
 
 @Module({
+  imports: [StageModule],
   controllers: [CompetitionsController],
   providers: [CompetitionsService],
   exports: [CompetitionsService],

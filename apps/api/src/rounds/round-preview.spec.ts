@@ -4,6 +4,10 @@ import { RoundsService } from './rounds.service';
 import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { StageActivity } from '../public/stage-activity';
+
+const stageStub = () =>
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
 
 /// `previewForOrganizer` is the read behind the organizer's "see what
 /// participants see" screen. Two properties matter more than the shape of the
@@ -116,7 +120,7 @@ function makePrisma(overrides: { round?: unknown } = {}) {
 const makeService = (prisma: PrismaService) =>
   new RoundsService(prisma, {
     notifyCompetition: jest.fn().mockResolvedValue(0),
-  } as unknown as NotificationsService);
+  } as unknown as NotificationsService, stageStub());
 
 describe('RoundsService.previewForOrganizer', () => {
   it('previews a DRAFT round, which is the whole point', async () => {

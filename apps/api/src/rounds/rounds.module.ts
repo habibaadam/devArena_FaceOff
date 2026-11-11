@@ -3,9 +3,10 @@ import { RoundsController } from './rounds.controller';
 import { RoundsService } from './rounds.service';
 import { RoundPreviewService } from './round-preview.service';
 import { ExecutionModule } from '../execution/execution.module';
+import { StageModule } from '../public/stage.module';
 
 @Module({
-  imports: [ExecutionModule],
+  imports: [ExecutionModule, StageModule],
   controllers: [RoundsController],
   providers: [RoundsService, RoundPreviewService],
   exports: [RoundsService],

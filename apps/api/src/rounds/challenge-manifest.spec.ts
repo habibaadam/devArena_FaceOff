@@ -2,7 +2,11 @@ import { ChallengeType, Prisma, RoundState } from '@prisma/client';
 import { RoundsService } from './rounds.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { StageActivity } from '../public/stage-activity';
 import { durationForSegment } from './challenge-counts';
+
+const stageStub = () =>
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
 
 /// `challengeIdsForParticipant` is what the round hub lists and what each
 /// workspace pages through, so the two have to agree about order. They agree
@@ -52,7 +56,7 @@ function build() {
 
   return new RoundsService(prisma, {
     notifyCompetition: jest.fn().mockResolvedValue(0),
-  } as unknown as NotificationsService);
+  } as unknown as NotificationsService, stageStub());
 }
 
 describe('RoundsService.challengeIdsForParticipant', () => {
