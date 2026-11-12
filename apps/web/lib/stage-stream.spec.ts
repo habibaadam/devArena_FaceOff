@@ -1,5 +1,11 @@
 import type { StageItem, TeamRow } from './public-api';
-import { nextMoments, nextReconnectMs, parseStreamMessage, streamUrl } from './stage-stream';
+import {
+  makeTrailingRunner,
+  nextMoments,
+  nextReconnectMs,
+  parseStreamMessage,
+  streamUrl,
+} from './stage-stream';
 
 const item: StageItem = {
   id: 'a1',
@@ -87,5 +93,56 @@ describe('nextMoments', () => {
   it('keeps seq when nothing happened', () => {
     const t = [team('a', 1, 10), team('b', 2, 8)];
     expect(nextMoments(t, t, null, 7)).toEqual({ seq: 7, list: [] });
+  });
+});
+
+describe('makeTrailingRunner', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('turns a burst into one call', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, 750);
+    for (let i = 0; i < 50; i++) {
+      r.run();
+      jest.advanceTimersByTime(10);
+    }
+    jest.advanceTimersByTime(750);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('fires ms after the first call, not after the last', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, 750);
+    r.run();
+    jest.advanceTimersByTime(700);
+    r.run();
+    jest.advanceTimersByTime(49);
+    expect(fn).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new window after firing', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, 750);
+    r.run();
+    jest.advanceTimersByTime(750);
+    r.run();
+    jest.advanceTimersByTime(750);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancel drops the pending call, and is a no-op when idle', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, 750);
+    expect(() => r.cancel()).not.toThrow();
+    r.run();
+    r.cancel();
+    jest.advanceTimersByTime(2000);
+    expect(fn).not.toHaveBeenCalled();
+    r.run();
+    jest.advanceTimersByTime(750);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

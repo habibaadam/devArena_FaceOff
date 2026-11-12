@@ -14,7 +14,14 @@ import {
   type TeamRow,
 } from './public-api';
 import { mergeFeed, mergePresence, type Moment } from './stage-model';
-import { nextMoments, nextReconnectMs, parseStreamMessage, streamUrl } from './stage-stream';
+import {
+  STREAM_REFETCH_MS,
+  makeTrailingRunner,
+  nextMoments,
+  nextReconnectMs,
+  parseStreamMessage,
+  streamUrl,
+} from './stage-stream';
 
 export const POLL_FAST_MS = 4000;
 export const POLL_SAFETY_MS = 15000;
@@ -95,6 +102,15 @@ export function useStage(slug: string): StageState {
     let attempt = 0;
     let cancelled = false;
 
+    const refetchStandings = makeTrailingRunner(
+      () => void queryClient.invalidateQueries({ queryKey: ['public-standings', slug] }),
+      STREAM_REFETCH_MS,
+    );
+    const refetchLive = makeTrailingRunner(
+      () => void queryClient.invalidateQueries({ queryKey: ['public-live', slug] }),
+      STREAM_REFETCH_MS,
+    );
+
     const connect = () => {
       const es = new EventSource(streamUrl(slug, publicApiBase()));
       source = es;
@@ -113,10 +129,8 @@ export function useStage(slug: string): StageState {
         setFeed((f) => mergeFeed(f, [item]));
         setPresence((p) => mergePresence(p, [item]));
 
-        void queryClient.invalidateQueries({ queryKey: ['public-standings', slug] });
-        if (item.kind === 'join' || item.kind === 'start') {
-          void queryClient.invalidateQueries({ queryKey: ['public-live', slug] });
-        }
+        refetchStandings.run();
+        if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
       };
 
       // EventSource does not retry after an HTTP error, and the API answers the
@@ -136,6 +150,8 @@ export function useStage(slug: string): StageState {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      refetchStandings.cancel();
+      refetchLive.cancel();
       source?.close();
       setConnection('polling');
     };
