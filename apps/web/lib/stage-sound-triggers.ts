@@ -60,3 +60,10 @@ export function scoreRises(
 export function sceneChanged(prev: Scene | null | undefined, next: Scene): boolean {
   return prev != null && prev !== next;
 }
+
+/** The one sound a batch of moments earns: a lead change outranks an overtake; other kinds are silent. */
+export function momentSound(moments: readonly { kind: string }[]): 'lead' | 'overtake' | null {
+  if (moments.some((m) => m.kind === 'lead-change')) return 'lead';
+  if (moments.some((m) => m.kind === 'overtake')) return 'overtake';
+  return null;
+}

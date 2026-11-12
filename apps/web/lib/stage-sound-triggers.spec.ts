@@ -1,5 +1,5 @@
 import type { TeamRow } from './public-api';
-import { clockWarning, roundTransition, sceneChanged, scoreRises } from './stage-sound-triggers';
+import { clockWarning, momentSound, roundTransition, sceneChanged, scoreRises } from './stage-sound-triggers';
 
 const r = (id: string, state: string) => ({ id, state });
 const team = (teamId: string, finalScore: number): TeamRow => ({
@@ -112,5 +112,16 @@ describe('sceneChanged', () => {
   it('detects changes', () => {
     expect(sceneChanged('arena', 'standings')).toBe(true);
     expect(sceneChanged('arena', 'arena')).toBe(false);
+  });
+});
+
+describe('momentSound', () => {
+  it('is null for no moments and silent kinds', () => {
+    expect(momentSound([])).toBeNull();
+    expect(momentSound([{ kind: 'big-jump' }, { kind: 'first-solve' }])).toBeNull();
+  });
+  it('maps overtake and lead-change, preferring the lead change', () => {
+    expect(momentSound([{ kind: 'overtake' }])).toBe('overtake');
+    expect(momentSound([{ kind: 'overtake' }, { kind: 'lead-change' }])).toBe('lead');
   });
 });
