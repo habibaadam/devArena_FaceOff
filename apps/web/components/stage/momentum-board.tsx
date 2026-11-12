@@ -7,7 +7,6 @@ import { cn } from '@/lib/cn';
 import { momentumRows, type Tone } from '@/lib/momentum';
 import type { HistoryPoint, TeamRow } from '@/lib/public-api';
 import { formatGain, formatScore } from '@/lib/score-format';
-import { teamColor } from '@/lib/team-color';
 
 const SHOWN = 10;
 /// Row re-sort spring: lower stiffness and higher damping make rows glide instead of snap.
