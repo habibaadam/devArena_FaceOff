@@ -86,6 +86,13 @@ export class PublicController {
     return this.publicData.spotlights(slug);
   }
 
+  @Public()
+  @Throttle(room(300))
+  @Get(':slug/history')
+  history(@Param('slug') slug: string) {
+    return this.publicData.history(slug);
+  }
+
   /// Live activity for the audience stage. Each event's `data` is a StageEvent;
   /// no SSE event name is set, so clients read it from `onmessage`.
   @Public()

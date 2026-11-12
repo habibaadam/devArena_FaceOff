@@ -6,12 +6,16 @@ import { MatchupsService } from '../matchups/matchups.service';
 import { toStageItem } from './stage-item';
 import { challengeTitles } from './challenge-titles';
 import { buildSpotlights, type Spotlight } from './spotlights';
+import { buildScoreHistory, type HistoryPoint } from './score-history';
 
 /// How many scoring events the ticker asks for when it has no cursor.
 const EVENT_PAGE = 20;
 
 const SPOTLIGHT_ROWS = 500;
 const SPOTLIGHT_TTL_MS = 5000;
+
+const HISTORY_ROWS = 5000;
+const HISTORY_TTL_MS = 5000;
 
 @Injectable()
 export class PublicService {
@@ -22,6 +26,8 @@ export class PublicService {
   ) {}
 
   private readonly spotlightCache = new Map<string, { at: number; spotlights: Spotlight[] }>();
+
+  private readonly historyCache = new Map<string, { at: number; points: HistoryPoint[] }>();
 
   /// Resolves a slug to a competition, but only one that has been opened to the
   /// public.
@@ -291,5 +297,55 @@ export class PublicService {
 
     this.spotlightCache.set(competition.id, { at: Date.now(), spotlights });
     return { spotlights };
+  }
+
+  /// Per-team score over the last 40 minutes, for the stage's trend lines.
+  /// Approximate: a score row is overwritten in place, so earlier values of a
+  /// since-improved challenge are lost. Totals include MCQ points, like the
+  /// live board; the payload is team ids, timestamps and totals only.
+  async history(slug: string): Promise<{ points: HistoryPoint[] }> {
+    const competition = await this.requirePublic(slug);
+
+    const cached = this.historyCache.get(competition.id);
+    if (cached && Date.now() - cached.at < HISTORY_TTL_MS) {
+      return { points: cached.points };
+    }
+
+    const [rows, teams] = await Promise.all([
+      this.prisma.scoreEvent.findMany({
+        where: { competitionId: competition.id, teamId: { not: null } },
+        orderBy: { updatedAt: 'desc' },
+        take: HISTORY_ROWS,
+        select: {
+          teamId: true,
+          roundId: true,
+          challengeId: true,
+          weightedScore: true,
+          updatedAt: true,
+        },
+      }),
+      this.leaderboard.teamsForCompetition(competition.id),
+    ]);
+
+    const points = buildScoreHistory(
+      rows.flatMap((r) =>
+        r.teamId
+          ? [
+              {
+                teamId: r.teamId,
+                roundId: r.roundId,
+                challengeId: r.challengeId,
+                weightedScore: Number(r.weightedScore),
+                at: r.updatedAt,
+              },
+            ]
+          : [],
+      ),
+      teams.rows.map((t) => t.teamId),
+      new Date(),
+    );
+
+    this.historyCache.set(competition.id, { at: Date.now(), points });
+    return { points };
   }
 }

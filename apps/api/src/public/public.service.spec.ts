@@ -184,3 +184,64 @@ describe('PublicService.spotlights', () => {
     expect(other.spotlights[0].who).toBe('Kofi');
   });
 });
+
+describe('PublicService.history', () => {
+  const histRow = (over: Record<string, unknown> = {}) => ({
+    teamId: 'team-a',
+    roundId: 'r1',
+    challengeId: 'c1',
+    weightedScore: '0.5',
+    updatedAt: new Date(Date.now() - 60_000),
+    ...over,
+  });
+
+  function makeHistory(rows: unknown[]) {
+    const { service, scoreFindMany, competitionFindFirst } = makeService(rows);
+    const teamsForCompetition = jest.fn().mockResolvedValue({
+      rows: [{ teamId: 'team-a' }, { teamId: 'team-b' }],
+    });
+    (service as unknown as { leaderboard: unknown }).leaderboard = { teamsForCompetition };
+    return { service, scoreFindMany, competitionFindFirst, teamsForCompetition };
+  }
+
+  it('404s for a non-public slug', async () => {
+    const { service, competitionFindFirst } = makeHistory([]);
+    competitionFindFirst.mockResolvedValue(null);
+    await expect(service.history('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('counts MCQ rows in totals but exposes only ids, timestamps and totals', async () => {
+    const { service, scoreFindMany } = makeHistory([
+      histRow({ challengeId: 'c1', weightedScore: '0.5' }),
+      histRow({ challengeId: 'q1', weightedScore: '0.25', source: 'MCQ', isCorrect: true, userId: 'u1' }),
+    ]);
+    const { points } = await service.history('face-off');
+
+    expect(points).toHaveLength(41);
+    expect(points.at(-1)!.scores).toEqual({ 'team-a': 0.75, 'team-b': 0 });
+    expect(Object.keys(points[0]).sort()).toEqual(['at', 'scores']);
+
+    const query = scoreFindMany.mock.calls[0][0];
+    expect(query.where).toEqual({ competitionId: 'comp-1', teamId: { not: null } });
+    expect(query.take).toBe(5000);
+    expect(Object.keys(query.select).sort()).toEqual([
+      'challengeId',
+      'roundId',
+      'teamId',
+      'updatedAt',
+      'weightedScore',
+    ]);
+  });
+
+  it('caches for 5 seconds, with a separate entry per competition', async () => {
+    const { service, scoreFindMany, competitionFindFirst } = makeHistory([histRow()]);
+    await service.history('face-off');
+    await service.history('face-off');
+    expect(scoreFindMany).toHaveBeenCalledTimes(1);
+
+    competitionFindFirst.mockResolvedValue({ ...COMPETITION, id: 'comp-2', slug: 'rematch' });
+    await service.history('rematch');
+    expect(scoreFindMany).toHaveBeenCalledTimes(2);
+    expect(scoreFindMany.mock.calls[1][0].where.competitionId).toBe('comp-2');
+  });
+});
