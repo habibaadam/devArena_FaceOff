@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Pin, SkipForward } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/cn';
 import { sceneAvailable, type Scene } from '@/lib/director';
 import { fieldSegments, nextRound } from '@/lib/hud-model';
 import type { LivePayload } from '@/lib/public-api';
+import { releaseAfterPointer } from './pointer';
+import { SoundControl, type SoundControlProps } from './sound-control';
 
 const SCENES: Scene[] = ['arena', 'standings', 'duels', 'spotlight'];
 
@@ -20,12 +22,6 @@ const SCENE_NAME: Record<Scene, string> = {
 const UNAVAILABLE_HINT: Partial<Record<Scene, string>> = {
   duels: 'No pairings set for this round',
   spotlight: 'No spotlight yet',
-};
-
-/// A mouse click leaves focus on the button, which would turn the next Space into a second click
-/// of it instead of a pin toggle. Keyboard activation (detail 0) keeps its focus.
-const releaseAfterPointer = (e: MouseEvent<HTMLButtonElement>) => {
-  if (e.detail > 0) e.currentTarget.blur();
 };
 
 const FOCUS =
@@ -178,9 +174,10 @@ export interface HudControls {
   onPin: () => void;
   onNext: () => void;
   onGoTo: (scene: Scene) => void;
+  sound: SoundControlProps;
 }
 
-function Strip({ scene, pinned, available, onPin, onNext, onGoTo }: HudControls) {
+function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudControls) {
   const iconBtn = cn(
     'grid size-7 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-9',
     FOCUS,
@@ -244,6 +241,7 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo }: HudControls)
         >
           <SkipForward aria-hidden className="size-4 xl:size-5" />
         </button>
+        <SoundControl {...sound} />
       </div>
       <span className="hidden font-mono text-[11px] text-ink-faint lg:inline xl:text-sm">
         Space pin · → next · F fullscreen
