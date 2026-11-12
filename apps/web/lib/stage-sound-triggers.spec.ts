@@ -1,0 +1,101 @@
+import type { TeamRow } from './public-api';
+import { clockWarning, roundTransition, sceneChanged, scoreRises } from './stage-sound-triggers';
+
+const r = (id: string, state: string) => ({ id, state });
+const team = (teamId: string, finalScore: number): TeamRow => ({
+  rank: 1, teamId, name: teamId, avatarUrl: null, memberCount: 1, finalScore, completedChallenges: 0,
+});
+
+describe('roundTransition', () => {
+  it('is null on the first payload', () => {
+    expect(roundTransition(undefined, r('a', 'LIVE'))).toBeNull();
+    expect(roundTransition(null, r('a', 'LIVE'))).toBeNull();
+    expect(roundTransition(undefined, null)).toBeNull();
+  });
+  it('starts when SCHEDULED goes LIVE', () => {
+    expect(roundTransition(r('a', 'SCHEDULED'), r('a', 'LIVE'))).toBe('start');
+  });
+  it('treats PAUSED to LIVE as a resume', () => {
+    expect(roundTransition(r('a', 'PAUSED'), r('a', 'LIVE'))).toBeNull();
+  });
+  it('finishes when LIVE or PAUSED completes or archives', () => {
+    expect(roundTransition(r('a', 'LIVE'), r('a', 'COMPLETED'))).toBe('finish');
+    expect(roundTransition(r('a', 'PAUSED'), r('a', 'ARCHIVED'))).toBe('finish');
+    expect(roundTransition(r('a', 'SCHEDULED'), r('a', 'COMPLETED'))).toBeNull();
+  });
+  it('finishes when a LIVE round disappears', () => {
+    expect(roundTransition(r('a', 'LIVE'), null)).toBe('finish');
+    expect(roundTransition(r('a', 'COMPLETED'), null)).toBeNull();
+  });
+  it('starts when a new LIVE round id follows a previous round', () => {
+    expect(roundTransition(r('a', 'COMPLETED'), r('b', 'LIVE'))).toBe('start');
+    expect(roundTransition(r('a', 'LIVE'), r('b', 'SCHEDULED'))).toBeNull();
+  });
+  it('is null when nothing changes', () => {
+    expect(roundTransition(null, null)).toBeNull();
+    expect(roundTransition(r('a', 'LIVE'), r('a', 'LIVE'))).toBeNull();
+  });
+});
+
+describe('clockWarning', () => {
+  it('never fires on the first sample', () => {
+    expect(clockWarning(null, 200_000)).toBe(false);
+    expect(clockWarning(undefined, 200_000)).toBe(false);
+  });
+  it('fires on crossing the default threshold', () => {
+    expect(clockWarning(300_001, 300_000)).toBe(true);
+    expect(clockWarning(310_000, 290_000)).toBe(true);
+  });
+  it('does not fire when already below or still above', () => {
+    expect(clockWarning(300_000, 290_000)).toBe(false);
+    expect(clockWarning(400_000, 350_000)).toBe(false);
+  });
+  it('does not fire at zero or with null next', () => {
+    expect(clockWarning(310_000, 0)).toBe(false);
+    expect(clockWarning(310_000, null)).toBe(false);
+    expect(clockWarning(310_000, undefined)).toBe(false);
+  });
+  it('honours a custom threshold', () => {
+    expect(clockWarning(70_000, 59_000, 60_000)).toBe(true);
+    expect(clockWarning(310_000, 290_000, 60_000)).toBe(false);
+  });
+});
+
+describe('scoreRises', () => {
+  it('is silent on first load', () => {
+    expect(scoreRises([], [team('a', 0.5)])).toEqual([]);
+  });
+  it('reports rises, ignores drops', () => {
+    const out = scoreRises([team('a', 0.1), team('b', 0.5)], [team('a', 0.2), team('b', 0.4)]);
+    expect(out).toHaveLength(1);
+    expect(out[0].teamId).toBe('a');
+    expect(out[0].delta).toBeCloseTo(0.1, 10);
+  });
+  it('applies the epsilon edge inclusively', () => {
+    expect(scoreRises([team('a', 0.5)], [team('a', 0.5004)])).toEqual([]);
+    expect(scoreRises([team('a', 0.5)], [team('a', 0.51)])).toHaveLength(1);
+    expect(scoreRises([team('a', 0.5)], [team('a', 0.75)], 0.25)).toEqual([{ teamId: 'a', delta: 0.25 }]);
+    expect(scoreRises([team('a', 0.5)], [team('a', 0.6)], 0.2)).toEqual([]);
+  });
+  it('ignores teams not present in both', () => {
+    expect(scoreRises([team('a', 0.1)], [team('a', 0.1), team('new', 0.9)])).toEqual([]);
+  });
+  it('sorts by delta descending', () => {
+    const out = scoreRises(
+      [team('a', 0.1), team('b', 0.1), team('c', 0.1)],
+      [team('a', 0.15), team('b', 0.3), team('c', 0.2)],
+    );
+    expect(out.map((x) => x.teamId)).toEqual(['b', 'c', 'a']);
+  });
+});
+
+describe('sceneChanged', () => {
+  it('is false on the first value', () => {
+    expect(sceneChanged(null, 'arena')).toBe(false);
+    expect(sceneChanged(undefined, 'arena')).toBe(false);
+  });
+  it('detects changes', () => {
+    expect(sceneChanged('arena', 'standings')).toBe(true);
+    expect(sceneChanged('arena', 'arena')).toBe(false);
+  });
+});
