@@ -1,7 +1,7 @@
 import { Barlow, Big_Shoulders } from 'next/font/google';
 
-// Loaded here rather than in the root layout so only the live stage downloads
-// them. Big Shoulders (formerly Big Shoulders Display) is variable, so one file carries every weight the stage uses.
+// Loaded here, not in the root layout, so only the live stage downloads them.
+// Big Shoulders (formerly Big Shoulders Display) is variable: one file, every weight.
 const bigShoulders = Big_Shoulders({
   subsets: ['latin'],
   variable: '--font-big-shoulders',
