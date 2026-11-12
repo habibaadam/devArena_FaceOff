@@ -5,7 +5,6 @@ import {
   coalesceMoments,
   detectMoments,
   mergeFeed,
-  mergePresence,
   rankDeltas,
   type Moment,
 } from './stage-model';
@@ -102,7 +101,7 @@ describe('detectMoments', () => {
   });
 });
 
-describe('mergeFeed / mergePresence', () => {
+describe('mergeFeed', () => {
   it('dedupes by id, ignores join/start, orders newest first and caps', () => {
     const feed = [item('1', 'solve', '2026-01-01T00:00:01Z')];
     const incoming = [
@@ -123,18 +122,6 @@ describe('mergeFeed / mergePresence', () => {
   it('keeps input order for equal times, incoming first', () => {
     const t = '2026-01-01T00:00:00Z';
     expect(mergeFeed([item('old', 'solve', t)], [item('new', 'solve', t)]).map((i) => i.id)).toEqual(['new', 'old']);
-  });
-
-  it('mirrors for presence: only join/start, cap 5', () => {
-    const incoming = [
-      item('1', 'solve', '2026-01-01T00:00:01Z'),
-      item('2', 'join', '2026-01-01T00:00:02Z'),
-      item('3', 'start', '2026-01-01T00:00:03Z'),
-      item('2', 'join', '2026-01-01T00:00:09Z'),
-    ];
-    expect(mergePresence([], incoming).map((i) => i.id)).toEqual(['3', '2']);
-    const many = Array.from({ length: 9 }, (_, i) => item(`j${i}`, 'join', new Date(i * 1000).toISOString()));
-    expect(mergePresence([], many)).toHaveLength(5);
   });
 });
 

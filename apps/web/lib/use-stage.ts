@@ -13,7 +13,7 @@ import {
   type StandingsPayload,
   type TeamRow,
 } from './public-api';
-import { mergeFeed, mergePresence, type Moment } from './stage-model';
+import { mergeFeed, type Moment } from './stage-model';
 import {
   STREAM_REFETCH_GAP_MS,
   STREAM_REFETCH_MS,
@@ -35,10 +35,8 @@ const FRESH_CAP = 30;
 
 export interface StageState {
   live: LivePayload | undefined;
-  standings: StandingsPayload | undefined;
   teams: TeamRow[];
   feed: StageItem[];
-  presence: StageItem[];
   spotlights: Spotlight[];
   moments: { seq: number; list: Moment[] };
   connection: 'live' | 'polling';
@@ -54,7 +52,6 @@ export function useStage(slug: string): StageState {
   const queryClient = useQueryClient();
   const [connection, setConnection] = useState<'live' | 'polling'>('polling');
   const [feed, setFeed] = useState<StageItem[]>([]);
-  const [presence, setPresence] = useState<StageItem[]>([]);
   const [moments, setMoments] = useState<StageState['moments']>({ seq: 0, list: [] });
   const [fresh, setFresh] = useState<StageItem[]>([]);
 
@@ -123,7 +120,6 @@ export function useStage(slug: string): StageState {
     );
     initialLoaded.current = true;
     setFeed((f) => mergeFeed(f, incoming));
-    setPresence((p) => mergePresence(p, incoming));
   }, [events.data, addFresh]);
 
   useEffect(() => {
@@ -184,7 +180,6 @@ export function useStage(slug: string): StageState {
 
         pendingItem.current = item;
         setFeed((f) => mergeFeed(f, [item]));
-        setPresence((p) => mergePresence(p, [item]));
         // The stream has no replay, so its items are live even before the first events load.
         addFresh([item], false);
 
@@ -221,10 +216,8 @@ export function useStage(slug: string): StageState {
 
   return {
     live: live.data,
-    standings: standings.data,
     teams: standings.data?.teams ?? NO_TEAMS,
     feed,
-    presence,
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
     moments,
     connection,

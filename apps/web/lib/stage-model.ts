@@ -142,8 +142,3 @@ function mergeKinds(list: StageItem[], incoming: StageItem[], cap: number, kinds
 export function mergeFeed(feed: StageItem[], incoming: StageItem[], cap = 30): StageItem[] {
   return mergeKinds(feed, incoming, cap, ['solve', 'answer']);
 }
-
-/// Same as `mergeFeed`, for joins and starts only.
-export function mergePresence(list: StageItem[], incoming: StageItem[], cap = 5): StageItem[] {
-  return mergeKinds(list, incoming, cap, ['join', 'start']);
-}

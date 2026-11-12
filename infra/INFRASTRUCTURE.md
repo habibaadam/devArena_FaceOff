@@ -98,6 +98,15 @@ This work introduced Terraform for infrastructure management and migrated the da
 | `skip_final_snapshot = false` | A snapshot is taken before any destroy operation |
 | `backup_retention_period = 7` | Matches what Aiven provided |
 
+### Audience stage
+
+The public audience page (`/competitions/<slug>/live`) reads a server-sent event stream from the API.
+
+- **Single API instance only.** The stream's event bus, the per-IP stream limiter and the rate-limit counters all live in process memory. A second instance would neither see nor deliver the other's events.
+- **Sized per public IP.** One address may hold about 25 open streams, and the public routes allow about 30 viewers per address. A hall behind one NAT counts as one address.
+- **Joins and starts exist only on the stream.** When a viewer falls back to polling, its feed and standings keep updating, but the presence toasts and the teal arena flares are absent.
+- **An API restart drops every stream.** Clients fall back to polling and reconnect with backoff (1s doubling to 30s).
+
 ---
 
 ## 3. Infrastructure as Code
