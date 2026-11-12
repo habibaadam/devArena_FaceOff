@@ -66,8 +66,8 @@ export interface ToastState {
   until: number;
 }
 
-export const TOAST_MS = 4500;
-export const TOAST_FOLD_MS = 1500;
+export const TOAST_MS = 9000;
+export const TOAST_FOLD_MS = 2500;
 
 export function foldPresence(current: ToastState | null, item: StageItem, now: number): ToastState {
   if (current && now < current.until && now - current.shownAt < TOAST_FOLD_MS) {
