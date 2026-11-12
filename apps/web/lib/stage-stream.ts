@@ -54,3 +54,24 @@ export function nextMoments(
   const list = prev.length === 0 ? [] : detectMoments(prev, next, ev);
   return { seq: list.length > 0 ? seq + 1 : seq, list };
 }
+
+export const STREAM_REFETCH_MS = 750;
+
+/// Runs `fn` once, `ms` after the first `run()` of a window. Later calls in the
+/// window are absorbed, so a burst of N stream items costs one request.
+export function makeTrailingRunner(fn: () => void, ms: number): { run(): void; cancel(): void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    run() {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        fn();
+      }, ms);
+    },
+    cancel() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
