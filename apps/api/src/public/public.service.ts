@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { CompetitionState, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
@@ -6,7 +6,7 @@ import { MatchupsService } from '../matchups/matchups.service';
 import { toStageItem } from './stage-item';
 import { challengeTitles } from './challenge-titles';
 import { buildSpotlights, type Spotlight } from './spotlights';
-import { buildScoreHistory, type HistoryPoint } from './score-history';
+import { buildScoreHistory, HISTORY_WINDOW_MS, type HistoryEvent, type HistoryPoint } from './score-history';
 
 /// How many scoring events the ticker asks for when it has no cursor.
 const EVENT_PAGE = 20;
@@ -27,6 +27,7 @@ export class PublicService {
 
   private readonly spotlightCache = new Map<string, { at: number; spotlights: Spotlight[] }>();
 
+  private readonly logger = new Logger(PublicService.name);
   private readonly historyCache = new Map<string, { at: number; points: HistoryPoint[] }>();
 
   /// Resolves a slug to a competition, but only one that has been opened to the
@@ -311,9 +312,28 @@ export class PublicService {
       return { points: cached.points };
     }
 
-    const [rows, teams] = await Promise.all([
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - HISTORY_WINDOW_MS);
+
+    const [baseline, rows, teams] = await Promise.all([
+      // Everything older than the window collapses to one best score per
+      // (team, round, challenge): bounded by teams x rounds x challenges, so
+      // no cap is needed and older bests are never dropped.
+      this.prisma.scoreEvent.groupBy({
+        by: ['teamId', 'roundId', 'challengeId'],
+        where: {
+          competitionId: competition.id,
+          teamId: { not: null },
+          updatedAt: { lt: windowStart },
+        },
+        _max: { weightedScore: true },
+      }),
       this.prisma.scoreEvent.findMany({
-        where: { competitionId: competition.id, teamId: { not: null } },
+        where: {
+          competitionId: competition.id,
+          teamId: { not: null },
+          updatedAt: { gte: windowStart },
+        },
         orderBy: { updatedAt: 'desc' },
         take: HISTORY_ROWS,
         select: {
@@ -327,8 +347,25 @@ export class PublicService {
       this.leaderboard.teamsForCompetition(competition.id),
     ]);
 
-    const points = buildScoreHistory(
-      rows.flatMap((r) =>
+    if (rows.length === HISTORY_ROWS) {
+      this.logger.warn(`In-window score history truncated at ${HISTORY_ROWS} rows for ${competition.id}`);
+    }
+
+    const events: HistoryEvent[] = [
+      ...baseline.flatMap((g) =>
+        g.teamId && g._max.weightedScore !== null
+          ? [
+              {
+                teamId: g.teamId,
+                roundId: g.roundId,
+                challengeId: g.challengeId,
+                weightedScore: Number(g._max.weightedScore),
+                at: windowStart,
+              },
+            ]
+          : [],
+      ),
+      ...rows.flatMap((r) =>
         r.teamId
           ? [
               {
@@ -341,9 +378,9 @@ export class PublicService {
             ]
           : [],
       ),
-      teams.rows.map((t) => t.teamId),
-      new Date(),
-    );
+    ];
+
+    const points = buildScoreHistory(events, teams.rows.map((t) => t.teamId), now);
 
     this.historyCache.set(competition.id, { at: Date.now(), points });
     return { points };
