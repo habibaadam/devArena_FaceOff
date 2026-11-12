@@ -91,7 +91,9 @@ export function advance(state: DirectorState, ctx: DirectorContext, now: number)
   return { ...state, scene, since: now, cutaway: null, pinned: state.pinned ? scene : null };
 }
 
-/// Jump to a scene and hold it there; the dwell clock restarts and any cutaway is dropped.
+/// Jump to a scene without changing the pin status, like `advance`: unpinned rotation resumes
+/// from the chosen scene with a full dwell, and a pin follows to it. The dwell clock restarts and
+/// any cutaway is dropped.
 export function goTo(state: DirectorState, scene: Scene, now: number): DirectorState {
-  return { ...state, scene, since: now, cutaway: null, pinned: scene };
+  return { ...state, scene, since: now, cutaway: null, pinned: state.pinned ? scene : null };
 }

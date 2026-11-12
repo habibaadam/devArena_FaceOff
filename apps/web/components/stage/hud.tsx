@@ -200,7 +200,7 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
                   onGoTo(s);
                 }}
                 aria-current={active ? 'step' : undefined}
-                title={ok ? SCENE_NAME[s] : `${SCENE_NAME[s]}: ${UNAVAILABLE_HINT[s]}`}
+                title={ok ? `Show ${SCENE_NAME[s]} now` : `${SCENE_NAME[s]}: ${UNAVAILABLE_HINT[s]}`}
                 className={cn(
                   'inline-flex min-h-6 items-center gap-1.5 px-2.5 text-xs font-medium xl:min-h-9 xl:px-4 xl:text-base',
                   FOCUS,
@@ -229,6 +229,11 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
         >
           <Pin aria-hidden className={cn('size-4 xl:size-5', pinned && 'fill-current')} />
         </button>
+        {pinned && (
+          <span className="px-1 text-xs font-medium text-brand-bright xl:text-base">
+            Pinned: Space to resume
+          </span>
+        )}
         <button
           type="button"
           onClick={(e) => {
