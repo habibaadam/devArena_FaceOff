@@ -75,3 +75,15 @@ export function makeTrailingRunner(fn: () => void, ms: number): { run(): void; c
     },
   };
 }
+
+/// Adds every incoming id to `seen` (in place). Returns the items not seen before, in input
+/// order, except on the initial load, which only seeds `seen` so history never counts as new.
+export function partitionFresh(seen: Set<string>, incoming: StageItem[], initial: boolean): StageItem[] {
+  const fresh: StageItem[] = [];
+  for (const item of incoming) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    if (!initial) fresh.push(item);
+  }
+  return fresh;
+}

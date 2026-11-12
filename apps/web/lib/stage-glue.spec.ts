@@ -2,8 +2,10 @@ import {
   TOAST_FOLD_MS,
   TOAST_MS,
   consumeMoments,
+  dwellProgress,
   feedLine,
   foldPresence,
+  keyAction,
   presenceText,
   pulseFor,
   segmentLabel,
@@ -14,6 +16,7 @@ import {
 } from './stage-glue';
 import type { StageItem, TeamRow } from './public-api';
 import type { Matchup } from './types';
+import { DWELL_MS, initialDirector } from './director';
 
 const team = (id: string, name: string, score = 0.5): TeamRow => ({
   rank: 1,
@@ -168,5 +171,52 @@ describe('unpairedTeams / toArenaTeams', () => {
     const out = toArenaTeams(many);
     expect(out).toHaveLength(8);
     expect(out[3]).toEqual({ id: 't3', name: 'T3', score: 0.3 });
+  });
+});
+
+describe('dwellProgress', () => {
+  it('is the share of the scene dwell elapsed', () => {
+    const s = initialDirector(1000);
+    expect(dwellProgress(s, 1000)).toBe(0);
+    expect(dwellProgress(s, 1000 + DWELL_MS.arena / 2)).toBeCloseTo(0.5);
+  });
+
+  it('clamps to 0..1', () => {
+    const s = initialDirector(1000);
+    expect(dwellProgress(s, 0)).toBe(0);
+    expect(dwellProgress(s, 1000 + DWELL_MS.arena * 3)).toBe(1);
+  });
+
+  it('uses the current scene dwell', () => {
+    const s = { ...initialDirector(0), scene: 'standings' as const };
+    expect(dwellProgress(s, DWELL_MS.standings / 4)).toBeCloseTo(0.25);
+  });
+
+  it('is full while pinned', () => {
+    const s = { ...initialDirector(1000), pinned: 'arena' as const };
+    expect(dwellProgress(s, 1000)).toBe(1);
+  });
+});
+
+describe('keyAction', () => {
+  const none = { meta: false, ctrl: false, alt: false };
+
+  it('maps space, right arrow and f', () => {
+    expect(keyAction(' ', none)).toBe('pin');
+    expect(keyAction('ArrowRight', none)).toBe('next');
+    expect(keyAction('f', none)).toBe('fullscreen');
+    expect(keyAction('F', none)).toBe('fullscreen');
+  });
+
+  it('ignores other keys', () => {
+    expect(keyAction('ArrowLeft', none)).toBeNull();
+    expect(keyAction('Enter', none)).toBeNull();
+    expect(keyAction('g', none)).toBeNull();
+  });
+
+  it('ignores any key with a modifier held', () => {
+    expect(keyAction('f', { ...none, meta: true })).toBeNull();
+    expect(keyAction(' ', { ...none, ctrl: true })).toBeNull();
+    expect(keyAction('ArrowRight', { ...none, alt: true })).toBeNull();
   });
 });
