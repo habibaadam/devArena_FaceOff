@@ -1,6 +1,9 @@
 import type { TeamRow } from './public-api';
 import type { Scene } from './director';
 
+/** Absorbs float noise so a rise of exactly epsilon (e.g. 0.5005 - 0.5) still counts. */
+const FLOAT_TOLERANCE = 1e-12;
+
 interface RoundRef {
   id: string;
   state: string;
@@ -49,7 +52,7 @@ export function scoreRises(
     const was = before.get(t.teamId);
     if (was === undefined) continue;
     const delta = t.finalScore - was;
-    if (delta >= epsilon) out.push({ teamId: t.teamId, delta });
+    if (delta >= epsilon - FLOAT_TOLERANCE) out.push({ teamId: t.teamId, delta });
   }
   return out.sort((a, b) => b.delta - a.delta);
 }
