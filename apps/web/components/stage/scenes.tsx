@@ -48,14 +48,14 @@ export function ArenaScene({
             <li
               key={item.id}
               className={cn(
-                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/60 px-2 py-0.5 text-[13px] text-ink-dim xl:text-base',
+                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/60 px-2 py-0.5 text-[13px] font-medium text-ink-dim xl:text-base',
                 TICKER_FADE[age],
               )}
             >
               <span className="min-w-0 truncate">
                 {line.who} {line.text}
               </span>
-              {line.points && <span className="shrink-0 font-mono tabular-nums">{line.points}</span>}
+              {line.points && <span className="shrink-0 tabular-nums">{line.points}</span>}
             </li>
           );
         })}
@@ -122,7 +122,7 @@ export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: Te
           <Avatar name={team.name} src={team.avatarUrl} size={48} tone="muted" />
           <div className="min-w-0">
             <p className="truncate text-xl text-ink">{team.name}</p>
-            <p className="font-mono text-[12px] uppercase tracking-[0.16em] text-ink-faint">
+            <p className="font-sans text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
               Sitting out this round
             </p>
             <p className="mt-1 text-sm text-ink-dim">
