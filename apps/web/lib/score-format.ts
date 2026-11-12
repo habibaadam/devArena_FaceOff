@@ -18,6 +18,13 @@ export function formatScore(fraction: number): string {
   return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
 }
 
+/// A gain in percentage points with a leading sign, for chips and gaps: 0.07 -> "+7.0".
+export function formatGain(fraction: number): string {
+  if (!Number.isFinite(fraction)) return '+0.0';
+  const pts = Math.round(fraction * 1000) / 10;
+  return `${pts < 0 ? '-' : '+'}${Math.abs(pts).toFixed(1)}`;
+}
+
 const SUFFIX: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
 
 /// 1 → "1st", 2 → "2nd", 11 → "11th".

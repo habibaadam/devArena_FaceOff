@@ -131,6 +131,15 @@ export function laneIndexFor(id: string, slots: Map<string, number>): number {
   return slot;
 }
 
+/// The lane of every id in `ids`: its index among those ids ordered by first-seen
+/// slot. Lanes are unique and compact (0..n-1) however the field shrinks.
+export function lanesFor(ids: readonly string[], slots: Map<string, number>): Map<string, number> {
+  const ordered = ids
+    .map((id) => ({ id, slot: laneIndexFor(id, slots) }))
+    .sort((a, b) => a.slot - b.slot);
+  return new Map(ordered.map((o, i) => [o.id, i]));
+}
+
 /// The timing tower's grid: one column up to 6 teams, two beyond, with a row
 /// pitch that fits `height` units but never exceeds 32.
 export function towerLayout(

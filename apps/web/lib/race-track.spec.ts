@@ -2,6 +2,7 @@ import {
   along,
   detectPass,
   laneIndexFor,
+  lanesFor,
   lapFraction,
   stadiumPath,
   towerLayout,
@@ -142,6 +143,33 @@ describe('laneIndexFor', () => {
     const first = ids.map((id) => laneIndexFor(id, slots));
     expect(new Set(first).size).toBe(7);
     expect([...ids].reverse().map((id) => laneIndexFor(id, slots)).reverse()).toEqual(first);
+  });
+});
+
+describe('lanesFor', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+
+  it('gives 7 ids 7 distinct lanes', () => {
+    const lanes = lanesFor(ids, new Map());
+    expect(new Set(lanes.values()).size).toBe(7);
+  });
+
+  it('stays compact and unique after a low-slot id leaves', () => {
+    const slots = new Map<string, number>();
+    lanesFor(ids, slots);
+    const rest = ids.filter((id) => id !== 'b');
+    const lanes = lanesFor(rest, slots);
+    expect([...lanes.values()].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(lanes.get('a')).toBe(0);
+    expect(lanes.get('c')).toBe(1);
+    expect(lanes.get('g')).toBe(5);
+  });
+
+  it('is stable across calls and independent of input order', () => {
+    const slots = new Map<string, number>();
+    const first = lanesFor(ids, slots);
+    const again = lanesFor([...ids].reverse(), slots);
+    expect([...again.entries()].sort()).toEqual([...first.entries()].sort());
   });
 });
 

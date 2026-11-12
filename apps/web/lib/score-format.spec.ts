@@ -1,4 +1,4 @@
-import { formatScore, ordinal, placing, teamStandingDetail } from './score-format';
+import { formatGain, formatScore, ordinal, placing, teamStandingDetail } from './score-format';
 
 describe('formatScore', () => {
   // The number a participant used to see was `0.4000` — the raw internal
@@ -86,5 +86,24 @@ describe('teamStandingDetail', () => {
 
   it('survives a tie that floating point left as a hair of a gap', () => {
     expect(teamStandingDetail({ score: 0.1 + 0.2, leaderScore: 0.3, solved: 4 })).toBe('4 solved');
+  });
+});
+
+describe('formatGain', () => {
+  it('shows a fraction gain as signed percentage points to one decimal', () => {
+    expect(formatGain(0.07)).toBe('+7.0');
+    expect(formatGain(0.035)).toBe('+3.5');
+    expect(formatGain(0.123)).toBe('+12.3');
+    expect(formatGain(1)).toBe('+100.0');
+  });
+
+  it('is +0.0 for zero and non-finite input', () => {
+    expect(formatGain(0)).toBe('+0.0');
+    expect(formatGain(NaN)).toBe('+0.0');
+    expect(formatGain(Infinity)).toBe('+0.0');
+  });
+
+  it('keeps a minus sign for a negative gain', () => {
+    expect(formatGain(-0.02)).toBe('-2.0');
   });
 });

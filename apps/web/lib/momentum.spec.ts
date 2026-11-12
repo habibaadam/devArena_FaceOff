@@ -1,5 +1,5 @@
 import type { HistoryPoint, TeamRow } from './public-api';
-import { HOT_GAIN, UP_GAIN, momentumRows } from './momentum';
+import { FLAT_EPSILON, momentumRows } from './momentum';
 
 const NOW = Date.parse('2026-01-01T01:00:00.000Z');
 const MIN = 60_000;
@@ -47,15 +47,64 @@ describe('momentumRows', () => {
     expect(row.gain).toBe(10);
   });
 
-  it('applies tone thresholds', () => {
-    expect(UP_GAIN).toBe(5);
-    expect(HOT_GAIN).toBe(14);
-    const toneFor = (gain: number) =>
-      momentumRows([team('a', 1, 100 + gain)], [point(10, { a: 100 })], NOW)[0].tone;
-    expect(toneFor(4.9)).toBe('flat');
-    expect(toneFor(5)).toBe('up');
-    expect(toneFor(13.9)).toBe('up');
-    expect(toneFor(14)).toBe('hot');
+  it('marks only the top gainer hot, others with a real gain up', () => {
+    const history = [point(10, { a: 0.2, b: 0.2, c: 0.2, d: 0.2 })];
+    const rows = momentumRows(
+      [team('a', 1, 0.3), team('b', 2, 0.27), team('c', 3, 0.2), team('d', 4, 0.2001)],
+      history,
+      NOW,
+    );
+    expect(rows.map((r) => r.tone)).toEqual(['hot', 'up', 'flat', 'flat']);
+  });
+
+  it('marks every team tied for the top gain hot', () => {
+    const history = [point(10, { a: 0.1, b: 0.1, c: 0.1 })];
+    const rows = momentumRows([team('a', 1, 0.25), team('b', 2, 0.25), team('c', 3, 0.15)], history, NOW);
+    expect(rows.map((r) => r.tone)).toEqual(['hot', 'hot', 'up']);
+  });
+
+  it('treats a gain below 0.05 percentage points as flat, even for the top gainer', () => {
+    expect(FLAT_EPSILON).toBeGreaterThan(0);
+    const history = [point(10, { a: 0.4, b: 0.4 })];
+    const rows = momentumRows([team('a', 1, 0.40049), team('b', 2, 0.4)], history, NOW);
+    expect(rows.map((r) => r.tone)).toEqual(['flat', 'flat']);
+    const real = momentumRows([team('a', 1, 0.4005)], history, NOW);
+    expect(real[0].tone).toBe('hot');
+  });
+
+  it('clamps a negative raw gain to 0 and calls it flat', () => {
+    const [row] = momentumRows([team('a', 1, 0.3)], [point(10, { a: 0.5 })], NOW);
+    expect(row.gain).toBe(0);
+    expect(row.tone).toBe('flat');
+  });
+
+  it('draws a 0.02 change on the 0..1 scale as a visible slope, and no change as flat', () => {
+    const moved = momentumRows([team('a', 1, 0.5)], [point(5, { a: 0.48 })], NOW)[0];
+    // lead 0.5 -> min range 0.04, so 0.48..0.5 is widened to 0.47..0.51 (half the box).
+    expect(moved.spark[0].y).toBeCloseTo(36 - 0.25 * 32, 5);
+    expect(moved.spark[1].y).toBeCloseTo(36 - 0.75 * 32, 5);
+    expect(moved.spark[0].y - moved.spark[1].y).toBeLessThan(32);
+    expect(moved.spark[0].y - moved.spark[1].y).toBeGreaterThan(10);
+    const still = momentumRows([team('a', 1, 0.5)], [point(5, { a: 0.5 })], NOW)[0];
+    expect(still.spark.map((p) => p.y)).toEqual([20, 20]);
+  });
+
+  it('scales the minimum range with the leader, with a floor of 0.01', () => {
+    // Leader at 1.0 -> min range 0.08, so a 0.02 change fills a quarter of the box.
+    const big = momentumRows([team('a', 1, 1), team('b', 2, 0.5)], [point(5, { b: 0.48 })], NOW)[1];
+    expect(big.spark[0].y - big.spark[1].y).toBeCloseTo(0.25 * 32, 5);
+    // Leader at 0.05 -> 0.004 would be tiny, so the floor 0.01 applies: a 0.005 change is half the box.
+    const small = momentumRows([team('a', 1, 0.05)], [point(5, { a: 0.045 })], NOW)[0];
+    expect(small.spark[0].y - small.spark[1].y).toBeCloseTo(0.5 * 32, 5);
+  });
+
+  it('keeps an all-zero field flat mid-box with finite coordinates', () => {
+    const rows = momentumRows([team('a', 1, 0), team('b', 2, 0)], [point(5, { a: 0, b: 0 })], NOW);
+    for (const r of rows) {
+      expect(r.spark.map((p) => p.y)).toEqual([20, 20]);
+      expect(coords(r).every(Number.isFinite)).toBe(true);
+      expect(r.tone).toBe('flat');
+    }
   });
 
   it('reports the rank from the earlier snapshot', () => {
@@ -72,9 +121,9 @@ describe('momentumRows', () => {
     // Range is 0..100 (the stale point still shapes the box), live 20 sits at 20% height.
     expect(last.y).toBeCloseTo(36 - 0.2 * 32, 5);
     expect(row.spark.map((p) => p.y).every((y) => y >= 4 && y <= 36)).toBe(true);
-    // 10..20 is widened to 9..21, so live 20 sits at 11/12 of the height.
+    // 10..20 is already wider than 8% of the leader (1.6), so it is not widened.
     const live = momentumRows([team('a', 1, 20)], [point(5, { a: 10 })], NOW)[0];
-    expect(live.spark[live.spark.length - 1].y).toBeCloseTo(36 - (11 / 12) * 32, 5);
+    expect(live.spark[live.spark.length - 1].y).toBeCloseTo(4, 5);
   });
 
   it('widens a flat series to a line mid-box', () => {
