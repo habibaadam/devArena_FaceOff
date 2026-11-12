@@ -3,8 +3,8 @@
 import { useReducedMotion } from 'framer-motion';
 import { MatchupCard } from '@/components/matchup-card';
 import { Avatar } from '@/components/ui/avatar';
-import { cn } from '@/lib/cn';
 import type { ArenaPulse } from '@/lib/arena-pulses';
+import { cn } from '@/lib/cn';
 import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
 import type { Matchup } from '@/lib/types';
@@ -112,7 +112,7 @@ export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: Te
   return (
     <div className="grid w-full gap-4 lg:grid-cols-2 xl:gap-6">
       {matchups.map((matchup) => (
-        <MatchupCard key={matchup.id} matchup={matchup} live />
+        <MatchupCard key={matchup.id} matchup={matchup} live badge="versus" />
       ))}
       {unpairedTeams(matchups, teams).map((team) => (
         <div

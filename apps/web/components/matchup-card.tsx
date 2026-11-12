@@ -105,10 +105,13 @@ export function MatchupCard({
   matchup,
   roundName,
   live = false,
+  badge,
 }: {
   matchup: Matchup;
   roundName?: string;
   live?: boolean;
+  /// Centre badge override. Defaults to 'live' when `live` is set, else the fixture state.
+  badge?: 'live' | 'versus';
 }) {
   const { a, b } = matchup;
   // Nothing scored on either side yet: show the fixture, not a fabricated draw.
@@ -119,14 +122,14 @@ export function MatchupCard({
       <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-line">
         <Side team={a} align="left" />
         <div className="grid h-full place-items-center border-x border-line px-3">
-          {live ? (
+          {(badge ?? (live ? 'live' : null)) === 'live' ? (
             <span className="inline-flex items-center gap-1.5 border border-live/45 bg-live/10 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-live">
               <span className="size-1.5 rounded-full bg-live motion-safe:animate-pulse" />
               Live
             </span>
           ) : (
             <span className="border border-line px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-              {started ? 'Decided' : 'Up next'}
+              {badge === 'versus' ? 'VS' : started ? 'Decided' : 'Up next'}
             </span>
           )}
         </div>
@@ -140,7 +143,7 @@ export function MatchupCard({
         <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
           <span className="font-mono text-[11px] text-ink-faint">{roundName}</span>
           <span className="font-mono text-[11px] text-ink-faint">
-            {started ? 'Updated live' : 'Not started'}
+            {started ? (badge === 'versus' ? 'Updated' : 'Updated live') : 'Not started'}
           </span>
         </div>
       )}
