@@ -35,6 +35,7 @@ import {
 import type { Moment } from '@/lib/stage-model';
 import { useStage } from '@/lib/use-stage';
 import { useStageSound } from '@/lib/use-stage-sound';
+import { useStageSoundTriggers } from '@/lib/use-stage-sound-triggers';
 
 const PULSE_CAP = 20;
 
@@ -88,11 +89,13 @@ function Display({ slug }: { slug: string }) {
   const stage = useStage(slug);
   const reduceMotion = useReducedMotion();
   const sound = useStageSound();
+  const { play } = sound;
 
   const [{ director, spotIndex }, dispatch] = useReducer(reduce, null, () => ({
     director: initialDirector(Date.now()),
     spotIndex: -1,
   }));
+  useStageSoundTriggers(stage.teams, stage.live, stage.moments, director.scene, play);
   // Starts at `since`, so the first render's progress is exactly 0 on server and client.
   const [now, setNow] = useState(() => director.since);
 
@@ -156,10 +159,11 @@ function Display({ slug }: { slug: string }) {
 
     const arrivals = items.filter((i) => i.kind === 'join' || i.kind === 'start');
     if (arrivals.length > 0) {
+      play('join');
       const t = Date.now();
       setToast((cur) => arrivals.reduce<ToastState | null>((acc, i) => foldPresence(acc, i, t), cur));
     }
-  }, [stage.fresh]);
+  }, [stage.fresh, play]);
 
   const next = useCallback(() => {
     const t = Date.now();
