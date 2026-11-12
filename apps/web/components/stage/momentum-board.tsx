@@ -10,6 +10,11 @@ import { formatGain, formatScore } from '@/lib/score-format';
 import { teamColor } from '@/lib/team-color';
 
 const SHOWN = 10;
+/// Row re-sort spring: lower stiffness and higher damping make rows glide instead of snap.
+const SORT_STIFFNESS = 150;
+const SORT_DAMPING = 27;
+/// How long a scoring row's highlight takes to fade, in seconds.
+const FLASH_S = 2;
 const VIEW_H = 40;
 
 const BORDER: Record<Tone, string> = {
@@ -61,7 +66,7 @@ export function MomentumBoard({
             <motion.li
               key={team.teamId}
               layout={reduceMotion ? false : 'position'}
-              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+              transition={{ type: 'spring', stiffness: SORT_STIFFNESS, damping: SORT_DAMPING }}
               className={cn(
                 'relative grid min-h-16 max-h-40 flex-1 basis-0 grid-cols-[2rem_minmax(0,1fr)_4.5rem_5.5rem] items-center gap-x-2 overflow-hidden rounded-xl border border-l-4 border-line bg-surface-1 px-2 py-1.5 sm:grid-cols-[3rem_minmax(0,14rem)_minmax(0,1fr)_9rem] sm:gap-x-4 sm:px-4 xl:max-h-56 xl:grid-cols-[4.5rem_minmax(0,22rem)_minmax(0,1fr)_14rem] xl:gap-x-6 xl:px-6',
                 BORDER[row.tone],
@@ -80,7 +85,7 @@ export function MomentumBoard({
                     aria-hidden
                     initial={{ opacity: 0.4 }}
                     animate={{ opacity: 0 }}
-                    transition={{ duration: 1.2, ease: 'easeOut' }}
+                    transition={{ duration: FLASH_S, ease: 'easeOut' }}
                     className="pointer-events-none absolute inset-0 bg-live"
                   />
                 ))}

@@ -2,6 +2,7 @@
 
 import { useReducedMotion } from 'framer-motion';
 import { MatchupCard, NoMatchup } from '@/components/matchup-card';
+import { cn } from '@/lib/cn';
 import { Avatar } from '@/components/ui/avatar';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
@@ -11,7 +12,9 @@ import { MomentumBoard } from './momentum-board';
 import { RaceTrack } from './race-track';
 import { SpotlightCard } from './spotlight-card';
 
-const FEED_SHOWN = 5;
+/// Newest first; the third line only appears from `lg` up.
+const TICKER_LINES = 3;
+const TICKER_FADE = ['opacity-100', 'opacity-60', 'opacity-35 max-lg:hidden'];
 
 export function ArenaScene({
   teams,
@@ -25,33 +28,37 @@ export function ArenaScene({
   label: string;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
-  const lines = feed.slice(0, FEED_SHOWN);
+  // Oldest first so the newest sits at the bottom of the ticker.
+  const lines = feed.slice(0, TICKER_LINES).map((item, age) => ({ item, age })).reverse();
 
   return (
-    <div className="grid h-full w-full gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-      <div className="min-h-0 min-w-0">
-        <RaceTrack
-          teams={toArenaTeams(teams)}
-          label={label}
-          reduceMotion={reduceMotion}
-          pulses={pulses}
-        />
-      </div>
+    <div className="relative h-full w-full">
+      <RaceTrack
+        teams={toArenaTeams(teams)}
+        label={label}
+        reduceMotion={reduceMotion}
+        pulses={pulses}
+      />
 
-      <ul className="flex min-w-0 flex-col justify-end gap-2">
-        {lines.map((item) => {
+      {/* Hidden below sm: the presence toast owns the bottom-left and a narrow scene has no room for both. */}
+      <ul
+        aria-hidden
+        className="pointer-events-none absolute bottom-0 right-0 hidden w-[40%] max-w-sm flex-col items-end gap-0.5 sm:flex xl:max-w-xl xl:gap-1"
+      >
+        {lines.map(({ item, age }) => {
           const line = feedLine(item);
           return (
             <li
               key={item.id}
-              className="flex items-baseline gap-3 rounded-lg border border-line bg-surface-1 px-4 py-3 text-[15px] xl:text-xl"
-            >
-              <span className="min-w-0 flex-1 truncate text-ink-dim">
-                <span className="text-ink">{line.who}</span> {line.text}
-              </span>
-              {line.points && (
-                <span className="shrink-0 font-mono tabular-nums text-live">{line.points}</span>
+              className={cn(
+                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/40 px-2 py-0.5 text-[13px] text-ink-dim xl:text-base',
+                TICKER_FADE[age],
               )}
+            >
+              <span className="min-w-0 truncate">
+                {line.who} {line.text}
+              </span>
+              {line.points && <span className="shrink-0 font-mono tabular-nums">{line.points}</span>}
             </li>
           );
         })}

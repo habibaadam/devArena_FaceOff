@@ -5,10 +5,10 @@ export type Scene = 'arena' | 'standings' | 'duels' | 'spotlight';
 const ORDER: Scene[] = ['arena', 'standings', 'duels', 'spotlight'];
 
 export const DWELL_MS: Record<Scene, number> = {
-  arena: 12000,
-  standings: 8000,
-  duels: 8000,
-  spotlight: 8000,
+  arena: 20000,
+  standings: 12000,
+  duels: 12000,
+  spotlight: 10000,
 };
 
 export const CUTAWAY_MS = 4000;
@@ -85,4 +85,9 @@ export function togglePin(state: DirectorState): DirectorState {
 export function advance(state: DirectorState, ctx: DirectorContext, now: number): DirectorState {
   const scene = following(state.scene, ctx);
   return { ...state, scene, since: now, cutaway: null, pinned: state.pinned ? scene : null };
+}
+
+/// Jump to a scene and hold it there; the dwell clock restarts and any cutaway is dropped.
+export function goTo(state: DirectorState, scene: Scene, now: number): DirectorState {
+  return { ...state, scene, since: now, cutaway: null, pinned: scene };
 }

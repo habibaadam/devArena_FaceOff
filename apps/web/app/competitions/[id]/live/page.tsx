@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useEffect, useReducer, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Providers } from '@/components/providers';
 import { Celebration } from '@/components/stage/celebration';
@@ -11,11 +11,13 @@ import { ArenaScene, DuelsScene, SpotlightScene, StandingsScene } from '@/compon
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import {
   advance,
+  goTo,
   initialDirector,
   nextState,
   togglePin,
   type DirectorContext,
   type DirectorState,
+  type Scene,
 } from '@/lib/director';
 import type { TeamRow } from '@/lib/public-api';
 import {
@@ -37,7 +39,8 @@ const PULSE_CAP = 20;
 type Action =
   | { type: 'tick'; ctx: DirectorContext }
   | { type: 'pin' }
-  | { type: 'advance'; ctx: DirectorContext; now: number };
+  | { type: 'advance'; ctx: DirectorContext; now: number }
+  | { type: 'goto'; scene: Scene; now: number };
 
 interface StageDirector {
   director: DirectorState;
@@ -52,7 +55,9 @@ function reduce(state: StageDirector, action: Action): StageDirector {
       ? nextState(prev, action.ctx)
       : action.type === 'pin'
         ? togglePin(prev)
-        : advance(prev, action.ctx, action.now);
+        : action.type === 'goto'
+          ? goTo(prev, action.scene, action.now)
+          : advance(prev, action.ctx, action.now);
   if (director === prev) return state;
   const entered = director.scene === 'spotlight' && prev.scene !== 'spotlight';
   return { director, spotIndex: entered ? state.spotIndex + 1 : state.spotIndex };
@@ -153,24 +158,36 @@ function Display({ slug }: { slug: string }) {
     }
   }, [stage.fresh]);
 
+  const next = useCallback(() => {
+    const t = Date.now();
+    setNow(t);
+    dispatch({ type: 'advance', ctx: contextFor(latest.current, t, []), now: t });
+  }, []);
+  const pin = useCallback(() => dispatch({ type: 'pin' }), []);
+  const jump = useCallback((scene: Scene) => {
+    const t = Date.now();
+    setNow(t);
+    dispatch({ type: 'goto', scene, now: t });
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const action = keyAction(e.key, { meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey });
+      // A focused button turns Space into its own click; handling it here too would fire twice.
+      if (action === 'pin' && e.target instanceof HTMLElement && e.target.closest('button')) return;
       if (action === 'pin') {
         e.preventDefault();
-        dispatch({ type: 'pin' });
+        pin();
       } else if (action === 'next') {
-        const t = Date.now();
-        setNow(t);
-        dispatch({ type: 'advance', ctx: contextFor(latest.current, t, []), now: t });
+        next();
       } else if (action === 'fullscreen') {
         void toggleFullscreen();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [next, pin]);
 
   if (stage.error) {
     return (
@@ -247,6 +264,10 @@ function Display({ slug }: { slug: string }) {
         progressKey={`${director.scene}-${director.since}`}
         line={line}
         scene={director.scene}
+        pinned={director.pinned !== null}
+        onPin={pin}
+        onNext={next}
+        onGoTo={jump}
       />
     </main>
   );
