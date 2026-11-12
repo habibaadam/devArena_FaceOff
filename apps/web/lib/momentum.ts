@@ -14,8 +14,8 @@ export interface MomentumRow {
   line: string;
 }
 
-export const HOT_GAIN = 14;
-export const UP_GAIN = 5;
+/// A gain under this (in score fractions) rounds to 0.0 percentage points.
+export const FLAT_EPSILON = 0.0005;
 
 const WINDOW_MS = 40 * 60_000;
 const GAIN_MS = 10 * 60_000;
@@ -24,13 +24,14 @@ const X_MAX = 95;
 const Y_TOP = 4;
 const Y_BOTTOM = 36;
 const BOX_BASELINE = 40;
-const MIN_RANGE = 12;
+const MIN_RANGE_SHARE = 0.08;
+const MIN_RANGE_FLOOR = 0.01;
 
 const f = (n: number) => String(Math.round(n * 100) / 100);
 
-function toneFor(gain: number): Tone {
-  if (gain >= HOT_GAIN) return 'hot';
-  return gain >= UP_GAIN ? 'up' : 'flat';
+function toneFor(gain: number, topGain: number): Tone {
+  if (gain < FLAT_EPSILON) return 'flat';
+  return gain >= topGain ? 'hot' : 'up';
 }
 
 /// Rank of each team in a snapshot: score descending, ties in input order.
@@ -41,13 +42,14 @@ function ranksIn(teams: TeamRow[], scores: Record<string, number>): Map<string, 
   return new Map(order.map((o, n) => [o.id, n + 1]));
 }
 
-function shape(values: number[]): { spark: { x: number; y: number }[]; line: string; area: string } {
+function shape(values: number[], leadScore: number): { spark: { x: number; y: number }[]; line: string; area: string } {
   let lo = Math.min(...values);
   let hi = Math.max(...values);
-  if (hi - lo < MIN_RANGE) {
+  const minRange = Math.max(MIN_RANGE_SHARE * leadScore, MIN_RANGE_FLOOR);
+  if (hi - lo < minRange) {
     const mid = (lo + hi) / 2;
-    lo = mid - MIN_RANGE / 2;
-    hi = mid + MIN_RANGE / 2;
+    lo = mid - minRange / 2;
+    hi = mid + minRange / 2;
   }
   const steps = values.length - 1;
   const spark = values.map((v, i) => ({
@@ -84,8 +86,14 @@ export function momentumRows(
   const ranksAgo = reference ? ranksIn(teams, reference.scores) : null;
   const windowed = timed.filter((p) => p.t >= now - windowMs);
 
-  return teams.map((team) => {
-    const gain = reference ? team.finalScore - (reference.scores[team.teamId] ?? 0) : 0;
+  const leadScore = Math.max(0, ...teams.map((t) => t.finalScore));
+  const gains = teams.map((t) =>
+    reference ? Math.max(0, t.finalScore - (reference.scores[t.teamId] ?? 0)) : 0,
+  );
+  const topGain = Math.max(0, ...gains);
+
+  return teams.map((team, i) => {
+    const gain = gains[i];
     const past = windowed.map((p) => p.scores[team.teamId] ?? 0);
     const series = past.length > 0 ? [...past, team.finalScore] : [team.finalScore, team.finalScore];
     return {
@@ -94,8 +102,8 @@ export function momentumRows(
       rankAgo: ranksAgo?.get(team.teamId) ?? team.rank,
       finalScore: team.finalScore,
       gain,
-      tone: toneFor(gain),
-      ...shape(series),
+      tone: toneFor(gain, topGain),
+      ...shape(series, leadScore),
     };
   });
 }
