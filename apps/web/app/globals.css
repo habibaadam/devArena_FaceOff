@@ -568,6 +568,29 @@
   --stage-signal-ink: var(--stage-cel-accent);
 }
 
+/* Corner-cut panel shape shared by the scorebug and the scene tabs. clip-path
+   also clips outlines and outer rings, so chamfered controls use inset rings. */
+.stage-theme .stage-chamfer {
+  --stage-ch: 0.55rem;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--stage-ch)) 0,
+    100% var(--stage-ch),
+    100% 100%,
+    var(--stage-ch) 100%,
+    0 calc(100% - var(--stage-ch))
+  );
+}
+
+/* Diagonal stripe in the signal colour, a mark rather than text. */
+.stage-theme .stage-stripe {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--stage-signal) 0 3px,
+    transparent 3px 6px
+  );
+}
+
 /* Every animation in the app is gated on this. */
 @media (prefers-reduced-motion: reduce) {
   *,

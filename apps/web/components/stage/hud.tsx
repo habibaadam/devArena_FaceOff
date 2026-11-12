@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Pin, SkipForward } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Keyboard, Pin, SkipForward } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/cn';
 import { sceneAvailable, type Scene } from '@/lib/director';
@@ -56,8 +56,8 @@ function LongestLeft({ ms }: { ms: number | null }) {
 
   if (remaining === null) return null;
   return (
-    <span className="whitespace-nowrap font-mono tabular-nums text-ink">
-      <Clock ms={remaining} /> <span className="font-sans text-ink-dim">left</span>
+    <span className="whitespace-nowrap font-display font-bold tabular-nums text-live">
+      <Clock ms={remaining} /> <span className="font-sans font-medium text-ink-dim">left</span>
     </span>
   );
 }
@@ -78,15 +78,15 @@ function Connection({ connection }: { connection: 'live' | 'polling' }) {
     <span
       role="status"
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] xl:text-sm',
+        'inline-flex shrink-0 items-center gap-2 font-sans text-xs font-bold uppercase tracking-[0.14em] xl:text-base',
         live ? 'text-live' : 'text-ink-dim',
       )}
     >
       <span
         aria-hidden
         className={cn(
-          'size-2 rounded-full xl:size-2.5',
-          live ? 'bg-live' : 'border-2 border-current',
+          'size-2 rounded-full xl:size-3',
+          live ? 'bg-[var(--stage-live-mark)]' : 'border-2 border-current',
           live && !reduceMotion && 'animate-pulse',
         )}
       />
@@ -95,24 +95,28 @@ function Connection({ connection }: { connection: 'live' | 'polling' }) {
   );
 }
 
-const SWATCH = { working: 'bg-live', finished: 'bg-brand', notStarted: 'bg-line-bright' } as const;
+const SWATCH = {
+  working: 'bg-[var(--stage-signal)]',
+  finished: 'bg-[var(--stage-field)]',
+  notStarted: 'bg-line-bright',
+} as const;
 
 function FieldBar({ field }: { field: NonNullable<LivePayload['field']> }) {
   const seg = fieldSegments(field);
   const legend = (key: keyof typeof SWATCH, value: number, label: string) => (
     <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-      <span aria-hidden className={cn('size-2 self-center rounded-sm', SWATCH[key])} />
-      <span className="font-semibold tabular-nums text-ink">{value}</span>
+      <span aria-hidden className={cn('size-2 self-center rounded-sm xl:size-2.5', SWATCH[key])} />
+      <span className="font-display text-sm font-bold tabular-nums text-ink xl:text-xl">{value}</span>
       {label}
     </span>
   );
 
   return (
-    <>
+    <div className="grid gap-2 xl:gap-2.5">
       <div
         role="img"
-        aria-label={`${field.working} working, ${field.finished} finished, ${field.notStarted} not started`}
-        className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-3 xl:h-2.5"
+        aria-label={`${field.enrolled} competing: ${field.working} working, ${field.finished} finished, ${field.notStarted} not started`}
+        className="flex h-2 gap-0.5 overflow-hidden bg-surface-3 xl:h-2.5"
       >
         {(['working', 'finished', 'notStarted'] as const).map((k) =>
           seg[k] > 0 ? (
@@ -120,15 +124,15 @@ function FieldBar({ field }: { field: NonNullable<LivePayload['field']> }) {
           ) : null,
         )}
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xs text-ink-dim xl:text-base">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 font-sans text-xs text-ink-dim xl:text-base">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {legend('working', field.working, 'working')}
           {legend('finished', field.finished, 'finished')}
           {legend('notStarted', field.notStarted, 'not started')}
         </div>
         <LongestLeft ms={field.longestRemainingMs} />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -137,20 +141,19 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
   const upcoming = round ? null : nextRound(live?.rounds ?? [], null);
 
   return (
-    <div className="flex w-full max-w-full overflow-hidden rounded-lg border border-line bg-surface-1 sm:w-[28rem] xl:w-[40rem]">
-      <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-r-[3px] border-brand bg-surface-2 px-1 py-2 xl:w-24">
+    <div className="stage-chamfer flex w-full max-w-full bg-surface-1 sm:w-[30rem] xl:w-[44rem]">
+      <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-l-4 border-[var(--stage-signal)] bg-surface-2 px-1.5 py-3 xl:w-28 xl:border-l-[6px]">
         <Mark />
-        <span className="max-w-full break-all text-center font-mono text-[9px] font-semibold tracking-wide text-ink-dim xl:text-xs">
+        <span className="max-w-full break-all text-center font-display text-[11px] font-extrabold leading-none tracking-wide text-ink xl:text-lg">
           devArena
         </span>
       </div>
-      <div className="grid min-w-0 flex-1 gap-1.5 px-3 py-2 xl:gap-2 xl:px-5 xl:py-3">
-        <div className="flex justify-between gap-3 text-xs text-ink-dim xl:text-base">
-          <span className="min-w-0 break-words">{live?.competition.name ?? '-'}</span>
-          <span className="shrink-0 tabular-nums">{live?.field?.enrolled ?? 0} competing</span>
+      <div className="grid min-w-0 flex-1 content-center gap-2 px-4 py-3 xl:gap-3 xl:px-6 xl:py-4">
+        <div className="min-w-0 break-words font-sans text-xs font-semibold text-ink-dim xl:text-lg">
+          {live?.competition.name ?? '-'}
         </div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 break-words text-base font-semibold leading-tight text-ink xl:text-3xl">
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="min-w-0 break-words font-display text-xl font-extrabold uppercase leading-none text-ink xl:text-5xl">
             {round ? round.name : 'No round running'}
           </h1>
           <Connection connection={connection} />
@@ -158,7 +161,7 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
         {live?.field && round ? (
           <FieldBar field={live.field} />
         ) : upcoming ? (
-          <p className="text-xs text-ink-dim xl:text-base">
+          <p className="font-sans text-xs text-ink-dim xl:text-base">
             Next: <span className="font-semibold text-ink">{upcoming.name}</span>
           </p>
         ) : null}
@@ -177,16 +180,96 @@ export interface HudControls {
   sound: SoundControlProps;
 }
 
+const SHORTCUTS: [string, string][] = [
+  ['Space', 'Pin or resume rotation'],
+  ['Right arrow', 'Next scene'],
+  ['F', 'Fullscreen'],
+];
+
+/// The keyboard shortcuts live behind one button instead of a permanent hint line. Opens on hover,
+/// keyboard focus or click; Escape and a press outside close it.
+function ShortcutsButton({ className }: { className: string }) {
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [click, setClick] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const open = hover || focus || click;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setHover(false);
+      setFocus(false);
+      setClick(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      close();
+      button.current?.blur();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={root}
+      className="relative"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      <button
+        ref={button}
+        type="button"
+        onClick={() => setClick((c) => !c)}
+        onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocus(false)}
+        aria-label="Keyboard shortcuts"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className={className}
+      >
+        <Keyboard aria-hidden className="size-4 xl:size-5" />
+      </button>
+      <div
+        id={panelId}
+        role="group"
+        aria-label="Keyboard shortcuts"
+        hidden={!open}
+        className="stage-chamfer absolute right-0 top-full z-20 mt-2 w-60 bg-surface-2 p-4 font-sans text-sm text-ink max-sm:left-0 max-sm:right-auto xl:w-72 xl:text-base"
+      >
+        <ul className="grid gap-2">
+          {SHORTCUTS.map(([key, what]) => (
+            <li key={key} className="flex items-baseline justify-between gap-4">
+              <span className="text-ink-dim">{what}</span>
+              <kbd className="whitespace-nowrap font-display font-bold text-ink">{key}</kbd>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudControls) {
   const iconBtn = cn(
-    'grid size-7 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-9',
+    'grid size-8 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-10',
     FOCUS,
   );
 
   return (
-    <div className="grid justify-items-end gap-1.5 opacity-80 transition-opacity focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none max-sm:justify-items-start">
-      <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-line bg-surface-1/70 p-0.5">
-        <div role="group" aria-label="Scenes" className="flex flex-wrap items-center gap-0.5">
+    <div className="grid justify-items-end gap-3 max-sm:w-full max-sm:justify-items-start xl:gap-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:justify-start xl:gap-x-5">
+        <div role="group" aria-label="Scenes" className="flex flex-wrap items-center gap-1.5 xl:gap-2">
           {SCENES.map((s) => {
             const ok = sceneAvailable(s, available);
             const active = s === scene;
@@ -202,55 +285,61 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
                 aria-current={active ? 'step' : undefined}
                 title={ok ? `Show ${SCENE_NAME[s]} now` : `${SCENE_NAME[s]}: ${UNAVAILABLE_HINT[s]}`}
                 className={cn(
-                  'inline-flex min-h-6 items-center gap-1.5 px-2.5 text-xs font-medium xl:min-h-9 xl:px-4 xl:text-base',
-                  FOCUS,
-                  active ? 'bg-surface-3 text-ink' : 'text-ink-dim hover:text-ink',
+                  'stage-chamfer relative inline-flex min-h-8 items-center px-3.5 font-display text-sm font-bold uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-bright xl:min-h-11 xl:px-5 xl:text-xl',
+                  active
+                    ? 'bg-surface-3 text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-[var(--stage-signal)]'
+                    : 'bg-surface-1 text-ink-dim hover:text-ink',
                   !ok && 'cursor-not-allowed opacity-40 hover:text-ink-dim',
                 )}
               >
-                {active && pinned && (
-                  <Pin aria-hidden className="size-3 fill-current text-brand-bright xl:size-4" />
-                )}
                 {SCENE_NAME[s]}
               </button>
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            releaseAfterPointer(e);
-            onPin();
-          }}
-          aria-label="Pin scene"
-          aria-pressed={pinned}
-          title={pinned ? 'Unpin scene (Space)' : 'Pin scene (Space)'}
-          className={cn(iconBtn, pinned && 'text-brand-bright')}
-        >
-          <Pin aria-hidden className={cn('size-4 xl:size-5', pinned && 'fill-current')} />
-        </button>
-        {pinned && (
-          <span className="px-1 text-xs font-medium text-brand-bright xl:text-base">
-            Pinned: Space to resume
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={(e) => {
-            releaseAfterPointer(e);
-            onNext();
-          }}
-          aria-label="Next scene"
-          title="Next scene (Right arrow)"
-          className={iconBtn}
-        >
-          <SkipForward aria-hidden className="size-4 xl:size-5" />
-        </button>
-        <SoundControl {...sound} />
+        <div className="flex items-center gap-1 xl:gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              releaseAfterPointer(e);
+              onPin();
+            }}
+            aria-label="Pin scene"
+            aria-pressed={pinned}
+            title={pinned ? 'Unpin scene (Space)' : 'Pin scene (Space)'}
+            className={cn(iconBtn, pinned && 'text-brand-bright')}
+          >
+            <Pin aria-hidden className={cn('size-4 xl:size-5', pinned && 'fill-current')} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              releaseAfterPointer(e);
+              onNext();
+            }}
+            aria-label="Next scene"
+            title="Next scene (Right arrow)"
+            className={iconBtn}
+          >
+            <SkipForward aria-hidden className="size-4 xl:size-5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-1 xl:gap-1.5">
+          <SoundControl {...sound} />
+          <ShortcutsButton className={iconBtn} />
+        </div>
       </div>
-      <span className="hidden font-mono text-[11px] text-ink-faint lg:inline xl:text-sm">
-        Space pin · → next · F fullscreen
-      </span>
+      {pinned && (
+        <div className="stage-chamfer flex items-stretch gap-3 bg-surface-2 pr-4 font-sans text-xs text-ink xl:gap-4 xl:pr-5 xl:text-base">
+          <span aria-hidden className="stage-stripe w-4 shrink-0 xl:w-6" />
+          <span className="flex flex-wrap items-baseline gap-x-3 py-2 xl:py-2.5">
+            <b className="font-display text-base font-extrabold uppercase tracking-wider text-[var(--stage-signal-ink)] xl:text-2xl">
+              Pinned
+            </b>
+            <span>press Space to resume rotation</span>
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -264,7 +353,7 @@ export function Hud({
   connection: 'live' | 'polling';
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 px-4 py-3 xl:gap-6 xl:px-10 xl:py-5">
+    <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pb-4 pt-3 xl:gap-x-10 xl:px-10 xl:pb-6 xl:pt-5">
       <Bug live={live} connection={connection} />
       <Strip {...controls} />
     </header>

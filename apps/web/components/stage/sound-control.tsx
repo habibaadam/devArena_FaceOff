@@ -35,7 +35,7 @@ export function SoundControl({ enabled, muted, master, onEnable, onToggleMute, o
         aria-pressed={enabled ? muted : undefined}
         title={title}
         className={cn(
-          'grid size-7 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-9',
+          'grid size-8 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-10',
           FOCUS,
         )}
       >
