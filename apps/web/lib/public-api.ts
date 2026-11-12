@@ -84,21 +84,6 @@ export interface StandingsPayload {
   generatedAt: string;
 }
 
-export interface TickerEvent {
-  id: string;
-  at: string;
-  who: string;
-  team: { name: string; avatarUrl: string | null } | null;
-  challenge: string;
-  round: string;
-  points: number;
-}
-
-export interface EventsPayload {
-  events: TickerEvent[];
-  cursor: string | null;
-}
-
 export interface StageItem {
   id: string;
   at: string;

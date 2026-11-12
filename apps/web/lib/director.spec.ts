@@ -162,14 +162,19 @@ describe('advance', () => {
 
 describe('immutability', () => {
   it('never mutates its input', () => {
-    'use strict';
-    const moments = Object.freeze([solve, lead]) as unknown as Moment[];
-    const s = Object.freeze({ ...on('arena', 0) });
-    const c = Object.freeze({ ...ctx(DWELL_MS.arena, { moments }) });
-    expect(() => nextState(s, c)).not.toThrow();
-    const cut = Object.freeze({ ...nextState(s, ctx(10, { moments: [lead] })) });
-    expect(() => nextState(cut, ctx(10 + CUTAWAY_MS, { moments: [lead] }))).not.toThrow();
-    expect(() => togglePin(s)).not.toThrow();
-    expect(() => advance(cut, c, 5)).not.toThrow();
+    const moments = [solve, lead];
+    const state = on('arena', 0);
+    const c = ctx(DWELL_MS.arena, { moments });
+    const copy = structuredClone({ state, c });
+
+    nextState(state, c);
+    const cut = nextState(state, ctx(10, { moments: [lead] }));
+    const cutCopy = structuredClone(cut);
+    nextState(cut, ctx(10 + CUTAWAY_MS, { moments: [lead] }));
+    togglePin(state);
+    advance(cut, c, 5);
+
+    expect({ state, c }).toEqual(copy);
+    expect(cut).toEqual(cutCopy);
   });
 });
