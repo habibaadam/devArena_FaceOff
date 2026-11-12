@@ -44,12 +44,17 @@ const GAIN_RING_S = 0.8;
 const COL_W = 256;
 const COL_GAP = 16;
 const DISPLAY = 'var(--font-display)';
-const HEADLINE_FONT = 38;
-const SUBLINE_FONT = 21;
-const BANNER_FONT = 27;
-// Tower name: 7 chars at 0.72em uppercase = 85.7 units, inside the 86 left between x=56 and the score.
+const SANS = 'var(--font-sans)';
+const HEADLINE_FONT = 44;
+const SUBLINE_FONT = 22;
+const BANNER_FONT = 30;
+/// Padding round the banner text inside its field plate, in SVG units.
+const BANNER_PAD_X = 16;
+const BANNER_PAD_Y = 5;
 const TABULAR = { fontVariantNumeric: 'tabular-nums' } as const;
-const NAME_FONT = 17;
+// Tower name: 7 capitals at about 0.55em (Big Shoulders is condensed) = 73 units at 19, ending near
+// x=129; the score (about 54 units at 18) starts near x=148, so the name stays in its column.
+const NAME_FONT = 19;
 const NAME_CUT = 7;
 const SCORE_X = 202;
 
@@ -162,6 +167,7 @@ export function RaceTrack({
   const rowEls = useRef(new Map<string, SVGGElement>());
   const anim = useRef(new Map<string, { f: number; rx: number; ry: number }>());
   const bannerEl = useRef<SVGTextElement>(null);
+  const bannerBg = useRef<SVGRectElement>(null);
   const subEl = useRef<SVGTextElement>(null);
   const banner = useRef({ until: 0 });
   const prevOrder = useRef<MockTeam[] | null>(null);
@@ -205,6 +211,17 @@ export function RaceTrack({
 
     const showing = now < banner.current.until;
     bannerEl.current?.setAttribute('opacity', showing ? '1' : '0');
+    const plate = bannerBg.current;
+    if (plate) {
+      plate.setAttribute('opacity', showing ? '1' : '0');
+      const box = showing ? bannerEl.current?.getBBox() : undefined;
+      if (box && box.width > 0) {
+        plate.setAttribute('x', (box.x - BANNER_PAD_X).toFixed(1));
+        plate.setAttribute('y', (box.y - BANNER_PAD_Y).toFixed(1));
+        plate.setAttribute('width', (box.width + 2 * BANNER_PAD_X).toFixed(1));
+        plate.setAttribute('height', (box.height + 2 * BANNER_PAD_Y).toFixed(1));
+      }
+    }
     subEl.current?.setAttribute('opacity', showing ? '0' : '1');
   };
 
@@ -245,7 +262,7 @@ export function RaceTrack({
         preserveAspectRatio="xMidYMid meet"
         aria-hidden
         focusable="false"
-        fontFamily="var(--font-mono)"
+        fontFamily={SANS}
       >
         {/* Headline and the overtake banner share one line. */}
         <text
@@ -256,7 +273,7 @@ export function RaceTrack({
           fontSize={HEADLINE_FONT}
           fontWeight={800}
           letterSpacing="0.04em"
-          fill="var(--color-medal-gold)"
+          fill={clearLead ? 'var(--stage-signal-ink)' : 'var(--color-ink)'}
         >
           {headline}
         </text>
@@ -265,13 +282,15 @@ export function RaceTrack({
           x={W / 2}
           y={72}
           textAnchor="middle"
-          fontFamily={DISPLAY}
+          fontFamily={SANS}
           fontSize={SUBLINE_FONT}
           fontWeight={600}
+          style={TABULAR}
           fill="var(--color-ink-dim)"
         >
           {subline}
         </text>
+        <rect ref={bannerBg} x={W / 2} y={72} width={0} height={0} fill="var(--stage-field)" opacity={0} />
         <text
           ref={bannerEl}
           x={W / 2}
@@ -281,11 +300,22 @@ export function RaceTrack({
           fontSize={BANNER_FONT}
           fontWeight={800}
           letterSpacing="0.06em"
-          fill="var(--color-live)"
+          fill="var(--stage-on-field)"
           opacity={0}
         />
 
-        <path d={stadiumPath(g, g.outerR)} fill="var(--color-surface-1)" stroke="var(--color-line-bright)" strokeWidth={3} />
+        {/* Lanes from the outside in, alternating panel tones; the infield is the ground. */}
+        <path d={stadiumPath(g, g.outerR)} fill="none" stroke="var(--color-line-bright)" strokeWidth={3} />
+        {Array.from({ length: laneCount }, (_, k) => {
+          const i = laneCount - 1 - k;
+          return (
+            <path
+              key={i}
+              d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
+              fill={i % 2 === 0 ? 'var(--color-surface-1)' : 'var(--color-surface-2)'}
+            />
+          );
+        })}
         {Array.from({ length: laneCount - 1 }, (_, i) => (
           <path
             key={i}
@@ -296,7 +326,7 @@ export function RaceTrack({
             strokeDasharray="4 8"
           />
         ))}
-        <path d={stadiumPath(g, g.innerR)} fill="var(--color-surface-2)" stroke="var(--color-line-bright)" strokeWidth={3} />
+        <path d={stadiumPath(g, g.innerR)} fill="var(--color-surface-0)" stroke="var(--color-line-bright)" strokeWidth={3} />
 
         {/* Start / finish line across every lane. */}
         {[-2.5, 2.5].map((dx, k) => (
@@ -306,13 +336,13 @@ export function RaceTrack({
             x2={g.cx + dx}
             y1={g.cy + g.innerR}
             y2={startY}
-            stroke="var(--color-ink)"
+            stroke="var(--stage-signal)"
             strokeWidth={5}
             strokeDasharray="5 5"
             strokeDashoffset={k * 5}
           />
         ))}
-        <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fill="var(--color-ink-dim)">
+        <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fontWeight={600} letterSpacing="0.08em" fill="var(--color-ink-dim)">
           START / FINISH
         </text>
 
@@ -333,7 +363,7 @@ export function RaceTrack({
               <text x={56} y={0} fontFamily={DISPLAY} fontSize={NAME_FONT} fontWeight={700} fill="var(--color-ink)">
                 {shortName(team.name).slice(0, NAME_CUT)}
               </text>
-              <text x={SCORE_X} y={0} textAnchor="end" fontSize={18} fill="var(--color-ink)" style={TABULAR}>
+              <text x={SCORE_X} y={0} textAnchor="end" fontSize={18} fontWeight={600} fill="var(--color-ink)" style={TABULAR}>
                 {formatScore(team.score)}
               </text>
               <text
@@ -341,8 +371,9 @@ export function RaceTrack({
                 y={0}
                 textAnchor="end"
                 fontSize={16}
+                fontWeight={600}
                 style={TABULAR}
-                fill={rank === 0 && clearLead ? 'var(--color-medal-gold)' : 'var(--color-ink-dim)'}
+                fill={rank === 0 && clearLead ? 'var(--stage-signal-ink)' : 'var(--color-ink-dim)'}
               >
                 {rank === 0 && clearLead ? 'LEAD' : formatGain(lead - team.score)}
               </text>
@@ -365,14 +396,15 @@ export function RaceTrack({
                 <circle
                   r={markerR}
                   fill={teamColor(team.name)}
-                  stroke={leader ? 'var(--color-medal-gold)' : 'var(--color-surface-1)'}
+                  stroke={leader ? 'var(--stage-signal)' : 'var(--color-surface-1)'}
                   strokeWidth={leader ? 2.5 : 1.5}
                 />
                 {markerR >= 9 && (
                   <text
                     y={7}
                     textAnchor="middle"
-                    fontSize={18}
+                    fontFamily={DISPLAY}
+                    fontSize={20}
                     fontWeight={700}
                     fill="var(--color-surface-0)"
                     pointerEvents="none"
@@ -415,7 +447,7 @@ function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: nu
       <motion.circle
         r={r + 3}
         fill="none"
-        stroke="var(--color-brand-bright)"
+        stroke="var(--stage-signal)"
         strokeWidth={3}
         initial={{ scale: reduce ? 2 : 1, opacity: 0.9 }}
         animate={{ scale: reduce ? 2 : 3.2, opacity: 0 }}
@@ -424,9 +456,10 @@ function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: nu
       {!reduce && (
         <motion.text
           textAnchor="middle"
-          fontSize={18}
+          fontFamily={DISPLAY}
+          fontSize={20}
           fontWeight={700}
-          fill="var(--color-brand-bright)"
+          fill="var(--stage-signal-ink)"
           stroke="var(--color-surface-1)"
           strokeWidth={4}
           paintOrder="stroke"
@@ -462,9 +495,10 @@ function GainLabel({
     fontSize: GAIN_FONT,
     fontWeight: 800,
     style: TABULAR,
-    fill: 'var(--color-live)',
-    stroke: 'var(--color-surface-1)',
-    strokeWidth: 4,
+    fill: 'var(--stage-on-field)',
+    stroke: 'var(--stage-field)',
+    strokeWidth: 9,
+    strokeLinejoin: 'round' as const,
     paintOrder: 'stroke',
   };
   if (reduce) {
@@ -479,7 +513,7 @@ function GainLabel({
       <motion.circle
         r={r + 2}
         fill="none"
-        stroke="var(--color-live)"
+        stroke="var(--stage-live-mark)"
         strokeWidth={3}
         initial={{ scale: 1, opacity: 0.9 }}
         animate={{ scale: 2, opacity: 0 }}

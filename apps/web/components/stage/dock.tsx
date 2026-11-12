@@ -26,13 +26,13 @@ export function Dock({
       <div className="h-0.5 w-full bg-line">
         <div
           key={progressKey}
-          className="h-full bg-live transition-[width] duration-1000 ease-linear motion-reduce:transition-none"
+          className="h-full bg-[var(--stage-signal)] transition-[width] duration-1000 ease-linear motion-reduce:transition-none"
           style={{ width: `${progress * 100}%` }}
         />
       </div>
 
       <div className="flex items-center gap-4 px-4 py-2.5 xl:px-10 xl:py-4">
-        <div className="min-w-0 flex-1 text-sm xl:text-lg">
+        <div className="min-w-0 flex-1 font-sans text-sm font-medium xl:text-lg">
           <AnimatePresence mode="wait" initial={false}>
             <motion.p
               key={line?.key ?? 'empty'}
@@ -49,7 +49,7 @@ export function Dock({
                     {line.text}
                   </span>
                   {line.points && (
-                    <span className="shrink-0 font-mono tabular-nums text-live">{line.points}</span>
+                    <span className="shrink-0 font-display font-extrabold tabular-nums text-live">{line.points}</span>
                   )}
                 </>
               ) : (
