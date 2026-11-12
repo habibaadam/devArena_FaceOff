@@ -29,7 +29,7 @@ import {
   toastLabel,
   type ToastState,
 } from '@/lib/stage-glue';
-import { rankDeltas, type Moment } from '@/lib/stage-model';
+import type { Moment } from '@/lib/stage-model';
 import { useStage } from '@/lib/use-stage';
 
 const PULSE_CAP = 20;
@@ -116,12 +116,9 @@ function Display({ slug }: { slug: string }) {
     dispatch({ type: 'tick', ctx: contextFor(latest.current, t, fresh) });
   }, [stage.moments]);
 
-  const prevTeams = useRef<TeamRow[]>([]);
-  const [deltas, setDeltas] = useState<Record<string, number>>({});
-  useEffect(() => {
-    setDeltas(rankDeltas(prevTeams.current, stage.teams));
-    prevTeams.current = stage.teams;
-  }, [stage.teams]);
+  const [flashTeamId, setFlashTeamId] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   const handled = useRef<Set<string>>(new Set());
   const [pulses, setPulses] = useState<ArenaPulse[]>([]);
@@ -138,6 +135,14 @@ function Display({ slug }: { slug: string }) {
       .map((i) => pulseFor(i, latest.current.teams))
       .filter((p): p is ArenaPulse => p !== null);
     if (added.length > 0) setPulses((p) => [...p, ...added].slice(-PULSE_CAP));
+
+    const scored = items.find((i) => (i.kind === 'solve' || i.kind === 'answer') && i.team);
+    const scoredTeam = latest.current.teams.find((t) => t.name === scored?.team?.name);
+    if (scoredTeam) {
+      setFlashTeamId(scoredTeam.teamId);
+      clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setFlashTeamId(null), 1500);
+    }
 
     const arrivals = items.filter((i) => i.kind === 'join' || i.kind === 'start');
     if (arrivals.length > 0) {
@@ -215,7 +220,14 @@ function Display({ slug }: { slug: string }) {
             {director.scene === 'arena' && (
               <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} label={label} />
             )}
-            {director.scene === 'standings' && <StandingsScene teams={stage.teams} deltas={deltas} />}
+            {director.scene === 'standings' && (
+              <StandingsScene
+                teams={stage.teams}
+                history={stage.history}
+                now={now}
+                flashTeamId={flashTeamId}
+              />
+            )}
             {director.scene === 'duels' && (
               <DuelsScene matchups={stage.live?.matchups ?? []} teams={stage.teams} />
             )}

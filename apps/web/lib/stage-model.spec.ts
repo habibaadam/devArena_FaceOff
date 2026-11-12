@@ -5,7 +5,6 @@ import {
   coalesceMoments,
   detectMoments,
   mergeFeed,
-  rankDeltas,
   type Moment,
 } from './stage-model';
 
@@ -26,14 +25,6 @@ const item = (id: string, kind: StageItem['kind'], at: string, teamName: string 
   who: 'Sam',
   team: teamName ? { name: teamName, avatarUrl: null } : null,
   round: 'R1',
-});
-
-describe('rankDeltas', () => {
-  it('is positive for a team that moved up, negative down, and omits unchanged and new teams', () => {
-    const prev = [team('a', 1), team('b', 2), team('c', 3)];
-    const next = [team('b', 1), team('a', 2), team('c', 3), team('d', 4)];
-    expect(rankDeltas(prev, next)).toEqual({ b: 1, a: -1 });
-  });
 });
 
 describe('detectMoments', () => {
