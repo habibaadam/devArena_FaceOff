@@ -1,0 +1,175 @@
+import {
+  CUTAWAY_MS,
+  DWELL_MS,
+  advance,
+  initialDirector,
+  nextState,
+  togglePin,
+  type DirectorContext,
+  type DirectorState,
+  type Scene,
+} from './director';
+import type { Moment } from './stage-model';
+
+const lead: Moment = { kind: 'lead-change', teamId: 'a', text: 'lead', weight: 3 };
+const overtake: Moment = { kind: 'overtake', teamId: 'b', text: 'over', weight: 2 };
+const jump: Moment = { kind: 'big-jump', teamId: 'c', text: 'jump', weight: 2 };
+const solve: Moment = { kind: 'first-solve', teamId: 'd', text: 'solve', weight: 1 };
+
+const ctx = (now: number, over: Partial<DirectorContext> = {}): DirectorContext => ({
+  now,
+  hasSpotlight: true,
+  hasDuels: true,
+  moments: [],
+  ...over,
+});
+
+const on = (scene: Scene, since = 0, extra: Partial<DirectorState> = {}): DirectorState => ({
+  ...initialDirector(since),
+  scene,
+  ...extra,
+});
+
+describe('rotation', () => {
+  it('starts on the arena', () => {
+    expect(initialDirector(5)).toMatchObject({ scene: 'arena', since: 5, cutaway: null, pinned: null });
+  });
+
+  it('advances exactly at the dwell limit', () => {
+    const s = on('arena', 1000);
+    expect(nextState(s, ctx(1000 + DWELL_MS.arena - 1))).toEqual(s);
+    const n = nextState(s, ctx(1000 + DWELL_MS.arena));
+    expect(n.scene).toBe('standings');
+    expect(n.since).toBe(1000 + DWELL_MS.arena);
+  });
+
+  it('wraps spotlight to arena', () => {
+    expect(nextState(on('spotlight'), ctx(DWELL_MS.spotlight)).scene).toBe('arena');
+  });
+
+  it('skips spotlight without one', () => {
+    expect(nextState(on('duels'), ctx(DWELL_MS.duels, { hasSpotlight: false })).scene).toBe('arena');
+  });
+
+  it('skips duels without any', () => {
+    expect(nextState(on('standings'), ctx(DWELL_MS.standings, { hasDuels: false })).scene).toBe('spotlight');
+  });
+
+  it('skips both', () => {
+    const c = { hasDuels: false, hasSpotlight: false };
+    expect(nextState(on('standings'), ctx(DWELL_MS.standings, c)).scene).toBe('arena');
+  });
+
+  it('leaves a scene whose content vanished at the next tick', () => {
+    expect(nextState(on('spotlight', 0), ctx(1, { hasSpotlight: false })).scene).toBe('arena');
+  });
+});
+
+describe('cutaways', () => {
+  it('a lead change cuts away for 4s without advancing', () => {
+    const s = on('standings', 0);
+    const n = nextState(s, ctx(DWELL_MS.standings + 100, { moments: [lead] }));
+    expect(n.scene).toBe('standings');
+    expect(n.cutaway).toEqual(lead);
+    expect(n.cutawayUntil).toBe(DWELL_MS.standings + 100 + CUTAWAY_MS);
+  });
+
+  it('an overtake interrupts, a first solve does not', () => {
+    expect(nextState(on('arena'), ctx(10, { moments: [overtake] })).cutaway).toEqual(overtake);
+    expect(nextState(on('arena'), ctx(10, { moments: [solve] })).cutaway).toBeNull();
+  });
+
+  it('returns the interrupted scene its remaining dwell', () => {
+    const s = on('standings', 0);
+    const c = nextState(s, ctx(3000, { moments: [lead] }));
+    expect(nextState(c, ctx(3000 + CUTAWAY_MS - 1)).cutaway).toEqual(lead);
+    const end = nextState(c, ctx(3000 + CUTAWAY_MS));
+    expect(end.cutaway).toBeNull();
+    expect(end.scene).toBe('standings');
+    expect(nextState(end, ctx(7000 + 5000 - 1)).scene).toBe('standings');
+    expect(nextState(end, ctx(7000 + 5000)).scene).toBe('duels');
+  });
+
+  it('ignores an equal-weight moment inside a cutaway', () => {
+    const c = nextState(on('arena'), ctx(1000, { moments: [overtake] }));
+    const n = nextState(c, ctx(2000, { moments: [jump] }));
+    expect(n.cutaway).toEqual(overtake);
+    expect(n.cutawayUntil).toBe(1000 + CUTAWAY_MS);
+  });
+
+  it('a heavier moment replaces it and restarts 4s with correct pause accounting', () => {
+    const c = nextState(on('standings', 0), ctx(3000, { moments: [overtake] }));
+    const r = nextState(c, ctx(5000, { moments: [lead] }));
+    expect(r.cutaway).toEqual(lead);
+    expect(r.cutawayUntil).toBe(5000 + CUTAWAY_MS);
+    const end = nextState(r, ctx(9000));
+    expect(end.cutaway).toBeNull();
+    expect(nextState(end, ctx(9000 + 5000 - 1)).scene).toBe('standings');
+    expect(nextState(end, ctx(9000 + 5000)).scene).toBe('duels');
+  });
+
+  it('picks the heaviest of several fresh moments', () => {
+    expect(nextState(on('arena'), ctx(10, { moments: [solve, overtake, lead, jump] })).cutaway).toEqual(lead);
+  });
+
+  it('does not advance while a cutaway shows even past the dwell', () => {
+    const c = nextState(on('arena', 0), ctx(100, { moments: [lead] }));
+    expect(nextState(c, ctx(100 + CUTAWAY_MS - 1)).scene).toBe('arena');
+  });
+});
+
+describe('pinning', () => {
+  it('toggles', () => {
+    const p = togglePin(on('duels', 7));
+    expect(p.pinned).toBe('duels');
+    const u = togglePin(p);
+    expect(u.pinned).toBeNull();
+    expect(u.since).toBe(7);
+  });
+
+  it('nothing advances by time while pinned', () => {
+    const p = togglePin(on('arena', 0));
+    expect(nextState(p, ctx(1_000_000)).scene).toBe('arena');
+  });
+
+  it('a cutaway still fires and the pin survives it', () => {
+    const p = togglePin(on('arena', 0));
+    const c = nextState(p, ctx(50, { moments: [lead] }));
+    expect(c.cutaway).toEqual(lead);
+    const end = nextState(c, ctx(50 + CUTAWAY_MS));
+    expect(end).toMatchObject({ scene: 'arena', pinned: 'arena', cutaway: null });
+  });
+
+  it('an overdue scene advances right after unpinning', () => {
+    const u = togglePin(togglePin(on('arena', 0)));
+    expect(nextState(u, ctx(DWELL_MS.arena + 500)).scene).toBe('standings');
+  });
+});
+
+describe('advance', () => {
+  it('skips empty scenes and resets the clock', () => {
+    const n = advance(on('standings', 0), ctx(0, { hasDuels: false }), 123);
+    expect(n.scene).toBe('spotlight');
+    expect(n.since).toBe(123);
+  });
+
+  it('clears a cutaway and keeps the pin on the new scene', () => {
+    const s = nextState(togglePin(on('arena', 0)), ctx(10, { moments: [lead] }));
+    const n = advance(s, ctx(20), 20);
+    expect(n).toMatchObject({ scene: 'standings', pinned: 'standings', cutaway: null });
+  });
+});
+
+describe('immutability', () => {
+  it('never mutates its input', () => {
+    'use strict';
+    const moments = Object.freeze([solve, lead]) as unknown as Moment[];
+    const s = Object.freeze({ ...on('arena', 0) });
+    const c = Object.freeze({ ...ctx(DWELL_MS.arena, { moments }) });
+    expect(() => nextState(s, c)).not.toThrow();
+    const cut = Object.freeze({ ...nextState(s, ctx(10, { moments: [lead] })) });
+    expect(() => nextState(cut, ctx(10 + CUTAWAY_MS, { moments: [lead] }))).not.toThrow();
+    expect(() => togglePin(s)).not.toThrow();
+    expect(() => advance(cut, c, 5)).not.toThrow();
+  });
+});
