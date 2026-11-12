@@ -24,3 +24,10 @@ export function orbitRadii(count: number): number[] {
   const step = (OUTERMOST - INNERMOST) / (count - 1);
   return Array.from({ length: count }, (_, i) => Math.round(INNERMOST + step * i));
 }
+
+export const MIN_RINGS = 5;
+
+/// Rings to draw for a field: a small field keeps the full bowl.
+export function ringCountFor(teamCount: number): number {
+  return Math.max(teamCount, MIN_RINGS);
+}

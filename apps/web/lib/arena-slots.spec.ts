@@ -1,4 +1,4 @@
-import { orbitRadii, slotFor } from './arena-slots';
+import { orbitRadii, ringCountFor, slotFor } from './arena-slots';
 
 describe('slotFor', () => {
   it('gives seven distinct ids seven distinct slots on seven rings', () => {
@@ -40,5 +40,16 @@ describe('orbitRadii', () => {
   it('handles the degenerate counts', () => {
     expect(orbitRadii(1)).toEqual([222]);
     expect(orbitRadii(0)).toEqual([]);
+  });
+});
+
+describe('ringCountFor', () => {
+  it('never draws fewer than five rings', () => {
+    for (const n of [0, 3, 4, 5]) expect(ringCountFor(n)).toBe(5);
+    expect(orbitRadii(ringCountFor(3))).toEqual([222, 268, 316, 366, 418]);
+  });
+
+  it('gives a larger field a ring each', () => {
+    expect(ringCountFor(7)).toBe(7);
   });
 });
