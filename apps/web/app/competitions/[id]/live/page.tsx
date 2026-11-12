@@ -221,9 +221,13 @@ function Display({ slug }: { slug: string }) {
     <main className="relative flex h-dvh flex-col overflow-hidden bg-surface-0 text-ink">
       <Hud
         live={stage.live}
+        connection={stage.connection}
         scene={director.scene}
         pinned={director.pinned !== null}
-        connection={stage.connection}
+        available={{ hasDuels, hasSpotlight: stage.spotlights.length > 0 }}
+        onPin={pin}
+        onNext={next}
+        onGoTo={jump}
       />
 
       <section className="relative min-h-0 flex-1">
@@ -263,12 +267,6 @@ function Display({ slug }: { slug: string }) {
         progress={progress}
         progressKey={`${director.scene}-${director.since}`}
         line={line}
-        scene={director.scene}
-        pinned={director.pinned !== null}
-        available={{ hasDuels, hasSpotlight: stage.spotlights.length > 0 }}
-        onPin={pin}
-        onNext={next}
-        onGoTo={jump}
       />
     </main>
   );
