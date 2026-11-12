@@ -25,6 +25,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { OriginGuard } from './auth/guards/origin.guard';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
+import { THROTTLERS } from './common/throttlers';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { createObserveModule } from '@nestjs/observe';
 
@@ -43,16 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // Upstash free-tier command budget is not spent on rate limiting. Correct
     // for a single instance; counters reset on deploy, which is why account
     // lockout is persisted in Postgres instead.
-    ThrottlerModule.forRoot({
-      throttlers: [
-        { name: 'default', ttl: 60_000, limit: 100 },
-        { name: 'burst', ttl: 60_000, limit: 100 },
-        { name: 'sustained', ttl: 10_000, limit: 100 },
-        // Keyed per (IP, email) by UserThrottlerGuard. The global ceiling is
-        // deliberately loose so it only bites on the auth routes that tighten it.
-        { name: 'account', ttl: 60_000, limit: 1000 },
-      ],
-    }),
+    ThrottlerModule.forRoot({ throttlers: THROTTLERS }),
     MailModule,
     AuditModule,
     NotificationsModule,

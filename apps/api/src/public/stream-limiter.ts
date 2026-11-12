@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-export const MAX_STREAMS_PER_IP = 5;
+export const MAX_STREAMS_PER_IP = 25;
 
 /// Counts open audience streams per client address. In memory, like the
 /// throttler, so it assumes a single API instance.

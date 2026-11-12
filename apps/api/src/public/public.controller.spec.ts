@@ -1,8 +1,10 @@
 import { HttpException, HttpStatus, NotFoundException, type MessageEvent } from '@nestjs/common';
+import { THROTTLER_LIMIT, THROTTLER_TTL } from '@nestjs/throttler/dist/throttler.constants';
 import { TestScheduler } from 'rxjs/testing';
+import { THROTTLERS } from '../common/throttlers';
 import { PublicController, STREAM_HEARTBEAT_MS } from './public.controller';
 import { StageBus } from './stage-bus';
-import { StreamLimiter } from './stream-limiter';
+import { MAX_STREAMS_PER_IP, StreamLimiter } from './stream-limiter';
 import type { PublicService } from './public.service';
 
 const COMPETITION = { id: 'comp-1', slug: 'face-off' };
@@ -69,11 +71,11 @@ describe('PublicController.stream', () => {
     });
   });
 
-  it('refuses a sixth stream from one address with a 429 and frees the slot on unsubscribe', async () => {
+  it('refuses a stream over the per-address cap with a 429 and frees the slot on unsubscribe', async () => {
     const { controller, limiter, bus } = setup();
 
     const subs = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < MAX_STREAMS_PER_IP; i++) {
       subs.push((await controller.stream('face-off', '1.1.1.1')).subscribe());
     }
 
@@ -84,7 +86,7 @@ describe('PublicController.stream', () => {
     );
 
     subs[0].unsubscribe();
-    expect(limiter.open('1.1.1.1')).toBe(4);
+    expect(limiter.open('1.1.1.1')).toBe(MAX_STREAMS_PER_IP - 1);
     await expect(controller.stream('face-off', '1.1.1.1')).resolves.toBeDefined();
 
     subs.forEach((s) => s.unsubscribe());
@@ -100,5 +102,37 @@ describe('PublicController.stream', () => {
 
     abort.abort();
     expect(limiter.open('1.1.1.1')).toBe(0);
+  });
+});
+
+describe('PublicController throttles', () => {
+  const ROUTES: Array<[keyof PublicController, number]> = [
+    ['watchable', 300],
+    ['live', 600],
+    ['standings', 600],
+    ['events', 600],
+    ['spotlight', 300],
+    ['stream', 300],
+  ];
+
+  const meta = (key: string, handler: keyof PublicController): unknown =>
+    Reflect.getMetadata(key, PublicController.prototype[handler]);
+
+  it.each(ROUTES)('%s overrides every named throttler, not just default', (handler, limit) => {
+    for (const { name } of THROTTLERS) {
+      expect({ name, limit: meta(THROTTLER_LIMIT + name!, handler) }).toEqual({
+        name,
+        limit: expect.any(Number),
+      });
+    }
+  });
+
+  it.each(ROUTES)('%s allows %i a minute', (handler, limit) => {
+    expect(meta(THROTTLER_LIMIT + 'default', handler)).toBe(limit);
+    expect(meta(THROTTLER_TTL + 'default', handler)).toBe(60_000);
+    expect(meta(THROTTLER_LIMIT + 'burst', handler)).toBe(limit);
+    expect(meta(THROTTLER_TTL + 'burst', handler)).toBe(60_000);
+    expect(meta(THROTTLER_LIMIT + 'sustained', handler)).toBe(Math.ceil(limit / 3));
+    expect(meta(THROTTLER_TTL + 'sustained', handler)).toBe(10_000);
   });
 });
