@@ -198,7 +198,7 @@ function Display({ slug }: { slug: string }) {
 
   if (stage.error) {
     return (
-      <main className="grid min-h-dvh place-items-center px-6 text-center">
+      <main className="stage-theme grid min-h-dvh place-items-center bg-surface-0 px-6 text-center text-ink">
         <div>
           <h1 className="text-3xl">This competition is not public</h1>
           <p className="mt-3 text-ink-dim">
@@ -224,7 +224,7 @@ function Display({ slug }: { slug: string }) {
   const progress = dwellProgress(director, director.cutaway ? director.cutawayFrom : now);
 
   return (
-    <main className="relative flex h-dvh flex-col overflow-hidden bg-surface-0 text-ink">
+    <main className="stage-theme relative flex h-dvh flex-col overflow-hidden bg-surface-0 text-ink">
       <Hud
         live={stage.live}
         connection={stage.connection}
