@@ -1,5 +1,9 @@
+import { cinematicArena } from './stage-audio-events';
 import {
-  EVENT_SOUNDS, MUSIC_BPM, MUSIC_BARS, STEPS_PER_BAR, duckLevel, layerLevels, planStep,
+  buildNoise, buildReverbImpulse, createToolbox, type ReverbPreset, type Toolbox,
+} from './stage-audio-toolbox';
+import {
+  MUSIC_BPM, MUSIC_BARS, STEPS_PER_BAR, duckLevel, eventDuck, layerLevels, planStep,
   type Layer, type NoteEvent, type SoundEvent, type SoundSettings,
 } from './stage-sound-plan';
 import { joinVolume, noteVoice, type VoiceShape } from './stage-sound-voices';
@@ -21,6 +25,8 @@ const TICK_MS = 25;
 const AHEAD_S = 0.14;
 const SECONDS_PER_STEP = 60 / MUSIC_BPM / 4;
 const HOLD_AFTER_FADE_MS = 1500;
+const REVERB: ReverbPreset = { sec: 3.2, decay: 3.2, d0: 0.55, d1: 0.07, pre: 0.025, ret: 0.9 };
+const DELAY = { time: 0.27, feedback: 0.38, high: 350, low: 3800, out: 0.55 };
 
 interface VoiceOpts extends Partial<VoiceShape> {
   t: number;
@@ -28,7 +34,7 @@ interface VoiceOpts extends Partial<VoiceShape> {
   f2?: number;
   dur: number;
   vol: number;
-  dest?: AudioNode;
+  dest: AudioNode;
 }
 interface NoiseOpts {
   t: number;
@@ -40,7 +46,7 @@ interface NoiseOpts {
   q?: number;
   a?: number;
   peak?: number;
-  dest?: AudioNode;
+  dest: AudioNode;
 }
 interface Music {
   timer: ReturnType<typeof setInterval>;
@@ -60,11 +66,14 @@ export function createStageAudio(): StageAudio | null {
   if (!Ctor) return null;
 
   let ctx: AudioContext | null = null;
-  let fx: GainNode;
+  let fxOut: GainNode;
   let musicBus: GainNode;
   let duck: GainNode;
   let master: GainNode;
   let noiseBuf: AudioBuffer;
+  let events: Record<SoundEvent, (t: number, o: { size: 0 | 1 | 2; lvl: number }) => void>;
+  let tb: Toolbox;
+  const dip = { until: 0, level: 1 };
   let settings: SoundSettings | null = null;
   let music: Music | null = null;
   let disposed = false;
@@ -78,7 +87,7 @@ export function createStageAudio(): StageAudio | null {
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(settings.muted ? 0 : settings.master ** 2, t, 0.02);
     musicBus.gain.setTargetAtTime(settings.music ** 2, t, 0.03);
-    fx.gain.setTargetAtTime(settings.effects ** 2, t, 0.03);
+    fxOut.gain.setTargetAtTime(settings.effects ** 2, t, 0.03);
   }
 
   /** Disconnects every node of a sound once its last source has ended, so nothing stays wired. */
@@ -110,7 +119,7 @@ export function createStageAudio(): StageAudio | null {
     g.gain.linearRampToValueAtTime(level, t + a);
     if (o.hold) g.gain.setValueAtTime(level, t + a + o.hold);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    g.connect(o.dest ?? fx);
+    g.connect(o.dest);
 
     let head: AudioNode = g;
     if (o.lp) {
@@ -160,118 +169,45 @@ export function createStageAudio(): StageAudio | null {
     }
     s.connect(f);
     f.connect(g);
-    g.connect(o.dest ?? fx);
+    g.connect(o.dest);
     s.start(t, Math.random());
     s.stop(t + dur + 0.05);
     life([s], [s, f, g]);
   }
 
-  /** Referee whistle: a 2.9 kHz sine amplitude-modulated by a fast LFO, plus a little breath noise. */
-  function whistle(t: number, len: number, v: number) {
-    const c = ctx as AudioContext;
-    const car = c.createOscillator();
-    const lfo = c.createOscillator();
-    const lfoGain = c.createGain();
-    const am = c.createGain();
-    const env = c.createGain();
-    car.frequency.value = 2900;
-    lfo.frequency.value = 30;
-    lfoGain.gain.value = 0.35;
-    am.gain.value = 0.65;
-    lfo.connect(lfoGain);
-    lfoGain.connect(am.gain);
-    car.connect(am);
-    am.connect(env);
-    env.connect(fx);
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(v, t + 0.02);
-    env.gain.setValueAtTime(v, t + len - 0.04);
-    env.gain.linearRampToValueAtTime(0.0001, t + len);
-    car.start(t);
-    lfo.start(t);
-    car.stop(t + len + 0.05);
-    lfo.stop(t + len + 0.05);
-    life([car, lfo], [car, lfo, lfoGain, am, env]);
-    noise({ t, dur: len, vol: v * 0.25, type: 'bandpass', f0: 3200, q: 2, peak: Math.min(0.05, len / 2) });
-  }
-
-  // Drum voices; `dest` is a layer gain when the sequencer plays them, the effects bus otherwise.
-  const kick = (t: number, v: number, dest?: AudioNode) =>
+  // Sequencer drum voices; `dest` is the layer gain they play into.
+  const kick = (t: number, v: number, dest: AudioNode) =>
     voice({ t, f: 125, f2: 45, dur: 0.16, a: 0.002, vol: v, dest });
-  const snare = (t: number, v: number, dest?: AudioNode) => {
+  const snare = (t: number, v: number, dest: AudioNode) => {
     noise({ t, dur: 0.13, vol: v, type: 'bandpass', f0: 1900, q: 0.8, dest });
     voice({ t, f: 200, f2: 130, dur: 0.09, a: 0.002, vol: v * 0.7, type: 'triangle', dest });
   };
-  const clap = (t: number, v: number, dest?: AudioNode) => {
+  const clap = (t: number, v: number, dest: AudioNode) => {
     noise({ t, dur: 0.1, vol: v, type: 'bandpass', f0: 1500, q: 0.9, dest });
     noise({ t: t + 0.014, dur: 0.12, vol: v * 0.7, type: 'bandpass', f0: 1300, q: 0.9, dest });
   };
-  const hat = (t: number, v: number, dest?: AudioNode) =>
+  const hat = (t: number, v: number, dest: AudioNode) =>
     noise({ t, dur: 0.045, vol: v, type: 'highpass', f0: 7000, q: 0.5, dest });
 
-  // Pack A "Stadium" effects.
-  const horn = (t: number, f: number, dur: number, v: number, hold = 0) =>
-    voice({ t, f, dur, a: 0.03, hold, vol: v, type: 'sawtooth', det: [-9, 0, 9], lp: 600, lp2: 1700, q: 0.6 });
-  const stadiumKick = (t: number, v: number) => voice({ t, f: 130, f2: 45, dur: 0.14, a: 0.002, vol: v });
-
-  const SOUNDS: Record<SoundEvent, (t: number, size: number) => void> = {
-    join: (t) => stadiumKick(t, joinVolume(current().tick)),
-    score: (t, size) => {
-      const notes = [[262], [330, 392], [392, 523, 659]][size] ?? [262];
-      notes.forEach((f, i) => horn(t + i * 0.12, f, size === 2 ? 0.34 : 0.22, 0.3));
-    },
-    overtake: (t) => {
-      noise({ t, dur: 0.6, vol: 0.55, type: 'lowpass', f0: 150, f1: 800, q: 0.8, peak: 0.28 });
-      voice({ t, f: 60, f2: 130, dur: 0.6, a: 0.12, vol: 0.35 });
-    },
-    lead: (t) => {
-      const chords: [number, number[], number, number][] = [
-        [0, [262, 330, 392], 0.3, 0],
-        [0.32, [262, 330, 392], 0.3, 0],
-        [0.64, [523, 659, 784], 1.4, 0.5],
-      ];
-      for (const [at, freqs, dur, hold] of chords) for (const f of freqs) horn(t + at, f, dur, 0.2, hold);
-      noise({ t, dur: 2.1, vol: 0.4, type: 'bandpass', f0: 500, f1: 1300, q: 0.6, peak: 0.95 });
-      noise({ t: t + 0.3, dur: 1.7, vol: 0.09, type: 'highpass', f0: 2500, q: 0.5, peak: 0.8 });
-      stadiumKick(t, 0.5);
-      stadiumKick(t + 0.32, 0.5);
-      stadiumKick(t + 0.64, 0.6);
-    },
-    sting: (t) => {
-      horn(t, 392, 0.22, 0.3);
-      for (const f of [523, 659]) horn(t + 0.24, f, 0.76, 0.26, 0.2);
-      noise({ t: t + 0.24, dur: 0.6, vol: 0.12, type: 'highpass', f0: 4000 });
-      stadiumKick(t + 0.24, 0.5);
-    },
-    scene: (t) => {
-      clap(t, 0.22);
-      stadiumKick(t, 0.35);
-    },
-    start: (t) => {
-      for (const d of [0, 0.5, 1]) {
-        voice({ t: t + d, f: 440, dur: 0.2, a: 0.01, hold: 0.08, vol: 0.32, type: 'triangle', lp: 1500 });
-      }
-      voice({ t: t + 1.5, f: 880, dur: 0.6, a: 0.01, hold: 0.4, vol: 0.34, type: 'triangle', det: [-5, 5], lp: 2200 });
-    },
-    finish: (t) => {
-      whistle(t, 0.22, 0.3);
-      whistle(t + 0.32, 0.22, 0.3);
-      whistle(t + 0.7, 0.8, 0.32);
-    },
-    clock: (t) => {
-      for (let i = 0; i < 3; i++) {
-        voice({ t: t + i, f: 880, f2: 700, dur: 0.07, a: 0.002, vol: 0.28 });
-        voice({ t: t + i + 0.5, f: 620, f2: 480, dur: 0.08, a: 0.002, vol: 0.22 });
-      }
-    },
-  };
-
+  /** Overlapping events keep the deeper dip and the later recovery, so a tick never lifts the music mid-event. */
   function duckFor(t: number, len: number, base: number) {
+    const c = ctx as AudioContext;
+    const now = c.currentTime;
+    let level = duckLevel(base, current().ducking);
+    let until = t + len;
+    let from = t;
+    if (t < dip.until) {
+      level = Math.min(level, dip.level);
+      until = Math.max(until, dip.until);
+      from = now;
+    }
     const g = duck.gain;
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(g.value, t);
-    g.setTargetAtTime(duckLevel(base, current().ducking), t, 0.03);
-    g.setTargetAtTime(1, t + len, 0.25);
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.setTargetAtTime(level, from, 0.04);
+    g.setTargetAtTime(1, until, 0.3);
+    dip.until = until;
+    dip.level = level;
   }
 
   function playNote(n: NoteEvent, t: number, m: Music) {
@@ -370,24 +306,89 @@ export function createStageAudio(): StageAudio | null {
           const c = new Ctor();
           ctx = c;
           master = c.createGain();
-          const comp = c.createDynamicsCompressor();
-          comp.threshold.value = -16;
-          comp.knee.value = 18;
-          comp.ratio.value = 10;
-          comp.attack.value = 0.003;
-          comp.release.value = 0.25;
-          master.connect(comp);
-          comp.connect(c.destination);
-          fx = c.createGain();
-          fx.connect(master);
+          const limiter = c.createDynamicsCompressor();
+          limiter.threshold.value = -6;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = 0.002;
+          limiter.release.value = 0.12;
+          master.connect(limiter);
+          limiter.connect(c.destination);
+
+          // Effects: sounds -> fxIn -> glue compressor -> fxOut (effects volume) -> master.
+          const glue = c.createDynamicsCompressor();
+          glue.threshold.value = -20;
+          glue.knee.value = 10;
+          glue.ratio.value = 3;
+          glue.attack.value = 0.008;
+          glue.release.value = 0.2;
+          const fxIn = c.createGain();
+          fxOut = c.createGain();
+          fxIn.connect(glue);
+          glue.connect(fxOut);
+          fxOut.connect(master);
+
+          // Reverb send: one convolver, built once from the preset.
+          const revIn = c.createGain();
+          const convolver = c.createConvolver();
+          convolver.buffer = buildReverbImpulse(c, REVERB);
+          const revHp = c.createBiquadFilter();
+          revHp.type = 'highpass';
+          revHp.frequency.value = 160;
+          const revOut = c.createGain();
+          revOut.gain.value = REVERB.ret;
+          revIn.connect(convolver);
+          convolver.connect(revHp);
+          revHp.connect(revOut);
+          revOut.connect(fxIn);
+
+          // Ping-pong delay send: the left tap feeds the right, the right feeds back through a lowpass.
+          const dlyIn = c.createGain();
+          const dl = c.createDelay(1);
+          const dr = c.createDelay(1);
+          dl.delayTime.value = DELAY.time;
+          dr.delayTime.value = DELAY.time;
+          const fbA = c.createGain();
+          const fbB = c.createGain();
+          fbA.gain.value = DELAY.feedback;
+          fbB.gain.value = DELAY.feedback;
+          const dlyOut = c.createGain();
+          dlyOut.gain.value = DELAY.out;
+          const dhp = c.createBiquadFilter();
+          dhp.type = 'highpass';
+          dhp.frequency.value = DELAY.high;
+          const dlp = c.createBiquadFilter();
+          dlp.type = 'lowpass';
+          dlp.frequency.value = DELAY.low;
+          const panL = c.createStereoPanner();
+          panL.pan.value = -0.85;
+          const panR = c.createStereoPanner();
+          panR.pan.value = 0.85;
+          dlyIn.connect(dhp);
+          dhp.connect(dl);
+          dl.connect(panL);
+          panL.connect(dlyOut);
+          dl.connect(fbA);
+          fbA.connect(dr);
+          dr.connect(panR);
+          panR.connect(dlyOut);
+          dr.connect(dlp);
+          dlp.connect(fbB);
+          fbB.connect(dl);
+          dlyOut.connect(fxIn);
+
+          // Music: musicBus -> duck -> master.
           duck = c.createGain();
           duck.connect(master);
           musicBus = c.createGain();
           musicBus.connect(duck);
-          const len = c.sampleRate * 2;
-          noiseBuf = c.createBuffer(1, len, c.sampleRate);
-          const data = noiseBuf.getChannelData(0);
-          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+          // One-time buffers; the noise is shared by the toolbox and the sequencer.
+          noiseBuf = buildNoise(c, false);
+          tb = createToolbox(c, { fxIn, revIn, dlyIn }, { white: noiseBuf, pink: buildNoise(c, true) });
+          events = cinematicArena(tb);
+          dip.until = 0;
+          dip.level = 1;
           applyVolumes();
         }
         await ctx.resume();
@@ -409,9 +410,10 @@ export function createStageAudio(): StageAudio | null {
     play(event, opts) {
       if (!ctx || ctx.state !== 'running' || !settings) return;
       const t = ctx.currentTime + 0.03;
-      const meta = EVENT_SOUNDS[event];
+      const size = opts?.size ?? 1;
+      const meta = eventDuck(event, size);
       duckFor(t, meta.len, meta.duck);
-      SOUNDS[event](t, opts?.size ?? 1);
+      tb.collect(() => events[event](t, { size, lvl: joinVolume(current().tick) }));
     },
     suspend() {
       ctx?.suspend().catch(() => undefined);

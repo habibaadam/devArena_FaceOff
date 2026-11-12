@@ -76,17 +76,26 @@ export function duckLevel(base: number, strength: DuckStrength): number {
   return base ** DUCK_POW[strength];
 }
 
-export const EVENT_SOUNDS: Readonly<Record<SoundEvent, Readonly<{ len: number; duck: number }>>> = {
-  join: { len: 0.12, duck: 0.9 },
-  score: { len: 0.5, duck: 0.65 },
-  overtake: { len: 0.6, duck: 0.45 },
-  lead: { len: 2, duck: 0.35 },
-  sting: { len: 1, duck: 0.3 },
-  scene: { len: 0.25, duck: 0.8 },
-  start: { len: 2.1, duck: 0.5 },
-  finish: { len: 1.5, duck: 0.4 },
-  clock: { len: 3, duck: 0.6 },
+type PerSize = number | readonly [number, number, number];
+
+export const EVENT_SOUNDS: Readonly<Record<SoundEvent, Readonly<{ len: PerSize; duck: PerSize }>>> = {
+  join: { len: 0.12, duck: 0.85 },
+  score: { len: [0.35, 0.6, 1.1], duck: [0.85, 0.7, 0.5] },
+  overtake: { len: 0.8, duck: 0.55 },
+  lead: { len: 2.6, duck: 0.35 },
+  sting: { len: 1.2, duck: 0.35 },
+  scene: { len: 0.25, duck: 0.82 },
+  start: { len: 2.2, duck: 0.45 },
+  finish: { len: 1.9, duck: 0.4 },
+  clock: { len: 2.8, duck: 0.6 },
 };
+
+/** Resolves an event's length and duck depth for a gain size; scalar entries ignore the size. */
+export function eventDuck(event: SoundEvent, size: 0 | 1 | 2): { len: number; duck: number } {
+  const m = EVENT_SOUNDS[event];
+  const pick = (v: PerSize) => (typeof v === 'number' ? v : v[size]);
+  return { len: pick(m.len), duck: pick(m.duck) };
+}
 
 /** `delta` is a fraction of the whole competition. */
 export function gainSize(delta: number): 0 | 1 | 2 {
