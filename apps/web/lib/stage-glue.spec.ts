@@ -126,6 +126,12 @@ describe('toast folding', () => {
     const first = foldPresence(null, join(0), 0);
     expect(foldPresence(first, join(1), first.until).extra).toBe(0);
   });
+  it('records whether the toast is a join or a start, keeping the first through a fold', () => {
+    expect(foldPresence(null, join(0), 0).kind).toBe('join');
+    const start = foldPresence(null, item({ kind: 'start', segment: 'MCQ' }), 0);
+    expect(start.kind).toBe('start');
+    expect(foldPresence(start, join(1), 100).kind).toBe('start');
+  });
   it('toastActive', () => {
     const t = foldPresence(null, join(0), 0);
     expect(toastActive(null, 0)).toBe(false);

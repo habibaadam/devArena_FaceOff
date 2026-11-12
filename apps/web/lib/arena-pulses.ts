@@ -14,3 +14,8 @@ export function newPulses(seen: Set<string>, pulses: readonly ArenaPulse[]): Are
   for (const p of fresh) seen.add(p.id);
   return fresh;
 }
+
+/// The `seen` set for a fresh mount: pulses already present are history, not news.
+export function seedPulses(pulses: readonly ArenaPulse[]): Set<string> {
+  return new Set(pulses.map((p) => p.id));
+}

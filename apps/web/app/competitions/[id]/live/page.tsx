@@ -25,6 +25,7 @@ import {
   foldPresence,
   keyAction,
   pulseFor,
+  toastActive,
   toastLabel,
   type ToastState,
 } from '@/lib/stage-glue';
@@ -177,7 +178,8 @@ function Display({ slug }: { slug: string }) {
     );
   }
 
-  const label = `LIVE · ${stage.live?.currentRound?.name ?? stage.live?.competition.name ?? ''}`;
+  const where = stage.live?.currentRound?.name ?? stage.live?.competition.name;
+  const label = where ? `LIVE · ${where}` : 'LIVE';
   const spotlight =
     stage.spotlights.length > 0
       ? stage.spotlights[Math.max(0, spotIndex) % stage.spotlights.length]
@@ -186,13 +188,13 @@ function Display({ slug }: { slug: string }) {
   const latestItem = stage.feed[0];
   let line: DockLine | null = null;
   if (latestItem) line = { key: latestItem.id, ...feedLine(latestItem) };
-  else if (toast) line = { key: `toast-${toast.shownAt}`, who: '', text: toastLabel(toast), points: null };
+  else if (toast && toastActive(toast, now)) line = { key: `toast-${toast.shownAt}`, who: '', text: toastLabel(toast), points: null };
 
   // Frozen during a cutaway, since the scene's dwell clock is paused then.
   const progress = dwellProgress(director, director.cutaway ? director.cutawayFrom : now);
 
   return (
-    <main className="relative flex h-screen flex-col overflow-hidden bg-surface-0 text-ink">
+    <main className="relative flex h-dvh flex-col overflow-hidden bg-surface-0 text-ink">
       <Hud
         live={stage.live}
         scene={director.scene}

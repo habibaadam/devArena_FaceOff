@@ -6,7 +6,7 @@ import { useArenaStandings } from '@/lib/use-arena-standings';
 import { type MockTeam } from '@/lib/use-mock-standings';
 import { dustField } from '@/lib/dust';
 import { orbitRadii, ringCountFor, slotFor } from '@/lib/arena-slots';
-import { newPulses, type ArenaPulse } from '@/lib/arena-pulses';
+import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
 
 /// The arena: an isometric stadium bowl with the field's teams orbiting it.
 ///
@@ -94,10 +94,16 @@ export function ArenaView({
   const spread = (Math.PI * 2) / ringCount;
 
   // Each pulse flares once; it is dropped again when its flare has played.
-  const seen = useRef(new Set<string>());
+  // Pulses already present at mount are history: the stage remounts this view
+  // on every scene cycle and must not replay them.
+  const seen = useRef<Set<string> | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [flares, setFlares] = useState<ArenaPulse[]>([]);
   useEffect(() => {
+    if (seen.current === null) {
+      seen.current = seedPulses(pulses ?? []);
+      return;
+    }
     const fresh = newPulses(seen.current, pulses ?? []);
     if (fresh.length === 0) return;
     setFlares((cur) => [...cur, ...fresh]);
@@ -110,7 +116,12 @@ export function ArenaView({
   }, [pulses]);
   useEffect(() => {
     const pending = timers.current;
-    return () => pending.forEach(clearTimeout);
+    return () => {
+      pending.forEach(clearTimeout);
+      pending.clear();
+      seen.current = null;
+      setFlares([]);
+    };
   }, []);
 
   // A node keeps the spot on its ring where it first appeared, so an overtake

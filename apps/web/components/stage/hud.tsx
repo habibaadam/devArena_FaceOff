@@ -74,10 +74,12 @@ export function Hud({
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-4 py-3 xl:px-10 xl:py-5">
       <div className="flex min-w-0 flex-1 items-center gap-3 xl:gap-4">
-        <span className={cn(chip, 'inline-flex shrink-0 items-center gap-1.5 border-live/40 bg-live/10 text-live')}>
-          <Circle aria-hidden size={8} strokeWidth={0} className="fill-live" />
-          Live
-        </span>
+        {round && (
+          <span className={cn(chip, 'inline-flex shrink-0 items-center gap-1.5 border-live/40 bg-live/10 text-live')}>
+            <Circle aria-hidden size={8} strokeWidth={0} className="fill-live" />
+            Live
+          </span>
+        )}
         <div className="min-w-0">
           <h1 className="truncate text-xl leading-tight text-ink xl:text-3xl">
             {live?.competition.name ?? '-'}
