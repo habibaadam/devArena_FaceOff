@@ -34,7 +34,7 @@ const GAIN_MIN = 0.0005;
 const IDLE_HEADLINE = 'WAITING FOR POINTS';
 /// Height the gain label rises over its life, in SVG units.
 const GAIN_RISE = 20;
-const GAIN_FONT = 22;
+const GAIN_FONT = 24;
 /// Vertical offset per stacked gain label: a full label height plus its rise, so a new one
 /// starts clear of the one above. At most GAIN_STACK_MAX offsets are used.
 const GAIN_STACK_STEP = GAIN_FONT + GAIN_RISE;
@@ -43,6 +43,15 @@ const GAIN_STACK_MAX = 2;
 const GAIN_RING_S = 0.8;
 const COL_W = 256;
 const COL_GAP = 16;
+const DISPLAY = 'var(--font-display)';
+const HEADLINE_FONT = 38;
+const SUBLINE_FONT = 21;
+const BANNER_FONT = 27;
+// Tower name: 7 chars at 0.72em uppercase = 85.7 units, inside the 86 left between x=56 and the score.
+const TABULAR = { fontVariantNumeric: 'tabular-nums' } as const;
+const NAME_FONT = 17;
+const NAME_CUT = 7;
+const SCORE_X = 202;
 
 const shortName = (name: string) => name.replace(/^Team /, '');
 
@@ -239,19 +248,39 @@ export function RaceTrack({
         fontFamily="var(--font-mono)"
       >
         {/* Headline and the overtake banner share one line. */}
-        <text x={W / 2} y={38} textAnchor="middle" fontSize={30} fontWeight={700} fill="var(--color-medal-gold)">
+        <text
+          x={W / 2}
+          y={40}
+          textAnchor="middle"
+          fontFamily={DISPLAY}
+          fontSize={HEADLINE_FONT}
+          fontWeight={800}
+          letterSpacing="0.04em"
+          fill="var(--color-medal-gold)"
+        >
           {headline}
         </text>
-        <text ref={subEl} x={W / 2} y={70} textAnchor="middle" fontSize={20} fill="var(--color-ink-dim)">
+        <text
+          ref={subEl}
+          x={W / 2}
+          y={72}
+          textAnchor="middle"
+          fontFamily={DISPLAY}
+          fontSize={SUBLINE_FONT}
+          fontWeight={600}
+          fill="var(--color-ink-dim)"
+        >
           {subline}
         </text>
         <text
           ref={bannerEl}
           x={W / 2}
-          y={70}
+          y={72}
           textAnchor="middle"
-          fontSize={22}
-          fontWeight={700}
+          fontFamily={DISPLAY}
+          fontSize={BANNER_FONT}
+          fontWeight={800}
+          letterSpacing="0.06em"
           fill="var(--color-live)"
           opacity={0}
         />
@@ -298,13 +327,13 @@ export function RaceTrack({
               }}
             >
               <rect x={30} y={-16} width={18} height={18} rx={4} fill={teamColor(team.name)} />
-              <text x={20} y={0} textAnchor="end" fontSize={20} fill="var(--color-ink-dim)">
+              <text x={20} y={0} textAnchor="end" fontFamily={DISPLAY} fontSize={20} fontWeight={800} fill="var(--color-ink-dim)">
                 {rank + 1}
               </text>
-              <text x={56} y={0} fontSize={20} fontWeight={rank === 0 ? 700 : 500} fill="var(--color-ink)">
-                {shortName(team.name).slice(0, 7)}
+              <text x={56} y={0} fontFamily={DISPLAY} fontSize={NAME_FONT} fontWeight={700} fill="var(--color-ink)">
+                {shortName(team.name).slice(0, NAME_CUT)}
               </text>
-              <text x={198} y={0} textAnchor="end" fontSize={18} fill="var(--color-ink)">
+              <text x={SCORE_X} y={0} textAnchor="end" fontSize={18} fill="var(--color-ink)" style={TABULAR}>
                 {formatScore(team.score)}
               </text>
               <text
@@ -312,6 +341,7 @@ export function RaceTrack({
                 y={0}
                 textAnchor="end"
                 fontSize={16}
+                style={TABULAR}
                 fill={rank === 0 && clearLead ? 'var(--color-medal-gold)' : 'var(--color-ink-dim)'}
               >
                 {rank === 0 && clearLead ? 'LEAD' : formatGain(lead - team.score)}
@@ -428,8 +458,10 @@ function GainLabel({
   const from = -r - 10 - slot * GAIN_STACK_STEP;
   const textProps = {
     textAnchor: 'middle' as const,
+    fontFamily: DISPLAY,
     fontSize: GAIN_FONT,
-    fontWeight: 700,
+    fontWeight: 800,
+    style: TABULAR,
     fill: 'var(--color-live)',
     stroke: 'var(--color-surface-1)',
     strokeWidth: 4,
