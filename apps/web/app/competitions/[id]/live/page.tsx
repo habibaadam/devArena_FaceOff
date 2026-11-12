@@ -136,7 +136,7 @@ function Display({ slug }: { slug: string }) {
       .filter((p): p is ArenaPulse => p !== null);
     if (added.length > 0) setPulses((p) => [...p, ...added].slice(-PULSE_CAP));
 
-    const scored = items.findLast((i) => (i.kind === 'solve' || i.kind === 'answer') && i.team);
+    const scored = items.filter((i) => (i.kind === 'solve' || i.kind === 'answer') && i.team).pop();
     const scoredTeam = latest.current.teams.find((t) => t.name === scored?.team?.name);
     if (scoredTeam) {
       setFlashTeamId(scoredTeam.teamId);
