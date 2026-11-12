@@ -66,6 +66,16 @@ describe('buildSpotlights', () => {
     });
   });
 
+  it('says "minute" for a one-minute streak and "minutes" otherwise', () => {
+    const streak = (first: number, last: number) =>
+      buildSpotlights(
+        [row({ updatedAt: ago(first) }), row({ updatedAt: ago(last), challengeId: 'c2' })],
+        NOW,
+      ).find((s) => s.kind === 'streak')?.detail;
+    expect(streak(2, 1)).toBe('in 1 minute');
+    expect(streak(3, 1)).toBe('in 2 minutes');
+  });
+
   it('counts a solve exactly at the window edge', () => {
     expect(kinds([row({ updatedAt: ago(30) }), row({ updatedAt: ago(1) })])).toContain('streak');
     const hot = buildSpotlights([row({ updatedAt: ago(10), timeToSolveMs: null })], NOW);
