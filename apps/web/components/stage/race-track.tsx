@@ -1,0 +1,351 @@
+'use client';
+
+import { motion, useAnimationFrame } from 'framer-motion';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
+import {
+  along,
+  detectPass,
+  laneIndexFor,
+  lapFraction,
+  stadiumPath,
+  towerLayout,
+  trackGeometry,
+} from '@/lib/race-track';
+import { teamColor } from '@/lib/team-color';
+import type { MockTeam } from '@/lib/use-mock-standings';
+
+/// The race track: every team has its own lane round a stadium and runs as far
+/// round as its share of the leader's points. A timing tower in the infield
+/// carries the names, so the markers stay clean and cannot collide.
+
+const W = 1000;
+const H = 600;
+const FLARE_MS = 1100;
+const BANNER_MS = 3500;
+// Seconds-based easing rate for markers and tower rows.
+const EASE = 2.4;
+const COL_W = 268;
+const COL_GAP = 16;
+
+const shortName = (name: string) => name.replace(/^Team /, '');
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+interface Run {
+  order: MockTeam[];
+  lanes: Map<string, number>;
+}
+
+export function RaceTrack({
+  teams,
+  pulses,
+  label,
+  reduceMotion,
+}: {
+  teams: MockTeam[];
+  pulses?: readonly ArenaPulse[];
+  label: string;
+  reduceMotion: boolean | null;
+}) {
+  const reduce = !!reduceMotion;
+  const laneCount = Math.max(1, teams.length);
+  const g = useMemo(() => trackGeometry(laneCount), [laneCount]);
+  const markerR = Math.min(14, g.laneWidth * 0.48);
+  const tower = towerLayout(teams.length, 2 * g.innerR);
+  const lead = teams[0]?.score ?? 0;
+  const second = teams[1];
+
+  // A team keeps the lane it first appeared in, so an overtake is a run, not a swap.
+  const slots = useRef(new Map<string, number>());
+  const lanes = new Map(teams.map((t) => [t.id, laneIndexFor(t.id, slots.current) % laneCount]));
+
+  // Flares: pulses present at mount are history, the stage remounts this on every scene cycle.
+  const seen = useRef<Set<string> | null>(null);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const [flares, setFlares] = useState<ArenaPulse[]>([]);
+  useEffect(() => {
+    if (seen.current === null) {
+      seen.current = seedPulses(pulses ?? []);
+      return;
+    }
+    const fresh = newPulses(seen.current, pulses ?? []);
+    if (fresh.length === 0) return;
+    setFlares((cur) => [...cur, ...fresh]);
+    const done = new Set(fresh.map((p) => p.id));
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      setFlares((cur) => cur.filter((p) => !done.has(p.id)));
+    }, FLARE_MS + 100);
+    timers.current.add(timer);
+  }, [pulses]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach(clearTimeout);
+      pending.clear();
+      seen.current = null;
+      setFlares([]);
+    };
+  }, []);
+
+  // The one frame loop writes everything that moves straight to the DOM.
+  const run = useRef<Run | null>(null);
+  const markerEls = useRef(new Map<string, SVGGElement>());
+  const rowEls = useRef(new Map<string, SVGGElement>());
+  const anim = useRef(new Map<string, { f: number; rx: number; ry: number }>());
+  const bannerEl = useRef<SVGTextElement>(null);
+  const subEl = useRef<SVGTextElement>(null);
+  const banner = useRef({ until: 0 });
+  const prevOrder = useRef<MockTeam[] | null>(null);
+
+  const rowPos = (rank: number) => {
+    const col = Math.floor(rank / Math.max(1, tower.rows));
+    const row = rank % Math.max(1, tower.rows);
+    const x0 = g.cx - (tower.cols * COL_W + (tower.cols - 1) * COL_GAP) / 2;
+    return {
+      x: x0 + col * (COL_W + COL_GAP),
+      y: g.cy - (tower.rows * tower.pitch) / 2 + (row + 0.5) * tower.pitch + 7,
+    };
+  };
+
+  const step = (dt: number, now: number) => {
+    const cur = run.current;
+    if (!cur) return;
+    const k = reduce ? 1 : 1 - Math.exp(-dt * EASE);
+    const leadScore = cur.order[0]?.score ?? 0;
+    const live = new Set<string>();
+    cur.order.forEach((team, rank) => {
+      live.add(team.id);
+      const target = lapFraction(team.score, leadScore);
+      const lane = cur.lanes.get(team.id) ?? 0;
+      const pos = rowPos(rank);
+      let m = anim.current.get(team.id);
+      if (!m) {
+        m = { f: target, rx: pos.x, ry: pos.y };
+        anim.current.set(team.id, m);
+      } else {
+        m.f += (target - m.f) * k;
+        const kr = Math.min(1, k * 1.6);
+        m.rx += (pos.x - m.rx) * kr;
+        m.ry += (pos.y - m.ry) * kr;
+      }
+      const p = along(g, g.innerR + (lane + 0.5) * g.laneWidth, m.f);
+      markerEls.current.get(team.id)?.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+      rowEls.current.get(team.id)?.setAttribute('transform', `translate(${m.rx.toFixed(1)} ${m.ry.toFixed(1)})`);
+    });
+    for (const id of anim.current.keys()) if (!live.has(id)) anim.current.delete(id);
+
+    const showing = now < banner.current.until;
+    bannerEl.current?.setAttribute('opacity', showing ? '1' : '0');
+    subEl.current?.setAttribute('opacity', showing ? '0' : '1');
+  };
+
+  useAnimationFrame((_, delta) => step(Math.min(delta, 100) / 1000, performance.now()));
+
+  // Publish the new standings to the loop before paint; new teams snap into place.
+  useLayoutEffect(() => {
+    run.current = { order: teams, lanes };
+    step(0, performance.now());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teams, laneCount, reduce]);
+
+  // Banner on a change between consecutive renders; the first render is not news.
+  useEffect(() => {
+    const prev = prevOrder.current;
+    prevOrder.current = teams;
+    if (!prev) return;
+    const found = detectPass(prev, teams);
+    if (!found || !bannerEl.current) return;
+    const who = shortName(found.who).toUpperCase();
+    bannerEl.current.textContent =
+      found.kind === 'lead' ? `${who} TAKES THE LEAD` : `${who} PASSES ${shortName(found.passed ?? '').toUpperCase()}`;
+    banner.current.until = performance.now() + BANNER_MS;
+  }, [teams]);
+
+  const leaderName = teams[0] ? shortName(teams[0].name).toUpperCase() : '';
+  const headline = lead > 0 ? `${leaderName} LEADS` : label.toUpperCase();
+  const subline =
+    lead > 0 && second ? `by ${fmt(lead - second.score)} over ${shortName(second.name).toUpperCase()}` : '';
+
+  const startY = g.cy + g.outerR;
+
+  return (
+    <div className="h-full w-full">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-full w-full select-none"
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden
+        focusable="false"
+        fontFamily="var(--font-mono)"
+      >
+        {/* Headline and the overtake banner share one line. */}
+        <text x={W / 2} y={38} textAnchor="middle" fontSize={30} fontWeight={700} fill="var(--color-medal-gold)">
+          {headline}
+        </text>
+        <text ref={subEl} x={W / 2} y={70} textAnchor="middle" fontSize={20} fill="var(--color-ink-dim)">
+          {subline}
+        </text>
+        <text
+          ref={bannerEl}
+          x={W / 2}
+          y={70}
+          textAnchor="middle"
+          fontSize={22}
+          fontWeight={700}
+          fill="var(--color-live)"
+          opacity={0}
+        />
+
+        <path d={stadiumPath(g, g.outerR)} fill="var(--color-surface-1)" stroke="var(--color-line-bright)" strokeWidth={3} />
+        {Array.from({ length: laneCount - 1 }, (_, i) => (
+          <path
+            key={i}
+            d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
+            fill="none"
+            stroke="var(--color-line)"
+            strokeWidth={1.5}
+            strokeDasharray="4 8"
+          />
+        ))}
+        <path d={stadiumPath(g, g.innerR)} fill="var(--color-surface-2)" stroke="var(--color-line-bright)" strokeWidth={3} />
+
+        {/* Start / finish line across every lane. */}
+        {[-2.5, 2.5].map((dx, k) => (
+          <line
+            key={dx}
+            x1={g.cx + dx}
+            x2={g.cx + dx}
+            y1={g.cy + g.innerR}
+            y2={startY}
+            stroke="var(--color-ink)"
+            strokeWidth={5}
+            strokeDasharray="5 5"
+            strokeDashoffset={k * 5}
+          />
+        ))}
+        <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fill="var(--color-ink-dim)">
+          START / FINISH
+        </text>
+        <text x={24} y={H - 10} fontSize={16} fontWeight={600} letterSpacing="0.14em" fill="var(--color-live)">
+          {label}
+        </text>
+
+        {/* Timing tower. */}
+        <g>
+          {teams.map((team, rank) => (
+            <g
+              key={team.id}
+              ref={(el) => {
+                if (el) rowEls.current.set(team.id, el);
+                else rowEls.current.delete(team.id);
+              }}
+            >
+              <rect x={30} y={-16} width={18} height={18} rx={4} fill={teamColor(team.name)} />
+              <text x={20} y={0} textAnchor="end" fontSize={20} fill="var(--color-ink-dim)">
+                {rank + 1}
+              </text>
+              <text x={56} y={0} fontSize={20} fontWeight={rank === 0 ? 700 : 500} fill="var(--color-ink)">
+                {shortName(team.name).slice(0, 8)}
+              </text>
+              <text x={216} y={0} textAnchor="end" fontSize={20} fill="var(--color-ink)">
+                {fmt(team.score)}
+              </text>
+              <text
+                x={COL_W}
+                y={0}
+                textAnchor="end"
+                fontSize={16}
+                fill={rank === 0 ? 'var(--color-medal-gold)' : 'var(--color-ink-dim)'}
+              >
+                {rank === 0 ? 'LEAD' : `+${fmt(lead - team.score)}`}
+              </text>
+            </g>
+          ))}
+        </g>
+
+        {/* Markers, leader on top. */}
+        <g>
+          {[...teams].reverse().map((team) => {
+            const leader = team.id === teams[0].id && lead > 0;
+            return (
+              <g
+                key={team.id}
+                ref={(el) => {
+                  if (el) markerEls.current.set(team.id, el);
+                  else markerEls.current.delete(team.id);
+                }}
+              >
+                <circle
+                  r={markerR}
+                  fill={teamColor(team.name)}
+                  stroke={leader ? 'var(--color-medal-gold)' : 'var(--color-surface-1)'}
+                  strokeWidth={leader ? 3.5 : 2}
+                />
+                {markerR >= 9 && (
+                  <text
+                    y={7}
+                    textAnchor="middle"
+                    fontSize={18}
+                    fontWeight={700}
+                    fill="var(--color-surface-0)"
+                    pointerEvents="none"
+                  >
+                    {shortName(team.name).charAt(0).toUpperCase()}
+                  </text>
+                )}
+                {flares
+                  .filter((p) => p.teamId === team.id)
+                  .map((p) => (
+                    <Flare key={p.id} pulse={p} reduce={reduce} r={markerR} />
+                  ))}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+
+      <ol className="sr-only" aria-live="off">
+        {teams.map((team, i) => (
+          <li key={team.id}>
+            {i + 1}. {team.name}, {team.score} points
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/// A ring and a short label off a marker. No points: only who showed up.
+function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: number }) {
+  const seconds = FLARE_MS / 1000;
+  return (
+    <g pointerEvents="none">
+      <motion.circle
+        r={r + 3}
+        fill="none"
+        stroke="var(--color-brand-bright)"
+        strokeWidth={3}
+        initial={{ scale: reduce ? 2 : 1, opacity: 0.9 }}
+        animate={{ scale: reduce ? 2 : 3.2, opacity: 0 }}
+        transition={{ duration: seconds, ease: 'easeOut' }}
+      />
+      {!reduce && (
+        <motion.text
+          textAnchor="middle"
+          fontSize={18}
+          fontWeight={700}
+          fill="var(--color-brand-bright)"
+          stroke="var(--color-surface-1)"
+          strokeWidth={4}
+          paintOrder="stroke"
+          initial={{ y: -r - 8, opacity: 1 }}
+          animate={{ y: -r - 34, opacity: 0 }}
+          transition={{ duration: seconds, ease: 'easeOut' }}
+        >
+          {pulse.label}
+        </motion.text>
+      )}
+    </g>
+  );
+}
