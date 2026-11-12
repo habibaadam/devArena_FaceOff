@@ -12,6 +12,7 @@ import {
   layerLevels,
   parseSettings,
   planStep,
+  tickLevel,
 } from './stage-sound-plan';
 
 const of = (bar: number, step: number, layer: string) =>
@@ -285,5 +286,14 @@ describe('parseSettings', () => {
     const s = parseSettings('{"ducking":"strong","intensity":1,"musicOn":false,"extra":1}');
     expect(s).toEqual({ ...DEFAULT_SETTINGS, ducking: 'strong', intensity: 1, musicOn: false });
     expect(s).not.toHaveProperty('extra');
+  });
+});
+
+describe('tickLevel', () => {
+  it('passes the tick setting through, clamped, with the default for non-finite input', () => {
+    expect(tickLevel(0.35)).toBe(0.35);
+    expect(tickLevel(2)).toBe(1);
+    expect(tickLevel(-1)).toBe(0);
+    expect(tickLevel(NaN)).toBe(DEFAULT_SETTINGS.tick);
   });
 });
