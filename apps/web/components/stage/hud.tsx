@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Keyboard, Pin, SkipForward } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
+import { BrandMark } from '@/components/brand-mark';
 import { cn } from '@/lib/cn';
 import { sceneAvailable, type Scene } from '@/lib/director';
 import { fieldSegments, nextRound } from '@/lib/hud-model';
@@ -59,15 +60,6 @@ function LongestLeft({ ms }: { ms: number | null }) {
     <span className="whitespace-nowrap font-display font-bold tabular-nums text-live">
       <Clock ms={remaining} /> <span className="font-sans font-medium text-ink-dim">left</span>
     </span>
-  );
-}
-
-function Mark() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="size-6 xl:size-9">
-      <path d="M2 4l9 8-9 8z" className="fill-brand" />
-      <path d="M22 4l-9 8 9 8z" className="fill-ink" />
-    </svg>
   );
 }
 
@@ -143,10 +135,11 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
   return (
     <div className="stage-chamfer flex w-full max-w-full bg-surface-1 sm:w-[30rem] xl:w-[36rem] 2xl:w-[44rem]">
       <div className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden border-l-4 border-[var(--stage-signal)] bg-surface-2 px-1 py-3 xl:w-24 xl:py-2 xl:border-l-[6px]">
-        <Mark />
-        <span className="max-w-full whitespace-nowrap break-normal text-center font-display text-[10px] font-extrabold leading-none tracking-wide text-ink xl:text-base">
-          devArena
-        </span>
+        <BrandMark
+          size={36}
+          className="flex-col gap-1! [&>img]:size-6! xl:[&>img]:size-9!"
+          wordmarkClassName="max-w-full whitespace-nowrap break-normal text-center font-display text-[10px] font-extrabold leading-none tracking-wide text-ink xl:text-base"
+        />
       </div>
       <div className="grid min-w-0 flex-1 content-center gap-2 px-4 py-3 xl:gap-2 xl:px-5 xl:py-3">
         <div className="min-w-0 break-words font-sans text-xs font-semibold text-ink-dim xl:text-base xl:leading-5">

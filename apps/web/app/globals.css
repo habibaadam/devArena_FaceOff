@@ -469,14 +469,15 @@
 
 /*
   The live stage's own theme, scoped to the page root so nothing else moves.
-  Slate-navy structure with the hub colours: teal is the signal, orange the live
-  accent. It re-points the same --color-* properties the stage's utilities read,
-  so no component asks which theme is active. Dark is the base and daylight
-  overrides it under [data-theme='light'], the same way the app's own theme works.
+  Slate-navy structure with the approved artifact palette: brass is the signal,
+  terracotta the live accent. The hub teal and orange appear only in the logo.
+  It re-points the same --color-* properties the stage's utilities read, so no
+  component asks which theme is active. Dark is the base and daylight overrides
+  it under [data-theme='light'], the same way the app's own theme works.
 
   `brand` / `brand-bright` and `live` serve both as fills and as small text, so
-  the daylight values are the text-safe ones; the plain hub colours live in
-  --stage-signal and --stage-live-mark for bars and dots only.
+  the daylight text values are the text-safe ones; the exact mark brass and
+  terracotta live in --stage-signal and --stage-live-mark for bars and dots only.
 */
 .stage-theme {
   --font-display: var(--font-big-shoulders), 'Arial Narrow', Impact, sans-serif;
@@ -495,21 +496,21 @@
   --color-ink-dim: #a7afbd;
   --color-ink-faint: #8e97a6;
 
-  --color-brand: #2d938c;
-  --color-brand-bright: #5fafa9;
-  --color-brand-deep: #0a7c78;
-  --color-brand-dim: #086560;
+  --color-brand: #c9a24b;
+  --color-brand-bright: #c9a24b;
+  --color-brand-deep: #a8873a;
+  --color-brand-dim: #86692b;
 
-  --color-live: #fc7606;
-  --color-live-soft: #fda85c;
+  --color-live: #dc7358;
+  --color-live-soft: #e0836a;
 
   --color-medal-gold: #e0b252;
 
-  --stage-signal: #2d938c;
-  --stage-signal-ink: #5fafa9;
-  --stage-live-mark: #fc7606;
-  --stage-field: #7dbdb7;
-  --stage-bar-finished: #a3d6d1;
+  --stage-signal: #c9a24b;
+  --stage-signal-ink: #c9a24b;
+  --stage-live-mark: #c4573c;
+  --stage-field: #c9a24b;
+  --stage-bar-finished: #e6d3a0;
   --stage-bar-idle: #68728a;
   --stage-on-field: #10151f;
   --stage-cel-bg: #1e2635;
@@ -517,8 +518,8 @@
   --stage-cel-ink: #ece8df;
   --stage-cel-dim: #a7afbd;
   --stage-cel-faint: #8e97a6;
-  --stage-cel-accent: #5fafa9;
-  --stage-cel-live: #fc7606;
+  --stage-cel-accent: #c9a24b;
+  --stage-cel-live: #e0836a;
 }
 
 [data-theme='light'] .stage-theme {
@@ -534,21 +535,21 @@
   --color-ink-dim: #4a5160;
   --color-ink-faint: #4f596b;
 
-  --color-brand: #1d7871;
-  --color-brand-bright: #14635d;
-  --color-brand-deep: #0d4a45;
-  --color-brand-dim: #5fafa9;
+  --color-brand: #a8873a;
+  --color-brand-bright: #6e5414;
+  --color-brand-deep: #54400f;
+  --color-brand-dim: #d8bf82;
 
-  --color-live: #9a4000;
-  --color-live-soft: #c75400;
+  --color-live: #9c3f26;
+  --color-live-soft: #b04a30;
 
-  --color-medal-gold: #74530f;
+  --color-medal-gold: #6e5414;
 
-  --stage-signal: #1d7871;
-  --stage-signal-ink: #14635d;
-  --stage-live-mark: #c75400;
-  --stage-field: #a9d3cf;
-  --stage-bar-finished: #0e4a45;
+  --stage-signal: #a8873a;
+  --stage-signal-ink: #6e5414;
+  --stage-live-mark: #b04a30;
+  --stage-field: #d8bf82;
+  --stage-bar-finished: #4d3a0e;
   --stage-bar-idle: #6f788a;
   --stage-on-field: #151b26;
   --stage-cel-bg: #18202e;
@@ -557,8 +558,8 @@
   --stage-cel-ink: #ece8df;
   --stage-cel-dim: #a7afbd;
   --stage-cel-faint: #8e97a6;
-  --stage-cel-accent: #5fafa9;
-  --stage-cel-live: #fc7606;
+  --stage-cel-accent: #c9a24b;
+  --stage-cel-live: #e0836a;
 }
 
 /* Put on the celebration slab: re-points the text tokens to its light-on-dark
