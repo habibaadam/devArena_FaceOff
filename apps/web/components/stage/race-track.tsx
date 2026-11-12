@@ -50,7 +50,8 @@ const SUBLINE_FONT = 22;
 const BANNER_FONT = 30;
 /// Padding round the banner text inside its field plate, in SVG units.
 const BANNER_PAD_X = 16;
-const BANNER_PAD_Y = 5;
+const BANNER_PAD_TOP = 2;
+const BANNER_PAD_BOTTOM = 5;
 const TABULAR = { fontVariantNumeric: 'tabular-nums' } as const;
 // Tower name: 7 capitals at about 0.55em (Big Shoulders is condensed) = 73 units at 19, ending near
 // x=129; the score (about 54 units at 18) starts near x=148, so the name stays in its column.
@@ -168,6 +169,8 @@ export function RaceTrack({
   const anim = useRef(new Map<string, { f: number; rx: number; ry: number }>());
   const bannerEl = useRef<SVGTextElement>(null);
   const bannerBg = useRef<SVGRectElement>(null);
+  /// Banner text the plate was last measured for, and whether that measure was usable.
+  const plateFor = useRef<{ text: string; ok: boolean }>({ text: '', ok: false });
   const subEl = useRef<SVGTextElement>(null);
   const banner = useRef({ until: 0 });
   const prevOrder = useRef<MockTeam[] | null>(null);
@@ -214,12 +217,17 @@ export function RaceTrack({
     const plate = bannerBg.current;
     if (plate) {
       plate.setAttribute('opacity', showing ? '1' : '0');
-      const box = showing ? bannerEl.current?.getBBox() : undefined;
-      if (box && box.width > 0) {
-        plate.setAttribute('x', (box.x - BANNER_PAD_X).toFixed(1));
-        plate.setAttribute('y', (box.y - BANNER_PAD_Y).toFixed(1));
-        plate.setAttribute('width', (box.width + 2 * BANNER_PAD_X).toFixed(1));
-        plate.setAttribute('height', (box.height + 2 * BANNER_PAD_Y).toFixed(1));
+      const text = bannerEl.current?.textContent ?? '';
+      if (showing && (plateFor.current.text !== text || !plateFor.current.ok)) {
+        const box = bannerEl.current?.getBBox();
+        const ok = !!box && box.width > 0;
+        plateFor.current = { text, ok };
+        if (box && ok) {
+          plate.setAttribute('x', (box.x - BANNER_PAD_X).toFixed(1));
+          plate.setAttribute('y', (box.y - BANNER_PAD_TOP).toFixed(1));
+          plate.setAttribute('width', (box.width + 2 * BANNER_PAD_X).toFixed(1));
+          plate.setAttribute('height', (box.height + BANNER_PAD_TOP + BANNER_PAD_BOTTOM).toFixed(1));
+        }
       }
     }
     subEl.current?.setAttribute('opacity', showing ? '0' : '1');
@@ -396,9 +404,12 @@ export function RaceTrack({
                 <circle
                   r={markerR}
                   fill={teamColor(team.name)}
-                  stroke={leader ? 'var(--stage-signal)' : 'var(--color-surface-1)'}
+                  stroke={leader ? 'var(--color-ink)' : 'var(--color-surface-1)'}
                   strokeWidth={leader ? 2.5 : 1.5}
                 />
+                {leader && (
+                  <circle r={markerR + 3} fill="none" stroke="var(--stage-signal)" strokeWidth={1.5} />
+                )}
                 {markerR >= 9 && (
                   <text
                     y={7}
