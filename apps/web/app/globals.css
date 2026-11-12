@@ -512,6 +512,11 @@
   --stage-on-field: #10151f;
   --stage-cel-bg: #1e2635;
   --stage-cel-ghost: #283246;
+  --stage-cel-ink: #ece8df;
+  --stage-cel-dim: #a7afbd;
+  --stage-cel-faint: #8e97a6;
+  --stage-cel-accent: #5fafa9;
+  --stage-cel-live: #fc7606;
 }
 
 [data-theme='light'] .stage-theme {
@@ -544,6 +549,23 @@
   --stage-on-field: #151b26;
   --stage-cel-bg: #18202e;
   --stage-cel-ghost: #222b3b;
+  /* The slab stays dark in both themes, so its text is light in both. */
+  --stage-cel-ink: #ece8df;
+  --stage-cel-dim: #a7afbd;
+  --stage-cel-faint: #8e97a6;
+  --stage-cel-accent: #5fafa9;
+  --stage-cel-live: #fc7606;
+}
+
+/* Put on the celebration slab: re-points the text tokens to its light-on-dark
+   values so text-ink, text-live and friends read inside it in either theme. */
+.stage-theme .stage-slab {
+  --color-ink: var(--stage-cel-ink);
+  --color-ink-dim: var(--stage-cel-dim);
+  --color-ink-faint: var(--stage-cel-faint);
+  --color-brand-bright: var(--stage-cel-accent);
+  --color-live: var(--stage-cel-live);
+  --stage-signal-ink: var(--stage-cel-accent);
 }
 
 /* Every animation in the app is gated on this. */
