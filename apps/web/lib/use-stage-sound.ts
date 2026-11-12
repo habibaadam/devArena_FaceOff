@@ -42,7 +42,8 @@ export function useStageSound(): StageSound {
   const audio = useRef<StageAudio | null>(null);
   const settingsRef = useRef(settings);
   const enabledRef = useRef(false);
-  const limiter = useRef(createRateLimiter(RATE_LIMITS_MS));
+  const limiter = useRef<ReturnType<typeof createRateLimiter> | null>(null);
+  limiter.current ??= createRateLimiter(RATE_LIMITS_MS);
 
   const update = useCallback((patch: Partial<SoundSettings>) => {
     const next = { ...settingsRef.current, ...patch };
@@ -93,9 +94,20 @@ export function useStageSound(): StageSound {
     [update],
   );
 
+  // Muting also stops the sequencer, so no scheduler or nodes run while silent.
+  const setMuted = useCallback(
+    (muted: boolean) => {
+      update({ muted });
+      if (!enabledRef.current) return;
+      if (muted) audio.current?.stopMusic(0.15);
+      else if (settingsRef.current.musicOn) audio.current?.startMusic();
+    },
+    [update],
+  );
+
   const play = useCallback((event: SoundEvent, opts?: { size?: 0 | 1 | 2 }) => {
     if (!enabledRef.current || settingsRef.current.muted) return;
-    if (!limiter.current(event, performance.now())) return;
+    if (!limiter.current?.(event, performance.now())) return;
     audio.current?.play(event, opts);
   }, []);
 
@@ -103,7 +115,7 @@ export function useStageSound(): StageSound {
     enabled,
     settings,
     enable,
-    setMuted: useCallback((muted: boolean) => update({ muted }), [update]),
+    setMuted,
     setMaster: useCallback((master: number) => update({ master }), [update]),
     setMusicOn,
     play,
