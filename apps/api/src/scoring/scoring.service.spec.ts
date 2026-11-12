@@ -33,6 +33,7 @@ function build(state: RoundState) {
     scored: jest.fn().mockImplementation(() => order.push('scored')),
     joined: jest.fn(),
     started: jest.fn(),
+    unpublished: jest.fn(),
   };
   const service = new ScoringService(prisma, leaderboard, stage as unknown as StageActivity);
   return { service, stage, upsert, order };

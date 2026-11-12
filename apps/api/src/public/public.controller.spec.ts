@@ -93,6 +93,26 @@ describe('PublicController.stream', () => {
     expect(bus.hasSubscribers('comp-1')).toBe(false);
   });
 
+  it('completes and frees its slot when the competition is unpublished or the API shuts down', async () => {
+    const { controller, limiter, bus } = setup();
+    const done: string[] = [];
+
+    (await controller.stream('face-off', '1.1.1.1')).subscribe({ complete: () => done.push('closed') });
+    (await controller.stream('face-off', '1.1.1.1')).subscribe({ complete: () => done.push('shutdown') });
+    bus.close('other');
+    expect(limiter.open('1.1.1.1')).toBe(2);
+
+    bus.close('comp-1');
+    expect(done).toEqual(['closed', 'shutdown']);
+    expect(limiter.open('1.1.1.1')).toBe(0);
+    expect(bus.hasSubscribers('comp-1')).toBe(false);
+
+    (await controller.stream('face-off', '1.1.1.1')).subscribe({ complete: () => done.push('destroy') });
+    bus.onModuleDestroy();
+    expect(done).toContain('destroy');
+    expect(limiter.open('1.1.1.1')).toBe(0);
+  });
+
   it('frees the slot when the client leaves before the stream is subscribed', async () => {
     const { controller, limiter } = setup();
     const abort = new AbortController();

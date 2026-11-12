@@ -45,6 +45,11 @@ export class StageActivity {
     );
   }
 
+  /// Ends the competition's open streams; the clients then get a 404 on reconnect.
+  unpublished(competitionId: string): void {
+    this.bus.close(competitionId);
+  }
+
   private announce(competitionId: string, build: () => Promise<StageItem | null>): void {
     if (!this.bus.hasSubscribers(competitionId)) return;
 

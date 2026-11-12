@@ -118,6 +118,10 @@ export class CompetitionsService {
       }),
     ]);
 
+    if (dto.publicStandings === false || updated.state === CompetitionState.DRAFT) {
+      this.stageActivity.unpublished(id);
+    }
+
     // The transition *into* REGISTRATION, not merely a save that happens to
     // carry that state. An organizer editing the name of a competition already
     // open for registration sends `state: 'REGISTRATION'` with every PATCH, and

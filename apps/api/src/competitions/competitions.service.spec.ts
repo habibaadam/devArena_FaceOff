@@ -7,7 +7,7 @@ import type { TeamsService } from '../teams/teams.service';
 import type { StageActivity } from '../public/stage-activity';
 
 const stageStub = () =>
-  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn(), unpublished: jest.fn() }) as unknown as StageActivity;
 
 /// CompetitionsService announces to the whole platform when a competition opens
 /// for registration. None of the delete tests touch that path, so a stub is
@@ -362,5 +362,46 @@ describe('CompetitionsService — deleting a competition', () => {
     await service.remove('c1');
 
     expect(competition.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
+  });
+});
+
+describe('CompetitionsService.update — closing the audience stream', () => {
+  function build(stored: CompetitionState, saved: CompetitionState) {
+    const prisma = {
+      competition: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'c1', name: 'S1', state: stored }),
+        update: jest.fn().mockResolvedValue({ id: 'c1', name: 'S1', state: saved }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      $transaction: jest
+        .fn()
+        .mockImplementation((writes: Promise<unknown>[]) => Promise.all(writes)),
+    } as unknown as PrismaService;
+    const stage = stageStub();
+    const service = new CompetitionsService(
+      prisma,
+      { notifyAllUsers: jest.fn().mockResolvedValue(0) } as unknown as NotificationsService,
+      makeTeams(),
+      stage,
+    );
+    return { service, unpublished: stage.unpublished as jest.Mock };
+  }
+
+  it('closes the streams when public standings are turned off', async () => {
+    const { service, unpublished } = build(CompetitionState.LIVE, CompetitionState.LIVE);
+    await service.update('c1', { publicStandings: false });
+    expect(unpublished).toHaveBeenCalledWith('c1');
+  });
+
+  it('closes the streams when the competition goes back to DRAFT', async () => {
+    const { service, unpublished } = build(CompetitionState.REGISTRATION, CompetitionState.DRAFT);
+    await service.update('c1', { state: CompetitionState.DRAFT });
+    expect(unpublished).toHaveBeenCalledWith('c1');
+  });
+
+  it('leaves the streams alone on an ordinary save', async () => {
+    const { service, unpublished } = build(CompetitionState.LIVE, CompetitionState.LIVE);
+    await service.update('c1', { name: 'Renamed', publicStandings: true });
+    expect(unpublished).not.toHaveBeenCalled();
   });
 });

@@ -83,4 +83,26 @@ describe('StageBus', () => {
     expect(event.item).not.toHaveProperty('points');
     expect(event.item).not.toHaveProperty('challenge');
   });
+
+  it('ends the streams of a closed competition only', () => {
+    const bus = new StageBus();
+    const done: string[] = [];
+    bus.closing('A').subscribe({ next: () => done.push('A'), complete: () => done.push('A-complete') });
+    bus.closing('B').subscribe(() => done.push('B'));
+
+    bus.close('A');
+
+    expect(done).toEqual(['A', 'A-complete']);
+  });
+
+  it('ends every stream on shutdown', () => {
+    const bus = new StageBus();
+    const done: string[] = [];
+    bus.closing('A').subscribe(() => done.push('A'));
+    bus.closing('B').subscribe(() => done.push('B'));
+
+    bus.onModuleDestroy();
+
+    expect(done).toEqual(['A', 'B']);
+  });
 });
