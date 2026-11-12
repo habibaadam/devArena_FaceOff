@@ -34,6 +34,7 @@ import {
 } from '@/lib/stage-glue';
 import type { Moment } from '@/lib/stage-model';
 import { useStage } from '@/lib/use-stage';
+import { useStageSound } from '@/lib/use-stage-sound';
 
 const PULSE_CAP = 20;
 
@@ -86,6 +87,7 @@ async function toggleFullscreen() {
 function Display({ slug }: { slug: string }) {
   const stage = useStage(slug);
   const reduceMotion = useReducedMotion();
+  const sound = useStageSound();
 
   const [{ director, spotIndex }, dispatch] = useReducer(reduce, null, () => ({
     director: initialDirector(Date.now()),
@@ -228,6 +230,14 @@ function Display({ slug }: { slug: string }) {
         onPin={pin}
         onNext={next}
         onGoTo={jump}
+        sound={{
+          enabled: sound.enabled,
+          muted: sound.settings.muted,
+          master: sound.settings.master,
+          onEnable: sound.enable,
+          onToggleMute: () => sound.setMuted(!sound.settings.muted),
+          onMaster: sound.setMaster,
+        }}
       />
 
       <section className="relative min-h-0 flex-1">
