@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   publicApi,
   publicApiBase,
+  type HistoryPayload,
+  type HistoryPoint,
   type LivePayload,
   type Spotlight,
   type SpotlightPayload,
@@ -31,6 +33,7 @@ import {
 export const POLL_FAST_MS = 4000;
 export const POLL_SAFETY_MS = 15000;
 const SPOTLIGHT_MS = 15000;
+const HISTORY_MS = 15000;
 const FRESH_CAP = 30;
 
 export interface StageState {
@@ -43,10 +46,13 @@ export interface StageState {
   error: boolean;
   /// Activity first seen after the initial events load, oldest first, all kinds.
   fresh: StageItem[];
+  /// Per-minute team scores, oldest first. Empty until loaded or if the fetch fails.
+  history: HistoryPoint[];
 }
 
 const NO_TEAMS: TeamRow[] = [];
 const NO_SPOTLIGHTS: Spotlight[] = [];
+const NO_HISTORY: HistoryPoint[] = [];
 
 export function useStage(slug: string): StageState {
   const queryClient = useQueryClient();
@@ -96,6 +102,16 @@ export function useStage(slug: string): StageState {
     ...poll,
   });
 
+  // Decoration only: its failure is deliberately left out of `error`.
+  const history = useQuery({
+    queryKey: ['public-history', slug],
+    queryFn: ({ signal }) => publicApi<HistoryPayload>(`/competitions/${slug}/history`, signal),
+    refetchInterval: HISTORY_MS,
+    ...poll,
+    // Unlike the other polls, hidden tabs pause this one.
+    refetchIntervalInBackground: false,
+  });
+
   // Declared before the effects that read `seen`, so on a slug change it runs first.
   useEffect(() => {
     seen.current = new Set();
@@ -132,6 +148,11 @@ export function useStage(slug: string): StageState {
 
     const refetchStandings = makeTrailingRunner(
       () => void queryClient.invalidateQueries({ queryKey: ['public-standings', slug] }),
+      STREAM_REFETCH_MS,
+      STREAM_REFETCH_GAP_MS,
+    );
+    const refetchHistory = makeTrailingRunner(
+      () => void queryClient.invalidateQueries({ queryKey: ['public-history', slug] }),
       STREAM_REFETCH_MS,
       STREAM_REFETCH_GAP_MS,
     );
@@ -184,6 +205,7 @@ export function useStage(slug: string): StageState {
         addFresh([item], false);
 
         refetchStandings.run();
+        refetchHistory.run();
         if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
       };
 
@@ -197,6 +219,7 @@ export function useStage(slug: string): StageState {
       clearTimeout(timer);
       watchdog.cancel();
       refetchStandings.cancel();
+      refetchHistory.cancel();
       refetchLive.cancel();
       source?.close();
       setConnection('polling');
@@ -223,5 +246,6 @@ export function useStage(slug: string): StageState {
     connection,
     error: stageError(live.isError, live.data !== undefined, live.error?.message),
     fresh,
+    history: history.data?.points ?? NO_HISTORY,
   };
 }

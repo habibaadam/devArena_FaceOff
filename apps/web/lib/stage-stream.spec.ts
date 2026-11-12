@@ -299,6 +299,9 @@ describe('stageError', () => {
 
   it('keeps the stage through a transient failure', () => {
     expect(stageError(true, true, '429')).toBe(false);
+    // useStage feeds stageError the live query only, so a failing history fetch
+    // (a 500 on an endpoint with no data yet) never reaches it.
+    expect(stageError(false, false, '500')).toBe(false);
     expect(stageError(true, true, 'Failed to fetch')).toBe(false);
   });
 

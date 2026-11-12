@@ -114,3 +114,12 @@ export interface StageEventsPayload {
   events: StageItem[];
   cursor: string | null;
 }
+
+export interface HistoryPoint {
+  at: string;
+  scores: Record<string, number>;
+}
+
+export interface HistoryPayload {
+  points: HistoryPoint[];
+}
