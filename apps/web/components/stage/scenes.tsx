@@ -65,13 +65,23 @@ export function StandingsScene({
   history,
   now,
   flashTeamId,
+  flashKey,
 }: {
   teams: TeamRow[];
   history: HistoryPoint[];
   now: number;
   flashTeamId?: string | null;
+  flashKey?: number;
 }) {
-  return <MomentumBoard teams={teams} history={history} now={now} flashTeamId={flashTeamId} />;
+  return (
+    <MomentumBoard
+      teams={teams}
+      history={history}
+      now={now}
+      flashTeamId={flashTeamId}
+      flashKey={flashKey}
+    />
+  );
 }
 
 export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: TeamRow[] }) {
