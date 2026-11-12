@@ -45,11 +45,13 @@ export function BrandMark({
   showWordmark = true,
   className,
   priority = false,
+  wordmarkClassName = 'text-sm font-semibold tracking-tight',
 }: {
   size?: number;
   showWordmark?: boolean;
   className?: string;
   priority?: boolean;
+  wordmarkClassName?: string;
 }) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
@@ -66,7 +68,7 @@ export function BrandMark({
       {showWordmark && (
         // Body stack at text-sm, not font-display: the display face sits on a
         // different baseline from the nav links beside it.
-        <span className="text-sm font-semibold tracking-tight">devArena</span>
+        <span className={wordmarkClassName}>devArena</span>
       )}
     </span>
   );
