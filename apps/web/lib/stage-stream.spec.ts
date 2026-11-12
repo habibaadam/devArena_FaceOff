@@ -4,6 +4,7 @@ import {
   nextMoments,
   nextReconnectMs,
   parseStreamMessage,
+  partitionFresh,
   streamUrl,
 } from './stage-stream';
 
@@ -144,5 +145,33 @@ describe('makeTrailingRunner', () => {
     r.run();
     jest.advanceTimersByTime(750);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('partitionFresh', () => {
+  const at = (id: string): StageItem => ({ ...item, id });
+
+  it('returns nothing on the initial load but marks every id seen', () => {
+    const seen = new Set<string>();
+    expect(partitionFresh(seen, [at('a'), at('b')], true)).toEqual([]);
+    expect([...seen]).toEqual(['a', 'b']);
+  });
+
+  it('returns only the items not seen before on a later batch', () => {
+    const seen = new Set<string>(['a']);
+    expect(partitionFresh(seen, [at('a'), at('b')], false).map((i) => i.id)).toEqual(['b']);
+    expect(seen.has('b')).toBe(true);
+  });
+
+  it('never returns the same id twice (stream, then poll)', () => {
+    const seen = new Set<string>();
+    expect(partitionFresh(seen, [at('x')], false).map((i) => i.id)).toEqual(['x']);
+    expect(partitionFresh(seen, [at('x'), at('y')], false).map((i) => i.id)).toEqual(['y']);
+  });
+
+  it('keeps input order and dedupes within one batch', () => {
+    const seen = new Set<string>();
+    const out = partitionFresh(seen, [at('c'), at('a'), at('c'), at('b')], false);
+    expect(out.map((i) => i.id)).toEqual(['c', 'a', 'b']);
   });
 });

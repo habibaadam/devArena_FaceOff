@@ -1,4 +1,5 @@
 import type { ArenaPulse } from './arena-pulses';
+import { DWELL_MS, type DirectorState } from './director';
 import type { StageItem, TeamRow } from './public-api';
 import type { Moment } from './stage-model';
 import type { Matchup } from './types';
@@ -100,4 +101,22 @@ export function unpairedTeams(matchups: Matchup[], teams: TeamRow[]): TeamRow[] 
 
 export function toArenaTeams(teams: TeamRow[]): MockTeam[] {
   return teams.map((t) => ({ id: t.teamId, name: t.name, score: t.finalScore }));
+}
+
+export function dwellProgress(state: DirectorState, now: number): number {
+  if (state.pinned !== null) return 1;
+  return Math.min(1, Math.max(0, (now - state.since) / DWELL_MS[state.scene]));
+}
+
+export type KeyAction = 'pin' | 'next' | 'fullscreen';
+
+export function keyAction(
+  key: string,
+  mods: { meta: boolean; ctrl: boolean; alt: boolean },
+): KeyAction | null {
+  if (mods.meta || mods.ctrl || mods.alt) return null;
+  if (key === ' ') return 'pin';
+  if (key === 'ArrowRight') return 'next';
+  if (key === 'f' || key === 'F') return 'fullscreen';
+  return null;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   publicApi,
@@ -20,12 +20,14 @@ import {
   nextMoments,
   nextReconnectMs,
   parseStreamMessage,
+  partitionFresh,
   streamUrl,
 } from './stage-stream';
 
 export const POLL_FAST_MS = 4000;
 export const POLL_SAFETY_MS = 15000;
 const SPOTLIGHT_MS = 15000;
+const FRESH_CAP = 30;
 
 export interface StageState {
   live: LivePayload | undefined;
@@ -36,6 +38,9 @@ export interface StageState {
   spotlights: Spotlight[];
   moments: { seq: number; list: Moment[] };
   connection: 'live' | 'polling';
+  error: boolean;
+  /// Activity first seen after the initial events load, oldest first, all kinds.
+  fresh: StageItem[];
 }
 
 const NO_TEAMS: TeamRow[] = [];
@@ -47,6 +52,10 @@ export function useStage(slug: string): StageState {
   const [feed, setFeed] = useState<StageItem[]>([]);
   const [presence, setPresence] = useState<StageItem[]>([]);
   const [moments, setMoments] = useState<StageState['moments']>({ seq: 0, list: [] });
+  const [fresh, setFresh] = useState<StageItem[]>([]);
+
+  const seen = useRef<Set<string>>(new Set());
+  const initialLoaded = useRef(false);
 
   const prevTeams = useRef<TeamRow[]>([]);
   const pendingItem = useRef<StageItem | null>(null);
@@ -85,14 +94,29 @@ export function useStage(slug: string): StageState {
     ...poll,
   });
 
+  // Declared before the effects that read `seen`, so on a slug change it runs first.
+  useEffect(() => {
+    seen.current = new Set();
+    initialLoaded.current = false;
+    setFresh([]);
+  }, [slug]);
+
+  const addFresh = useCallback((incoming: StageItem[]) => {
+    const items = partitionFresh(seen.current, incoming, !initialLoaded.current);
+    if (items.length > 0) setFresh((f) => [...f, ...items].slice(-FRESH_CAP));
+  }, []);
+
   // Seeds the feed and folds in later polls; mergeFeed dedupes by id, so the
   // stream and the poll never double-count.
   useEffect(() => {
     const incoming = events.data?.events;
     if (!incoming) return;
+    // The payload is newest first; `fresh` is oldest first.
+    addFresh([...incoming].sort((a, b) => a.at.localeCompare(b.at)));
+    initialLoaded.current = true;
     setFeed((f) => mergeFeed(f, incoming));
     setPresence((p) => mergePresence(p, incoming));
-  }, [events.data]);
+  }, [events.data, addFresh]);
 
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
@@ -128,6 +152,7 @@ export function useStage(slug: string): StageState {
         pendingItem.current = item;
         setFeed((f) => mergeFeed(f, [item]));
         setPresence((p) => mergePresence(p, [item]));
+        addFresh([item]);
 
         refetchStandings.run();
         if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
@@ -155,7 +180,7 @@ export function useStage(slug: string): StageState {
       source?.close();
       setConnection('polling');
     };
-  }, [slug, queryClient]);
+  }, [slug, queryClient, addFresh]);
 
   useEffect(() => {
     const next = standings.data?.teams;
@@ -177,5 +202,7 @@ export function useStage(slug: string): StageState {
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
     moments,
     connection,
+    error: live.isError,
+    fresh,
   };
 }
