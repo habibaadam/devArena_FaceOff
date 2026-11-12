@@ -1,7 +1,6 @@
 'use client';
 
 import { useReducedMotion } from 'framer-motion';
-import { ArenaView } from '@/components/arena';
 import { MatchupCard, NoMatchup } from '@/components/matchup-card';
 import { Avatar } from '@/components/ui/avatar';
 import type { ArenaPulse } from '@/lib/arena-pulses';
@@ -9,6 +8,7 @@ import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-a
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
 import type { Matchup } from '@/lib/types';
 import { MomentumBoard } from './momentum-board';
+import { RaceTrack } from './race-track';
 import { SpotlightCard } from './spotlight-card';
 
 const FEED_SHOWN = 5;
@@ -28,13 +28,12 @@ export function ArenaScene({
   const lines = feed.slice(0, FEED_SHOWN);
 
   return (
-    <div className="grid h-full w-full gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] xl:gap-8">
-      <div className="min-h-[50vh] min-w-0">
-        <ArenaView
+    <div className="grid h-full w-full gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="min-h-0 min-w-0">
+        <RaceTrack
           teams={toArenaTeams(teams)}
           label={label}
           reduceMotion={reduceMotion}
-          clock={null}
           pulses={pulses}
         />
       </div>
