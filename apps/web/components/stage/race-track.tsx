@@ -30,14 +30,15 @@ const BANNER_MS = 5000;
 const EASE = 1.2;
 /// Smallest standings rise worth a flare, as a score fraction (0.05 percentage points).
 const GAIN_MIN = 0.0005;
-/// Height the gain label rises over its life, in SVG units.
 /// Headline while nobody leads clearly (no points yet, or a tie for first).
 const IDLE_HEADLINE = 'WAITING FOR POINTS';
+/// Height the gain label rises over its life, in SVG units.
 const GAIN_RISE = 20;
-/// Vertical offset per concurrent gain label on one team, and the most that stack.
-const GAIN_STACK_STEP = 24;
-const GAIN_STACK_MAX = 2;
 const GAIN_FONT = 22;
+/// Vertical offset per stacked gain label: a full label height plus its rise, so a new one
+/// starts clear of the one above. At most GAIN_STACK_MAX offsets are used.
+const GAIN_STACK_STEP = GAIN_FONT + GAIN_RISE;
+const GAIN_STACK_MAX = 2;
 /// Duration of the ring pulse on a marker, in seconds.
 const GAIN_RING_S = 0.8;
 const COL_W = 256;
@@ -50,6 +51,12 @@ interface GainFlare {
   teamId: string;
   text: string;
   slot: number;
+}
+
+/// The lowest stack slot no live label on the team uses; the top slot is reused when all are taken.
+function freeSlot(taken: number[]): number {
+  for (let slot = 0; slot < GAIN_STACK_MAX; slot++) if (!taken.includes(slot)) return slot;
+  return GAIN_STACK_MAX;
 }
 
 interface Run {
@@ -119,7 +126,7 @@ export function RaceTrack({
       const before = prev.get(t.id);
       if (before === undefined || t.score - before < GAIN_MIN - 1e-9) continue;
       rises.push({ id: `${t.id}-${gainSeq.current++}`, teamId: t.id, text: formatGain(t.score - before),
-        slot: Math.min(GAIN_STACK_MAX, gains.filter((g) => g.teamId === t.id).length),
+        slot: freeSlot(gains.filter((g) => g.teamId === t.id).map((g) => g.slot)),
       });
     }
     if (rises.length === 0) return;
