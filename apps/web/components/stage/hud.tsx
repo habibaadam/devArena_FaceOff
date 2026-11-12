@@ -97,8 +97,8 @@ function Connection({ connection }: { connection: 'live' | 'polling' }) {
 
 const SWATCH = {
   working: 'bg-[var(--stage-signal)]',
-  finished: 'bg-[var(--stage-field)]',
-  notStarted: 'bg-line-bright',
+  finished: 'bg-[var(--stage-bar-finished)]',
+  notStarted: 'bg-[var(--stage-bar-idle)]',
 } as const;
 
 function FieldBar({ field }: { field: NonNullable<LivePayload['field']> }) {
@@ -106,17 +106,17 @@ function FieldBar({ field }: { field: NonNullable<LivePayload['field']> }) {
   const legend = (key: keyof typeof SWATCH, value: number, label: string) => (
     <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
       <span aria-hidden className={cn('size-2 self-center rounded-sm xl:size-2.5', SWATCH[key])} />
-      <span className="font-display text-sm font-bold tabular-nums text-ink xl:text-xl">{value}</span>
+      <span className="font-display text-sm font-bold tabular-nums text-ink xl:text-base">{value}</span>
       {label}
     </span>
   );
 
   return (
-    <div className="grid gap-2 xl:gap-2.5">
+    <div className="grid gap-2 xl:gap-1.5">
       <div
         role="img"
         aria-label={`${field.enrolled} competing: ${field.working} working, ${field.finished} finished, ${field.notStarted} not started`}
-        className="flex h-2 gap-0.5 overflow-hidden bg-surface-3 xl:h-2.5"
+        className="flex h-2 gap-1 overflow-hidden"
       >
         {(['working', 'finished', 'notStarted'] as const).map((k) =>
           seg[k] > 0 ? (
@@ -124,7 +124,7 @@ function FieldBar({ field }: { field: NonNullable<LivePayload['field']> }) {
           ) : null,
         )}
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 font-sans text-xs text-ink-dim xl:text-base">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 font-sans text-xs leading-5 text-ink-dim xl:text-sm">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {legend('working', field.working, 'working')}
           {legend('finished', field.finished, 'finished')}
@@ -141,19 +141,19 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
   const upcoming = round ? null : nextRound(live?.rounds ?? [], null);
 
   return (
-    <div className="stage-chamfer flex w-full max-w-full bg-surface-1 sm:w-[30rem] xl:w-[44rem]">
-      <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-l-4 border-[var(--stage-signal)] bg-surface-2 px-1.5 py-3 xl:w-28 xl:border-l-[6px]">
+    <div className="stage-chamfer flex w-full max-w-full bg-surface-1 sm:w-[30rem] xl:w-[36rem] 2xl:w-[44rem]">
+      <div className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden border-l-4 border-[var(--stage-signal)] bg-surface-2 px-1 py-3 xl:w-24 xl:py-2 xl:border-l-[6px]">
         <Mark />
-        <span className="max-w-full break-all text-center font-display text-[11px] font-extrabold leading-none tracking-wide text-ink xl:text-lg">
+        <span className="max-w-full whitespace-nowrap break-normal text-center font-display text-[10px] font-extrabold leading-none tracking-wide text-ink xl:text-base">
           devArena
         </span>
       </div>
-      <div className="grid min-w-0 flex-1 content-center gap-2 px-4 py-3 xl:gap-3 xl:px-6 xl:py-4">
-        <div className="min-w-0 break-words font-sans text-xs font-semibold text-ink-dim xl:text-lg">
+      <div className="grid min-w-0 flex-1 content-center gap-2 px-4 py-3 xl:gap-2 xl:px-5 xl:py-3">
+        <div className="min-w-0 break-words font-sans text-xs font-semibold text-ink-dim xl:text-base xl:leading-5">
           {live?.competition.name ?? '-'}
         </div>
         <div className="flex items-center justify-between gap-4">
-          <h1 className="min-w-0 break-words font-display text-xl font-extrabold uppercase leading-none text-ink xl:text-5xl">
+          <h1 className="min-w-0 break-words font-display text-xl font-extrabold uppercase leading-none text-ink xl:text-3xl">
             {round ? round.name : 'No round running'}
           </h1>
           <Connection connection={connection} />
@@ -223,14 +223,20 @@ function ShortcutsButton({ className }: { className: string }) {
   return (
     <div
       ref={root}
-      className="relative"
+      className="relative max-sm:static"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setClick(false);
+      }}
     >
       <button
         ref={button}
         type="button"
-        onClick={() => setClick((c) => !c)}
+        onClick={(e) => {
+          releaseAfterPointer(e);
+          setClick((c) => !c);
+        }}
         onFocus={(e) => setFocus(e.currentTarget.matches(':focus-visible'))}
         onBlur={() => setFocus(false)}
         aria-label="Keyboard shortcuts"
@@ -245,7 +251,7 @@ function ShortcutsButton({ className }: { className: string }) {
         role="group"
         aria-label="Keyboard shortcuts"
         hidden={!open}
-        className="stage-chamfer absolute right-0 top-full z-20 mt-2 w-60 bg-surface-2 p-4 font-sans text-sm text-ink max-sm:left-0 max-sm:right-auto xl:w-72 xl:text-base"
+        className="stage-chamfer absolute right-0 top-full z-40 mt-2 w-60 bg-surface-2 p-4 font-sans text-sm text-ink max-sm:left-0 max-sm:right-0 max-sm:w-auto xl:w-72 xl:text-base"
       >
         <ul className="grid gap-2">
           {SHORTCUTS.map(([key, what]) => (
@@ -267,8 +273,8 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
   );
 
   return (
-    <div className="grid justify-items-end gap-3 max-sm:w-full max-sm:justify-items-start xl:gap-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:justify-start xl:gap-x-5">
+    <div className="relative grid justify-items-end gap-3 max-sm:w-full max-sm:justify-items-start xl:min-w-0 xl:flex-1 xl:gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:justify-start xl:justify-end xl:gap-x-5">
         <div role="group" aria-label="Scenes" className="flex flex-wrap items-center gap-1.5 xl:gap-2">
           {SCENES.map((s) => {
             const ok = sceneAvailable(s, available);
@@ -285,7 +291,7 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
                 aria-current={active ? 'step' : undefined}
                 title={ok ? `Show ${SCENE_NAME[s]} now` : `${SCENE_NAME[s]}: ${UNAVAILABLE_HINT[s]}`}
                 className={cn(
-                  'stage-chamfer relative inline-flex min-h-8 items-center px-3.5 font-display text-sm font-bold uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-bright xl:min-h-11 xl:px-5 xl:text-xl',
+                  'stage-chamfer relative inline-flex min-h-8 items-center px-3.5 font-display text-sm font-bold uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-bright xl:min-h-10 xl:px-4 xl:text-lg',
                   active
                     ? 'bg-surface-3 text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-[var(--stage-signal)]'
                     : 'bg-surface-1 text-ink-dim hover:text-ink',
@@ -353,7 +359,7 @@ export function Hud({
   connection: 'live' | 'polling';
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pb-4 pt-3 xl:gap-x-10 xl:px-10 xl:pb-6 xl:pt-5">
+    <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pb-4 pt-3 xl:gap-x-8 xl:px-10 xl:pb-5 xl:pt-4">
       <Bug live={live} connection={connection} />
       <Strip {...controls} />
     </header>
