@@ -7,6 +7,7 @@ import {
   STEPS_PER_BAR,
   createRateLimiter,
   duckLevel,
+  eventDuck,
   gainSize,
   layerLevels,
   parseSettings,
@@ -21,9 +22,35 @@ describe('constants', () => {
     expect(MUSIC_BPM).toBe(104);
     expect(MUSIC_BARS).toBe(8);
     expect(STEPS_PER_BAR).toBe(16);
-    expect(EVENT_SOUNDS.clock).toEqual({ len: 3, duck: 0.6 });
-    expect(EVENT_SOUNDS.join).toEqual({ len: 0.12, duck: 0.9 });
-    expect(EVENT_SOUNDS.start).toEqual({ len: 2.1, duck: 0.5 });
+  });
+});
+
+describe('EVENT_SOUNDS', () => {
+  it('matches the Cinematic Arena table', () => {
+    expect(EVENT_SOUNDS).toEqual({
+      join: { len: 0.12, duck: 0.85 },
+      score: { len: [0.35, 0.6, 1.1], duck: [0.85, 0.7, 0.5] },
+      overtake: { len: 0.8, duck: 0.55 },
+      lead: { len: 2.6, duck: 0.35 },
+      sting: { len: 1.2, duck: 0.35 },
+      scene: { len: 0.25, duck: 0.82 },
+      start: { len: 2.2, duck: 0.45 },
+      finish: { len: 1.9, duck: 0.4 },
+      clock: { len: 2.8, duck: 0.6 },
+    });
+  });
+});
+
+describe('eventDuck', () => {
+  it('resolves score per size', () => {
+    expect(eventDuck('score', 0)).toEqual({ len: 0.35, duck: 0.85 });
+    expect(eventDuck('score', 1)).toEqual({ len: 0.6, duck: 0.7 });
+    expect(eventDuck('score', 2)).toEqual({ len: 1.1, duck: 0.5 });
+  });
+
+  it('ignores size for a scalar event', () => {
+    expect(eventDuck('lead', 0)).toEqual({ len: 2.6, duck: 0.35 });
+    expect(eventDuck('lead', 2)).toEqual({ len: 2.6, duck: 0.35 });
   });
 });
 
