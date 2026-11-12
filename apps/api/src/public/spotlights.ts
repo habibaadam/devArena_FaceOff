@@ -90,7 +90,7 @@ export function buildSpotlights(rows: SpotRow[], now: Date): Spotlight[] {
       who: streak[0].userName,
       team: streak[0].teamName,
       headline: `${streak.length} solves`,
-      detail: `in ${minutes} minutes`,
+      detail: `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
     });
   }
 

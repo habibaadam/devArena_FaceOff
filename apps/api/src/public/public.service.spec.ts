@@ -20,13 +20,19 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 function makeService(rows: unknown[], competition: unknown = COMPETITION) {
   const scoreFindMany = jest.fn().mockResolvedValue(rows);
+  const competitionFindFirst = jest.fn().mockResolvedValue(competition);
   const prisma = {
-    competition: { findFirst: jest.fn().mockResolvedValue(competition) },
+    competition: { findFirst: competitionFindFirst },
     scoreEvent: { findMany: scoreFindMany },
     challenge: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', title: 'Two Sum' }]) },
   } as unknown as PrismaService;
   const service = new PublicService(prisma, {} as LeaderboardService, {} as MatchupsService);
-  return { service, scoreFindMany, challengeFindMany: prisma.challenge.findMany as jest.Mock };
+  return {
+    service,
+    scoreFindMany,
+    competitionFindFirst,
+    challengeFindMany: prisma.challenge.findMany as jest.Mock,
+  };
 }
 
 describe('PublicService.events', () => {
@@ -159,9 +165,22 @@ describe('PublicService.spotlights', () => {
   });
 
   it('still 404s a non-public slug while another is cached', async () => {
-    const { service } = makeService([solve()]);
+    const { service, competitionFindFirst } = makeService([solve()]);
     await service.spotlights('face-off');
-    (service as any).prisma.competition.findFirst.mockResolvedValue(null);
+    competitionFindFirst.mockResolvedValue(null);
     await expect(service.spotlights('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('keeps a separate cache entry per competition', async () => {
+    const { service, scoreFindMany, competitionFindFirst } = makeService([solve()]);
+    await service.spotlights('face-off');
+
+    competitionFindFirst.mockResolvedValue({ ...COMPETITION, id: 'comp-2', slug: 'rematch' });
+    scoreFindMany.mockResolvedValue([solve({ user: { profile: { displayName: 'Kofi' } } })]);
+    const other = await service.spotlights('rematch');
+
+    expect(scoreFindMany).toHaveBeenCalledTimes(2);
+    expect(scoreFindMany.mock.calls[1][0].where.competitionId).toBe('comp-2');
+    expect(other.spotlights[0].who).toBe('Kofi');
   });
 });

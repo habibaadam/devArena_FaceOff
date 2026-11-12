@@ -138,7 +138,7 @@ describe('PublicController throttles', () => {
   const meta = (key: string, handler: keyof PublicController): unknown =>
     Reflect.getMetadata(key, PublicController.prototype[handler]);
 
-  it.each(ROUTES)('%s overrides every named throttler, not just default', (handler, limit) => {
+  it.each(ROUTES)('%s overrides every named throttler, not just default', (handler) => {
     for (const { name } of THROTTLERS) {
       expect({ name, limit: meta(THROTTLER_LIMIT + name!, handler) }).toEqual({
         name,
