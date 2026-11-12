@@ -7,7 +7,7 @@ import { SUBMIT_GRACE_MS } from './round-state';
 import type { StageActivity } from '../public/stage-activity';
 
 const stageStub = () =>
-  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn(), unpublished: jest.fn() }) as unknown as StageActivity;
 
 /// RoundsService now fans out ROUND_STARTED / ROUND_ENDED on transition. None
 /// of the tests below exercise `transition`, so a stub that records calls is

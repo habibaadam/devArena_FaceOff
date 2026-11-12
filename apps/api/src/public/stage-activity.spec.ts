@@ -132,4 +132,28 @@ describe('StageActivity', () => {
     expect(event.item).not.toHaveProperty('points');
     expect(event.item).not.toHaveProperty('challenge');
   });
+
+  it('swallows a builder that throws synchronously, without publishing', async () => {
+    const { activity, bus, publish } = setup({
+      presence: jest.fn().mockImplementation(() => {
+        throw new Error('boom');
+      }),
+    });
+    bus.stream('comp-1').subscribe();
+
+    expect(() => activity.joined('comp-1', 'user-1', 'participant-1')).not.toThrow();
+    await flush();
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(Logger.prototype.warn).toHaveBeenCalled();
+  });
+
+  it('closes the competition\'s streams when it is unpublished', () => {
+    const { activity, bus } = setup();
+    const close = jest.spyOn(bus, 'close');
+
+    activity.unpublished('comp-1');
+
+    expect(close).toHaveBeenCalledWith('comp-1');
+  });
 });

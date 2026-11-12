@@ -12,7 +12,7 @@ import {
   type MessageEvent,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { finalize, map, merge, timer, type Observable } from 'rxjs';
+import { finalize, map, merge, takeUntil, timer, type Observable } from 'rxjs';
 import { Public } from '../common/decorators/public.decorator';
 import { ACCOUNT_THROTTLER } from '../common/guards/user-throttler.guard';
 import { PublicService } from './public.service';
@@ -111,6 +111,7 @@ export class PublicController {
 
     return merge(this.bus.stream(competition.id), heartbeat).pipe(
       map((data) => ({ data })),
+      takeUntil(this.bus.closing(competition.id)),
       finalize(release),
     );
   }

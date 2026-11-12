@@ -7,7 +7,7 @@ import type { NotificationsService } from '../notifications/notifications.servic
 import type { StageActivity } from '../public/stage-activity';
 
 const stageStub = () =>
-  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn(), unpublished: jest.fn() }) as unknown as StageActivity;
 
 /// `previewForOrganizer` is the read behind the organizer's "see what
 /// participants see" screen. Two properties matter more than the shape of the

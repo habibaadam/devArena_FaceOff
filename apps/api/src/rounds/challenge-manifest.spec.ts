@@ -6,7 +6,7 @@ import type { StageActivity } from '../public/stage-activity';
 import { durationForSegment } from './challenge-counts';
 
 const stageStub = () =>
-  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn() }) as unknown as StageActivity;
+  ({ scored: jest.fn(), joined: jest.fn(), started: jest.fn(), unpublished: jest.fn() }) as unknown as StageActivity;
 
 /// `challengeIdsForParticipant` is what the round hub lists and what each
 /// workspace pages through, so the two have to agree about order. They agree
