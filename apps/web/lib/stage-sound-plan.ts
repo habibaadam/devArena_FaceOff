@@ -140,6 +140,8 @@ export const DEFAULT_SETTINGS: Readonly<SoundSettings> = {
 
 const unit = (v: unknown, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+/** The presence tick level used by `join`: the tick setting itself, clamped to 0..1. */
+export const tickLevel = (tick: number): number => unit(tick, DEFAULT_SETTINGS.tick);
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
 
 export function parseSettings(raw: string | null | undefined): SoundSettings {

@@ -1,15 +1,9 @@
-import { joinVolume, midiToFreq, noteVoice } from './stage-sound-voices';
+import { midiToFreq, noteVoice } from './stage-sound-voices';
 
 describe('stage sound voices', () => {
   it('maps midi to frequency', () => {
     expect(midiToFreq(69)).toBeCloseTo(440);
     expect(midiToFreq(81)).toBeCloseTo(880);
-  });
-
-  it('scales the join tick and clamps it', () => {
-    expect(joinVolume(0.35)).toBeCloseTo(0.21);
-    expect(joinVolume(2)).toBeCloseTo(0.6);
-    expect(joinVolume(-1)).toBe(0);
   });
 
   it('builds bass, chord and lead voices with lengths in seconds', () => {

@@ -16,9 +16,6 @@ export interface VoiceShape {
 
 export const midiToFreq = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** The 'join' presence tick is a soft kick whose level follows the tick setting. */
-export const joinVolume = (tick: number) => 0.6 * Math.min(1, Math.max(0, tick));
-
 /** Pitched notes become a voice; drum kinds return null (the engine has dedicated drum voices). */
 export function noteVoice(note: NoteEvent, secondsPerStep: number): VoiceShape | null {
   if (note.midi === undefined) return null;

@@ -3,10 +3,10 @@ import {
   buildNoise, buildReverbImpulse, createToolbox, type ReverbPreset, type Toolbox,
 } from './stage-audio-toolbox';
 import {
-  MUSIC_BPM, MUSIC_BARS, STEPS_PER_BAR, duckLevel, eventDuck, layerLevels, planStep,
+  MUSIC_BPM, MUSIC_BARS, STEPS_PER_BAR, duckLevel, eventDuck, layerLevels, planStep, tickLevel,
   type Layer, type NoteEvent, type SoundEvent, type SoundSettings,
 } from './stage-sound-plan';
-import { joinVolume, noteVoice, type VoiceShape } from './stage-sound-voices';
+import { noteVoice, type VoiceShape } from './stage-sound-voices';
 
 export interface StageAudio {
   enable(): Promise<boolean>;
@@ -413,7 +413,7 @@ export function createStageAudio(): StageAudio | null {
       const size = opts?.size ?? 1;
       const meta = eventDuck(event, size);
       duckFor(t, meta.len, meta.duck);
-      tb.collect(() => events[event](t, { size, lvl: joinVolume(current().tick) }));
+      tb.collect(() => events[event](t, { size, lvl: tickLevel(current().tick) }));
     },
     suspend() {
       ctx?.suspend().catch(() => undefined);
