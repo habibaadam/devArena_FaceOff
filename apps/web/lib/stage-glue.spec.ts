@@ -116,6 +116,13 @@ describe('toast folding', () => {
     expect(toastLabel(t)).toBe('Memory from Team Nexus joined  · +4 more');
     expect(t.until).toBe(1000 + 4 * 300 + TOAST_MS);
   });
+  it('folds an arrival 2 s later and extends the toast', () => {
+    const first = foldPresence(null, join(0), 1000);
+    const next = foldPresence(first, join(1), 3000);
+    expect(next.extra).toBe(1);
+    expect(next.shownAt).toBe(1000);
+    expect(next.until).toBe(3000 + TOAST_MS);
+  });
   it('starts fresh at exactly the fold window', () => {
     const first = foldPresence(null, join(0), 1000);
     const next = foldPresence(first, join(1), 1000 + TOAST_FOLD_MS);
