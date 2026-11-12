@@ -1,10 +1,12 @@
 'use client';
 
 import { motion, useAnimationFrame, useMotionValue, useSpring } from 'framer-motion';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useArenaStandings } from '@/lib/use-arena-standings';
 import { type MockTeam } from '@/lib/use-mock-standings';
 import { dustField } from '@/lib/dust';
+import { orbitRadii, slotFor } from '@/lib/arena-slots';
+import { newPulses, type ArenaPulse } from '@/lib/arena-pulses';
 
 /// The arena: an isometric stadium bowl with the field's teams orbiting it.
 ///
@@ -41,13 +43,12 @@ const RISER = 9;
 // is cast by a light source high above.
 const GROUND = { rx: Math.round(RIM.rx * 1.22), ry: Math.round(RIM.rx * 1.22 * K * 0.62) };
 
-// Orbit radii by rank: the leader circles closest to the floor.
-const ORBITS = [222, 268, 316, 366, 418];
-
-// Where the first node sits, and how far apart the rest are spread so labels
-// never overlap.
+// Where the first node sits. The rest are spread evenly around the ring so
+// labels never overlap.
 const FIRST_ANGLE = 0.35;
-const SPREAD = (Math.PI * 2) / ORBITS.length;
+
+// How long a flare lives on a node.
+const FLARE_MS = 1100;
 
 // Radians per second along a ring. A full lap takes over two minutes; the
 // motion is felt, not watched.
@@ -70,18 +71,45 @@ function drumPath(cx: number, cy: number, rx: number, ry: number, h: number): st
 
 export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
   const { teams, clock, label, reduceMotion } = useArenaStandings();
+  return <ArenaView teams={teams} clock={clock} label={label} reduceMotion={reduceMotion} backdrop={backdrop} />;
+}
+
+export function ArenaView({
+  teams,
+  clock = null,
+  label,
+  reduceMotion,
+  backdrop = false,
+  pulses,
+}: {
+  teams: MockTeam[];
+  clock?: string | null;
+  label: string;
+  reduceMotion: boolean | null;
+  backdrop?: boolean;
+  pulses?: readonly ArenaPulse[];
+}) {
+  const ringCount = Math.max(teams.length, 1);
+  const orbits = useMemo(() => orbitRadii(ringCount), [ringCount]);
+  const spread = (Math.PI * 2) / ringCount;
+
+  // Each pulse flares once; it is dropped again when its flare has played.
+  const seen = useRef(new Set<string>());
+  const [flares, setFlares] = useState<ArenaPulse[]>([]);
+  useEffect(() => {
+    const fresh = newPulses(seen.current, pulses ?? []);
+    if (fresh.length === 0) return;
+    setFlares((cur) => [...cur, ...fresh]);
+    const done = new Set(fresh.map((p) => p.id));
+    setTimeout(() => setFlares((cur) => cur.filter((p) => !done.has(p.id))), FLARE_MS + 100);
+  }, [pulses]);
 
   // A node keeps the spot on its ring where it first appeared, so an overtake
   // glides inward instead of teleporting around the bowl. Real teams arrive
   // with UUIDs, so the slot cannot be looked up from a fixed table.
   const slots = useRef(new Map<string, number>());
   const angleFor = (id: string) => {
-    let slot = slots.current.get(id);
-    if (slot === undefined) {
-      slot = slots.current.size % ORBITS.length;
-      slots.current.set(id, slot);
-    }
-    return FIRST_ANGLE + slot * SPREAD;
+    return FIRST_ANGLE + slotFor(slots.current, id, ringCount) * spread;
   };
 
   return (
@@ -168,7 +196,7 @@ export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
 
         {/* ── Orbits ──────────────────────────────────────────────────── */}
         <g fill="none" stroke="var(--arena-ring)">
-          {ORBITS.map((rx, i) => (
+          {orbits.map((rx, i) => (
             <ellipse
               key={rx}
               cx={CX}
@@ -276,6 +304,8 @@ export function Arena({ backdrop = false }: { backdrop?: boolean } = {}) {
               team={team}
               rank={rank}
               angle={angleFor(team.id)}
+              orbits={orbits}
+              flares={flares.filter((p) => p.teamId === team.id)}
               reduce={reduceMotion}
               hideLabel={backdrop}
             />
@@ -354,16 +384,20 @@ function TeamNode({
   team,
   rank,
   angle: base,
+  orbits,
+  flares,
   reduce,
   hideLabel,
 }: {
   team: MockTeam;
   rank: number;
   angle: number;
+  orbits: number[];
+  flares: ArenaPulse[];
   reduce: boolean | null;
   hideLabel?: boolean;
 }) {
-  const targetRx = ORBITS[Math.min(rank, ORBITS.length - 1)];
+  const targetRx = orbits[Math.min(rank, orbits.length - 1)];
 
   // The radius eases between rings when a team overtakes; the angle keeps
   // drifting underneath, so the move reads as a glide inward, not a jump.
@@ -422,6 +456,46 @@ function TeamNode({
       >
         {label.toUpperCase()}
       </text>
+      {flares.map((p) => (
+        <Flare key={p.id} pulse={p} reduce={reduce} />
+      ))}
     </motion.g>
+  );
+}
+
+/// A one-off burst on a node: a ring and the label rising off it. Only
+/// theme tokens, so it reads in both themes.
+function Flare({ pulse, reduce }: { pulse: ArenaPulse; reduce: boolean | null }) {
+  const colour = pulse.tone === 'score' ? 'var(--color-live)' : 'var(--color-brand-bright)';
+  const seconds = FLARE_MS / 1000;
+  return (
+    <g pointerEvents="none">
+      <motion.ellipse
+        rx={8}
+        ry={8 * K}
+        fill="none"
+        stroke={colour}
+        strokeWidth={1.8}
+        initial={{ scale: reduce ? 2 : 1, opacity: 0.9 }}
+        animate={{ scale: reduce ? 2 : 3.6, opacity: 0 }}
+        transition={{ duration: seconds, ease: 'easeOut' }}
+        style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+      />
+      {!reduce && (
+        <motion.text
+          x={0}
+          textAnchor="middle"
+          fontFamily="var(--font-mono)"
+          fontSize="12"
+          fontWeight="600"
+          fill={colour}
+          initial={{ y: -10, opacity: 1 }}
+          animate={{ y: -34, opacity: 0 }}
+          transition={{ duration: seconds, ease: 'easeOut' }}
+        >
+          {pulse.label}
+        </motion.text>
+      )}
+    </g>
   );
 }
