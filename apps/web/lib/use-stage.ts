@@ -15,12 +15,16 @@ import {
 } from './public-api';
 import { mergeFeed, mergePresence, type Moment } from './stage-model';
 import {
+  STREAM_REFETCH_GAP_MS,
   STREAM_REFETCH_MS,
+  STREAM_STALE_MS,
   makeTrailingRunner,
+  makeWatchdog,
   nextMoments,
   nextReconnectMs,
   parseStreamMessage,
   partitionFresh,
+  stageError,
   streamUrl,
 } from './stage-stream';
 
@@ -83,7 +87,8 @@ export function useStage(slug: string): StageState {
     queryKey: ['public-stage-events', slug],
     queryFn: ({ signal }) =>
       publicApi<StageEventsPayload>(`/competitions/${slug}/events`, signal),
-    refetchInterval: streaming ? false : POLL_FAST_MS,
+    // Keeps polling until a first payload has landed, even while streaming.
+    refetchInterval: (q) => (streaming && q.state.data ? false : POLL_FAST_MS),
     ...poll,
   });
 
@@ -132,22 +137,47 @@ export function useStage(slug: string): StageState {
     const refetchStandings = makeTrailingRunner(
       () => void queryClient.invalidateQueries({ queryKey: ['public-standings', slug] }),
       STREAM_REFETCH_MS,
+      STREAM_REFETCH_GAP_MS,
     );
     const refetchLive = makeTrailingRunner(
       () => void queryClient.invalidateQueries({ queryKey: ['public-live', slug] }),
       STREAM_REFETCH_MS,
+      STREAM_REFETCH_GAP_MS,
     );
+
+    // EventSource does not retry after an HTTP error, and the API answers a
+    // stream over the per-IP cap with a 429, so reconnecting is ours to do.
+    const drop = () => {
+      watchdog.cancel();
+      source?.close();
+      source = null;
+      setConnection('polling');
+      if (cancelled) return;
+      timer = setTimeout(connect, nextReconnectMs(attempt));
+      attempt += 1;
+    };
+    // A half-open connection or a buffering proxy raises no error; the server
+    // pings on connect and every 15s, so silence this long means it is dead.
+    const watchdog = makeWatchdog(drop, STREAM_STALE_MS);
 
     const connect = () => {
       const es = new EventSource(streamUrl(slug, publicApiBase()));
       source = es;
+      let receiving = false;
 
-      es.onopen = () => {
-        attempt = 0;
-        setConnection('live');
-      };
+      es.onopen = () => watchdog.kick();
 
       es.onmessage = (e: MessageEvent<string>) => {
+        watchdog.kick();
+        // Live on the first data, not on open: an open stream may still be silent.
+        if (!receiving) {
+          receiving = true;
+          attempt = 0;
+          setConnection('live');
+          // Covers whatever happened while the events poll was off or the stream was down.
+          void queryClient.invalidateQueries({ queryKey: ['public-stage-events', slug] });
+        }
+
         const msg = parseStreamMessage(e.data);
         if (!msg || msg.type !== 'activity') return;
         const { item } = msg;
@@ -162,16 +192,7 @@ export function useStage(slug: string): StageState {
         if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
       };
 
-      // EventSource does not retry after an HTTP error, and the API answers a
-      // stream over the per-IP cap with a 429, so reconnecting is ours to do.
-      es.onerror = () => {
-        es.close();
-        source = null;
-        setConnection('polling');
-        if (cancelled) return;
-        timer = setTimeout(connect, nextReconnectMs(attempt));
-        attempt += 1;
-      };
+      es.onerror = drop;
     };
 
     connect();
@@ -179,6 +200,7 @@ export function useStage(slug: string): StageState {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      watchdog.cancel();
       refetchStandings.cancel();
       refetchLive.cancel();
       source?.close();
@@ -206,7 +228,7 @@ export function useStage(slug: string): StageState {
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
     moments,
     connection,
-    error: live.isError,
+    error: stageError(live.isError, live.data !== undefined, live.error?.message),
     fresh,
   };
 }

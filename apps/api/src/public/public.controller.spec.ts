@@ -53,7 +53,7 @@ describe('PublicController.stream', () => {
     expect(seen).toEqual([{ data: { type: 'activity', item: joinItem } }]);
   });
 
-  it('sends a ping on the heartbeat', async () => {
+  it('sends a ping on connect and then on the heartbeat', async () => {
     const { controller } = setup();
     const scheduler = new TestScheduler((actual, expected) => expect(actual).toEqual(expected));
 
@@ -65,7 +65,7 @@ describe('PublicController.stream', () => {
 
     scheduler.run(({ expectObservable }) => {
       expectObservable(stream$, `^ ${STREAM_HEARTBEAT_MS * 2 + 1}ms !`).toBe(
-        `${STREAM_HEARTBEAT_MS}ms a ${STREAM_HEARTBEAT_MS - 1}ms a`,
+        `a ${STREAM_HEARTBEAT_MS - 1}ms a ${STREAM_HEARTBEAT_MS - 1}ms a`,
         { a: { data: { type: 'ping' } } },
       );
     });

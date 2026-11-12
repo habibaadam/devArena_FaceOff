@@ -1,10 +1,15 @@
 import type { StageItem, TeamRow } from './public-api';
 import {
+  STREAM_REFETCH_GAP_MS,
+  STREAM_REFETCH_MS,
+  STREAM_STALE_MS,
   makeTrailingRunner,
+  makeWatchdog,
   nextMoments,
   nextReconnectMs,
   parseStreamMessage,
   partitionFresh,
+  stageError,
   streamUrl,
 } from './stage-stream';
 
@@ -184,5 +189,121 @@ describe('partitionFresh', () => {
     const seen = new Set<string>();
     const out = partitionFresh(seen, [at('c'), at('a'), at('c'), at('b')], false);
     expect(out.map((i) => i.id)).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('makeTrailingRunner with a minimum gap', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('fires the first burst after the window, then spaces the next one from the first fire', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, STREAM_REFETCH_MS, STREAM_REFETCH_GAP_MS);
+
+    r.run();
+    jest.advanceTimersByTime(STREAM_REFETCH_MS - 1);
+    expect(fn).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    r.run();
+    jest.advanceTimersByTime(STREAM_REFETCH_GAP_MS - 1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('behaves as before once it has been idle for longer than the gap', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, STREAM_REFETCH_MS, STREAM_REFETCH_GAP_MS);
+
+    r.run();
+    jest.advanceTimersByTime(STREAM_REFETCH_MS);
+    jest.advanceTimersByTime(STREAM_REFETCH_GAP_MS * 2);
+
+    r.run();
+    jest.advanceTimersByTime(STREAM_REFETCH_MS - 1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('has no gap by default', () => {
+    const fn = jest.fn();
+    const r = makeTrailingRunner(fn, 750);
+
+    r.run();
+    jest.advanceTimersByTime(750);
+    r.run();
+    jest.advanceTimersByTime(750);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('makeWatchdog', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('fires once after ms of silence', () => {
+    const fn = jest.fn();
+    const w = makeWatchdog(fn, STREAM_STALE_MS);
+    w.kick();
+    jest.advanceTimersByTime(STREAM_STALE_MS - 1);
+    expect(fn).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(STREAM_STALE_MS * 3);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is postponed by a kick before the deadline', () => {
+    const fn = jest.fn();
+    const w = makeWatchdog(fn, 1000);
+    w.kick();
+    jest.advanceTimersByTime(900);
+    w.kick();
+    jest.advanceTimersByTime(900);
+    expect(fn).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(100);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fires once cancelled', () => {
+    const fn = jest.fn();
+    const w = makeWatchdog(fn, 1000);
+    w.kick();
+    w.cancel();
+    jest.advanceTimersByTime(5000);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('re-arms on a kick after it has fired', () => {
+    const fn = jest.fn();
+    const w = makeWatchdog(fn, 1000);
+    w.kick();
+    jest.advanceTimersByTime(1000);
+    w.kick();
+    jest.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('stageError', () => {
+  it('is an error when nothing has loaded yet', () => {
+    expect(stageError(true, false, '500')).toBe(true);
+  });
+
+  it('is an error for a real 404, even with data', () => {
+    expect(stageError(true, true, '404')).toBe(true);
+  });
+
+  it('keeps the stage through a transient failure', () => {
+    expect(stageError(true, true, '429')).toBe(false);
+    expect(stageError(true, true, 'Failed to fetch')).toBe(false);
+  });
+
+  it('is no error when the query is fine', () => {
+    expect(stageError(false, true)).toBe(false);
+    expect(stageError(false, false)).toBe(false);
   });
 });
