@@ -53,7 +53,7 @@ export function Celebration({ moment }: { moment: Moment | null }) {
           )}
 
           <div className="relative">
-            <p className="font-mono text-sm uppercase tracking-[0.28em] text-live xl:text-2xl">
+            <p className="font-display text-sm font-extrabold uppercase tracking-[0.2em] text-live xl:text-2xl">
               {KICKERS[moment.kind]}
             </p>
             <h2 className="mt-4 break-words font-display text-5xl font-bold uppercase leading-none tracking-tight text-ink sm:text-7xl xl:text-9xl">
