@@ -1,19 +1,16 @@
 'use client';
 
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
 import { ArenaView } from '@/components/arena';
 import { MatchupCard, NoMatchup } from '@/components/matchup-card';
 import { Avatar } from '@/components/ui/avatar';
-import { cn } from '@/lib/cn';
 import type { ArenaPulse } from '@/lib/arena-pulses';
-import type { Spotlight, StageItem, TeamRow } from '@/lib/public-api';
-import { formatScore } from '@/lib/score-format';
+import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
 import type { Matchup } from '@/lib/types';
+import { MomentumBoard } from './momentum-board';
 import { SpotlightCard } from './spotlight-card';
 
-const SHOWN = 10;
 const FEED_SHOWN = 5;
 
 export function ArenaScene({
@@ -66,80 +63,16 @@ export function ArenaScene({
 
 export function StandingsScene({
   teams,
-  deltas,
+  history,
+  now,
+  flashTeamId,
 }: {
   teams: TeamRow[];
-  deltas: Record<string, number>;
+  history: HistoryPoint[];
+  now: number;
+  flashTeamId?: string | null;
 }) {
-  const reduceMotion = useReducedMotion();
-  const medal = ['text-medal-gold', 'text-medal-silver', 'text-medal-bronze'];
-
-  return (
-    <ol className="mx-auto w-full max-w-5xl space-y-2">
-      <AnimatePresence initial={false}>
-        {teams.slice(0, SHOWN).map((team, i) => {
-          const moved = deltas[team.teamId] ?? 0;
-
-          return (
-            <motion.li
-              key={team.teamId}
-              layout={reduceMotion ? false : 'position'}
-              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-              className={cn(
-                'flex items-center gap-3 rounded-xl border px-3 py-3 sm:gap-5 sm:px-5 sm:py-4 xl:px-6 xl:py-5',
-                i === 0 ? 'border-medal-gold/40 bg-medal-gold/[0.06]' : 'border-line bg-surface-1',
-              )}
-            >
-              <span
-                className={cn(
-                  'w-8 shrink-0 text-center font-mono text-2xl tabular-nums sm:w-10 sm:text-3xl xl:text-4xl',
-                  medal[i] ?? 'text-ink-faint',
-                )}
-              >
-                {team.rank}
-              </span>
-
-              <Avatar name={team.name} src={team.avatarUrl} size={56} className="size-10 sm:size-12 xl:size-14" />
-
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xl text-ink sm:text-2xl xl:text-3xl">
-                  {team.name}
-                </span>
-                <span className="block text-[13px] text-ink-faint xl:text-[15px]">
-                  {team.memberCount} {team.memberCount === 1 ? 'member' : 'members'} ·{' '}
-                  {team.completedChallenges} solved
-                </span>
-              </span>
-
-              {moved !== 0 && (
-                <motion.span
-                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className={cn(
-                    'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[13px] tabular-nums',
-                    moved > 0
-                      ? 'border-success/40 bg-success/10 text-success'
-                      : 'border-danger/40 bg-danger/10 text-danger',
-                  )}
-                >
-                  {moved > 0 ? (
-                    <ChevronUp aria-hidden size={14} strokeWidth={2.5} />
-                  ) : (
-                    <ChevronDown aria-hidden size={14} strokeWidth={2.5} />
-                  )}
-                  {Math.abs(moved)}
-                </motion.span>
-              )}
-
-              <span className="w-20 shrink-0 text-right font-mono text-2xl tabular-nums text-ink sm:w-24 sm:text-3xl xl:w-28 xl:text-4xl">
-                {formatScore(team.finalScore)}
-              </span>
-            </motion.li>
-          );
-        })}
-      </AnimatePresence>
-    </ol>
-  );
+  return <MomentumBoard teams={teams} history={history} now={now} flashTeamId={flashTeamId} />;
 }
 
 export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: TeamRow[] }) {

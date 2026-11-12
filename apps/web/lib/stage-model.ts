@@ -18,19 +18,6 @@ export const MOMENT_WEIGHTS = {
 /// A gain this fraction of the previous leader's score is worth announcing.
 export const BIG_JUMP_RATIO = 0.15;
 
-/// Rank movement between two standings: `prev.rank - next.rank`, so positive
-/// means the team moved up. Unchanged teams and teams new to `next` are omitted.
-export function rankDeltas(prev: TeamRow[], next: TeamRow[]): Record<string, number> {
-  const before = new Map(prev.map((t) => [t.teamId, t.rank]));
-  const out: Record<string, number> = {};
-  for (const t of next) {
-    const was = before.get(t.teamId);
-    if (was === undefined || was === t.rank) continue;
-    out[t.teamId] = was - t.rank;
-  }
-  return out;
-}
-
 /// Standing changes worth showing the hall, highest weight first.
 ///
 /// An empty `prev` is a page load, not an event, so it yields nothing. Ties
