@@ -6,7 +6,7 @@ import { toastActive, toastLabel, type ToastState } from '@/lib/stage-glue';
 
 export function PresenceToast({ toast, now }: { toast: ToastState | null; now: number }) {
   const active = toast !== null && toastActive(toast, now);
-  const Icon = toast?.text.endsWith(' joined') ? UserPlus : Play;
+  const Icon = toast?.kind === 'join' ? UserPlus : Play;
 
   return (
     <AnimatePresence>

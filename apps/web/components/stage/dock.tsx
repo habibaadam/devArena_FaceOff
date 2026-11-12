@@ -32,11 +32,8 @@ export function Dock({
       <div className="h-0.5 w-full bg-line">
         <div
           key={progressKey}
-          className="h-full bg-live"
-          style={{
-            width: `${progress * 100}%`,
-            transition: reduceMotion ? 'none' : 'width 1s linear',
-          }}
+          className="h-full bg-live transition-[width] duration-1000 ease-linear motion-reduce:transition-none"
+          style={{ width: `${progress * 100}%` }}
         />
       </div>
 

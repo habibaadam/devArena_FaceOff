@@ -59,6 +59,7 @@ export function feedLine(item: StageItem): { who: string; text: string; points: 
 }
 
 export interface ToastState {
+  kind: 'join' | 'start';
   text: string;
   extra: number;
   shownAt: number;
@@ -72,7 +73,8 @@ export function foldPresence(current: ToastState | null, item: StageItem, now: n
   if (current && now < current.until && now - current.shownAt < TOAST_FOLD_MS) {
     return { ...current, extra: current.extra + 1, until: now + TOAST_MS };
   }
-  return { text: presenceText(item), extra: 0, shownAt: now, until: now + TOAST_MS };
+  const kind = item.kind === 'start' ? 'start' : 'join';
+  return { kind, text: presenceText(item), extra: 0, shownAt: now, until: now + TOAST_MS };
 }
 
 export function toastLabel(t: ToastState): string {
