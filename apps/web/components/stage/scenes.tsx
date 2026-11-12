@@ -1,9 +1,9 @@
 'use client';
 
 import { useReducedMotion } from 'framer-motion';
-import { MatchupCard, NoMatchup } from '@/components/matchup-card';
-import { cn } from '@/lib/cn';
+import { MatchupCard } from '@/components/matchup-card';
 import { Avatar } from '@/components/ui/avatar';
+import { cn } from '@/lib/cn';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
@@ -14,18 +14,16 @@ import { SpotlightCard } from './spotlight-card';
 
 /// Newest first; the third line only appears from `lg` up.
 const TICKER_LINES = 3;
-const TICKER_FADE = ['opacity-100', 'opacity-60', 'opacity-35 max-lg:hidden'];
+const TICKER_FADE = ['opacity-100', 'opacity-60', 'opacity-50 max-lg:hidden'];
 
 export function ArenaScene({
   teams,
   pulses,
   feed,
-  label,
 }: {
   teams: TeamRow[];
   pulses: ArenaPulse[];
   feed: StageItem[];
-  label: string;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   // Oldest first so the newest sits at the bottom of the ticker.
@@ -35,7 +33,6 @@ export function ArenaScene({
     <div className="relative h-full w-full">
       <RaceTrack
         teams={toArenaTeams(teams)}
-        label={label}
         reduceMotion={reduceMotion}
         pulses={pulses}
       />
@@ -51,7 +48,7 @@ export function ArenaScene({
             <li
               key={item.id}
               className={cn(
-                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/40 px-2 py-0.5 text-[13px] text-ink-dim xl:text-base',
+                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/60 px-2 py-0.5 text-[13px] text-ink-dim xl:text-base',
                 TICKER_FADE[age],
               )}
             >
@@ -91,12 +88,24 @@ export function StandingsScene({
   );
 }
 
+function EmptyScene({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <div className="grid h-full w-full place-items-center text-center">
+      <div>
+        <p className="text-2xl text-ink xl:text-5xl">{title}</p>
+        {detail && <p className="mt-3 text-base text-ink-dim xl:mt-5 xl:text-3xl">{detail}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: TeamRow[] }) {
   if (matchups.length === 0) {
     return (
-      <div className="mx-auto w-full max-w-2xl">
-        <NoMatchup />
-      </div>
+      <EmptyScene
+        title="No pairings set for this round yet"
+        detail="Team scores still count on the standings."
+      />
     );
   }
 
@@ -127,7 +136,7 @@ export function DuelsScene({ matchups, teams }: { matchups: Matchup[]; teams: Te
 }
 
 export function SpotlightScene({ spotlight }: { spotlight: Spotlight | null }) {
-  if (!spotlight) return null;
+  if (!spotlight) return <EmptyScene title="No spotlight yet" />;
   return (
     <div className="grid h-full w-full place-items-center">
       <SpotlightCard spotlight={spotlight} />
