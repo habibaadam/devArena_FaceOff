@@ -1,5 +1,6 @@
 import type { TeamRow } from './public-api';
 import type { Scene } from './director';
+import { coalesceMoments, type Moment } from './stage-model';
 
 /** Absorbs float noise so a rise of exactly epsilon (e.g. 0.5005 - 0.5) still counts. */
 const FLOAT_TOLERANCE = 1e-12;
@@ -61,9 +62,29 @@ export function sceneChanged(prev: Scene | null | undefined, next: Scene): boole
   return prev != null && prev !== next;
 }
 
-/** The one sound a batch of moments earns: a lead change outranks an overtake; other kinds are silent. */
-export function momentSound(moments: readonly { kind: string }[]): 'lead' | 'overtake' | null {
-  if (moments.some((m) => m.kind === 'lead-change')) return 'lead';
-  if (moments.some((m) => m.kind === 'overtake')) return 'overtake';
+/**
+ * The sound the winning moment earns, matching what the director's cutaway shows.
+ * (An equal-weight moment arriving while a cutaway is already showing still sounds.)
+ */
+export function momentSound(moments: readonly Moment[]): 'lead' | 'overtake' | null {
+  const win = coalesceMoments([...moments], 1)[0];
+  if (win?.kind === 'lead-change') return 'lead';
+  if (win?.kind === 'overtake') return 'overtake';
   return null;
+}
+
+/** Stored previous value meaning "loaded, no current round". */
+export const NO_ROUND: RoundRef = { id: '', state: '' };
+
+/**
+ * Maps the hook's round primitives to a transition. `roundId` is '' when the
+ * API reports no current round (it nulls it once a round completes).
+ */
+export function nextRoundEvent(
+  prev: RoundRef | undefined,
+  roundId: string,
+  roundState: string,
+): { event: 'start' | 'finish' | null; stored: RoundRef } {
+  const next = roundId === '' ? null : { id: roundId, state: roundState };
+  return { event: roundTransition(prev, next), stored: next ?? NO_ROUND };
 }

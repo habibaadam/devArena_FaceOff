@@ -1,5 +1,5 @@
 import type { TeamRow } from './public-api';
-import { clockWarning, momentSound, roundTransition, sceneChanged, scoreRises } from './stage-sound-triggers';
+import { NO_ROUND, clockWarning, momentSound, nextRoundEvent, roundTransition, sceneChanged, scoreRises } from './stage-sound-triggers';
 
 const r = (id: string, state: string) => ({ id, state });
 const team = (teamId: string, finalScore: number): TeamRow => ({
@@ -115,13 +115,41 @@ describe('sceneChanged', () => {
   });
 });
 
-describe('momentSound', () => {
-  it('is null for no moments and silent kinds', () => {
+describe('momentSound empty', () => {
+  it('is null for no moments', () => {
     expect(momentSound([])).toBeNull();
-    expect(momentSound([{ kind: 'big-jump' }, { kind: 'first-solve' }])).toBeNull();
   });
-  it('maps overtake and lead-change, preferring the lead change', () => {
-    expect(momentSound([{ kind: 'overtake' }])).toBe('overtake');
-    expect(momentSound([{ kind: 'overtake' }, { kind: 'lead-change' }])).toBe('lead');
+});
+
+describe('momentSound winner', () => {
+  const m = (kind: 'lead-change' | 'overtake' | 'big-jump' | 'first-solve', weight: number) => ({
+    kind, teamId: 't', text: '', weight,
+  });
+  it('follows the winning moment', () => {
+    expect(momentSound([m('lead-change', 3)])).toBe('lead');
+    expect(momentSound([m('big-jump', 2), m('overtake', 2)])).toBeNull();
+    expect(momentSound([m('overtake', 2), m('big-jump', 2)])).toBe('overtake');
+    expect(momentSound([m('first-solve', 1)])).toBeNull();
+  });
+});
+
+describe('nextRoundEvent', () => {
+  it('seeds silently, then starts and finishes when the round disappears', () => {
+    let prev: { id: string; state: string } | undefined;
+    const step = (id: string, state: string) => {
+      const r = nextRoundEvent(prev, id, state);
+      prev = r.stored;
+      return r.event;
+    };
+    expect(step('', '')).toBeNull();
+    expect(prev).toEqual(NO_ROUND);
+    expect(step('a', 'LIVE')).toBe('start');
+    expect(step('a', 'PAUSED')).toBeNull();
+    expect(step('a', 'LIVE')).toBeNull();
+    expect(step('', '')).toBe('finish');
+    expect(step('', '')).toBeNull();
+  });
+  it('first payload with a live round is silent', () => {
+    expect(nextRoundEvent(undefined, 'a', 'LIVE').event).toBeNull();
   });
 });

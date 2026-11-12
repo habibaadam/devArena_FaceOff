@@ -393,6 +393,10 @@ export function createStageAudio(): StageAudio | null {
         await ctx.resume();
         return ctx.state === 'running';
       } catch {
+        // A half-built graph must not survive: close it so the next click builds from scratch.
+        const broken = ctx;
+        ctx = null;
+        broken?.close().catch(() => undefined);
         return false;
       }
     },

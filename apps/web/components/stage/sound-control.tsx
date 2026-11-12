@@ -19,7 +19,8 @@ const FOCUS =
 export function SoundControl({ enabled, muted, master, onEnable, onToggleMute, onMaster }: SoundControlProps) {
   const off = !enabled || muted;
   const Icon = off ? VolumeX : Volume2;
-  const label = !enabled ? 'Enable sound' : muted ? 'Unmute' : 'Mute';
+  const label = !enabled ? 'Enable sound' : 'Mute';
+  const title = !enabled ? label : muted ? 'Unmute' : 'Mute';
 
   return (
     <>
@@ -32,7 +33,7 @@ export function SoundControl({ enabled, muted, master, onEnable, onToggleMute, o
         }}
         aria-label={label}
         aria-pressed={enabled ? muted : undefined}
-        title={label}
+        title={title}
         className={cn(
           'grid size-7 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-9',
           FOCUS,
