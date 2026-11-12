@@ -12,14 +12,15 @@ import {
   type MessageEvent,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { finalize, interval, map, merge, type Observable } from 'rxjs';
+import { finalize, map, merge, timer, type Observable } from 'rxjs';
 import { Public } from '../common/decorators/public.decorator';
 import { ACCOUNT_THROTTLER } from '../common/guards/user-throttler.guard';
 import { PublicService } from './public.service';
 import { StageBus, type StageEvent } from './stage-bus';
 import { StreamLimiter } from './stream-limiter';
 
-/// Keeps idle proxies from closing the connection between real events.
+/// Sent on connect and then on this period: keeps idle proxies from closing the
+/// connection, and lets the client tell a live stream from a silent one.
 export const STREAM_HEARTBEAT_MS = 15_000;
 
 /// Every global named throttler applies to every route, so `room` overrides
@@ -106,7 +107,7 @@ export class PublicController {
     // resolving, so `finalize` alone would leak the slot.
     signal?.addEventListener('abort', release, { once: true });
 
-    const heartbeat = interval(STREAM_HEARTBEAT_MS).pipe(map((): StageEvent => ({ type: 'ping' })));
+    const heartbeat = timer(0, STREAM_HEARTBEAT_MS).pipe(map((): StageEvent => ({ type: 'ping' })));
 
     return merge(this.bus.stream(competition.id), heartbeat).pipe(
       map((data) => ({ data })),
