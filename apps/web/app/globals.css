@@ -509,6 +509,8 @@
   --stage-signal-ink: #5fafa9;
   --stage-live-mark: #fc7606;
   --stage-field: #7dbdb7;
+  --stage-bar-finished: #a3d6d1;
+  --stage-bar-idle: #68728a;
   --stage-on-field: #10151f;
   --stage-cel-bg: #1e2635;
   --stage-cel-ghost: #283246;
@@ -546,6 +548,8 @@
   --stage-signal-ink: #14635d;
   --stage-live-mark: #c75400;
   --stage-field: #a9d3cf;
+  --stage-bar-finished: #0e4a45;
+  --stage-bar-idle: #6f788a;
   --stage-on-field: #151b26;
   --stage-cel-bg: #18202e;
   --stage-cel-ghost: #222b3b;
