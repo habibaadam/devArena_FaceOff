@@ -13,8 +13,8 @@ const SHOWN = 10;
 /// Row re-sort spring: lower stiffness and higher damping make rows glide instead of snap.
 const SORT_STIFFNESS = 150;
 const SORT_DAMPING = 27;
-/// How long a scoring row's highlight takes to fade, in seconds.
-const FLASH_S = 2;
+/// How long a scoring row's highlight takes to fade, (ms), also how long the page keeps the flash mounted.
+export const FLASH_MS = 2000;
 const VIEW_H = 40;
 
 const BORDER: Record<Tone, string> = {
@@ -85,7 +85,7 @@ export function MomentumBoard({
                     aria-hidden
                     initial={{ opacity: 0.4 }}
                     animate={{ opacity: 0 }}
-                    transition={{ duration: FLASH_S, ease: 'easeOut' }}
+                    transition={{ duration: FLASH_MS / 1000, ease: 'easeOut' }}
                     className="pointer-events-none absolute inset-0 bg-live"
                   />
                 ))}

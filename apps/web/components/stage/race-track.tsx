@@ -31,7 +31,15 @@ const EASE = 1.2;
 /// Smallest standings rise worth a flare, as a score fraction (0.05 percentage points).
 const GAIN_MIN = 0.0005;
 /// Height the gain label rises over its life, in SVG units.
+/// Headline while nobody leads clearly (no points yet, or a tie for first).
+const IDLE_HEADLINE = 'WAITING FOR POINTS';
 const GAIN_RISE = 20;
+/// Vertical offset per concurrent gain label on one team, and the most that stack.
+const GAIN_STACK_STEP = 24;
+const GAIN_STACK_MAX = 2;
+const GAIN_FONT = 22;
+/// Duration of the ring pulse on a marker, in seconds.
+const GAIN_RING_S = 0.8;
 const COL_W = 256;
 const COL_GAP = 16;
 
@@ -41,6 +49,7 @@ interface GainFlare {
   id: string;
   teamId: string;
   text: string;
+  slot: number;
 }
 
 interface Run {
@@ -51,12 +60,10 @@ interface Run {
 export function RaceTrack({
   teams,
   pulses,
-  label,
   reduceMotion,
 }: {
   teams: MockTeam[];
   pulses?: readonly ArenaPulse[];
-  label: string;
   reduceMotion: boolean | null;
 }) {
   const reduce = !!reduceMotion;
@@ -111,12 +118,15 @@ export function RaceTrack({
     for (const t of teams) {
       const before = prev.get(t.id);
       if (before === undefined || t.score - before < GAIN_MIN - 1e-9) continue;
-      rises.push({ id: `${t.id}-${gainSeq.current++}`, teamId: t.id, text: formatGain(t.score - before) });
+      rises.push({ id: `${t.id}-${gainSeq.current++}`, teamId: t.id, text: formatGain(t.score - before),
+        slot: Math.min(GAIN_STACK_MAX, gains.filter((g) => g.teamId === t.id).length),
+      });
     }
     if (rises.length === 0) return;
     setGains((cur) => [...cur, ...rises]);
     const done = new Set(rises.map((r) => r.id));
     expireLater(GAIN_FLARE_MS + 100, () => setGains((cur) => cur.filter((r) => !done.has(r.id))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teams]);
 
   useEffect(() => {
@@ -205,7 +215,7 @@ export function RaceTrack({
   }, [teams]);
 
   const leaderName = teams[0] ? shortName(teams[0].name).toUpperCase() : '';
-  const headline = clearLead ? `${leaderName} LEADS` : label.toUpperCase();
+  const headline = clearLead ? `${leaderName} LEADS` : IDLE_HEADLINE;
   const subline =
     clearLead && second ? `by ${formatGain(lead - second.score)} over ${shortName(second.name).toUpperCase()}` : '';
 
@@ -268,9 +278,6 @@ export function RaceTrack({
         ))}
         <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fill="var(--color-ink-dim)">
           START / FINISH
-        </text>
-        <text x={24} y={H - 10} fontSize={16} fontWeight={600} letterSpacing="0.14em" fill="var(--color-live)">
-          {label}
         </text>
 
         {/* Timing tower. */}
@@ -344,7 +351,7 @@ export function RaceTrack({
                 {gains
                   .filter((p) => p.teamId === team.id)
                   .map((p) => (
-                    <GainLabel key={p.id} text={p.text} reduce={reduce} r={markerR} />
+                    <GainLabel key={p.id} text={p.text} slot={p.slot} reduce={reduce} r={markerR} />
                   ))}
               </g>
             );
@@ -399,12 +406,22 @@ function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: nu
 
 /// "+3.5" floating off a marker when its standings score rises, with a brief pulse ring.
 /// Reduced motion keeps the label in place for the same time and drops the movement.
-function GainLabel({ text, reduce, r }: { text: string; reduce: boolean; r: number }) {
+function GainLabel({
+  text,
+  slot,
+  reduce,
+  r,
+}: {
+  text: string;
+  slot: number;
+  reduce: boolean;
+  r: number;
+}) {
   const seconds = GAIN_FLARE_MS / 1000;
-  const from = -r - 10;
+  const from = -r - 10 - slot * GAIN_STACK_STEP;
   const textProps = {
     textAnchor: 'middle' as const,
-    fontSize: 22,
+    fontSize: GAIN_FONT,
     fontWeight: 700,
     fill: 'var(--color-live)',
     stroke: 'var(--color-surface-1)',
@@ -427,7 +444,7 @@ function GainLabel({ text, reduce, r }: { text: string; reduce: boolean; r: numb
         strokeWidth={3}
         initial={{ scale: 1, opacity: 0.9 }}
         animate={{ scale: 2, opacity: 0 }}
-        transition={{ duration: 0.8, ease: 'easeOut' }}
+        transition={{ duration: GAIN_RING_S, ease: 'easeOut' }}
       />
       <motion.text
         {...textProps}

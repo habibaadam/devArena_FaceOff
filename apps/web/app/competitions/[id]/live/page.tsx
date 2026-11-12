@@ -6,6 +6,7 @@ import { Providers } from '@/components/providers';
 import { Celebration } from '@/components/stage/celebration';
 import { Dock, type DockLine } from '@/components/stage/dock';
 import { Hud } from '@/components/stage/hud';
+import { FLASH_MS } from '@/components/stage/momentum-board';
 import { PresenceToast } from '@/components/stage/presence-toast';
 import { ArenaScene, DuelsScene, SpotlightScene, StandingsScene } from '@/components/stage/scenes';
 import type { ArenaPulse } from '@/lib/arena-pulses';
@@ -148,7 +149,7 @@ function Display({ slug }: { slug: string }) {
       setFlashTeamId(scoredTeam.teamId);
       setFlashKey((k) => k + 1);
       clearTimeout(flashTimer.current);
-      flashTimer.current = setTimeout(() => setFlashTeamId(null), 1500);
+      flashTimer.current = setTimeout(() => setFlashTeamId(null), FLASH_MS);
     }
 
     const arrivals = items.filter((i) => i.kind === 'join' || i.kind === 'start');
@@ -202,8 +203,7 @@ function Display({ slug }: { slug: string }) {
     );
   }
 
-  const where = stage.live?.currentRound?.name ?? stage.live?.competition.name;
-  const label = where ? `LIVE · ${where}` : 'LIVE';
+  const hasDuels = (stage.live?.matchups?.length ?? 0) > 0;
   const spotlight =
     stage.spotlights.length > 0
       ? stage.spotlights[Math.max(0, spotIndex) % stage.spotlights.length]
@@ -237,7 +237,7 @@ function Display({ slug }: { slug: string }) {
             className="absolute inset-0 overflow-y-auto overflow-x-hidden px-4 py-4 xl:px-10 xl:py-8"
           >
             {director.scene === 'arena' && (
-              <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} label={label} />
+              <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} />
             )}
             {director.scene === 'standings' && (
               <StandingsScene
@@ -265,6 +265,7 @@ function Display({ slug }: { slug: string }) {
         line={line}
         scene={director.scene}
         pinned={director.pinned !== null}
+        available={{ hasDuels, hasSpotlight: stage.spotlights.length > 0 }}
         onPin={pin}
         onNext={next}
         onGoTo={jump}

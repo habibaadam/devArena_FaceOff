@@ -74,14 +74,23 @@ export function Hud({
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-4 py-3 xl:px-10 xl:py-5">
       <div className="flex min-w-0 flex-1 items-center gap-3 xl:gap-4">
-        {round && (
-          <span className={cn(chip, 'inline-flex shrink-0 items-center gap-1.5 border-live/40 bg-live/10 text-live')}>
-            <Circle aria-hidden size={8} strokeWidth={0} className="fill-live" />
-            Live
-          </span>
-        )}
+        <span
+          className={cn(
+            chip,
+            'inline-flex shrink-0 items-center gap-1.5',
+            connection === 'live' ? 'border-live/40 bg-live/10 text-live' : 'border-line text-ink-faint',
+          )}
+        >
+          <Circle
+            aria-hidden
+            size={8}
+            strokeWidth={0}
+            className={connection === 'live' ? 'fill-live' : 'fill-ink-faint'}
+          />
+          {connection === 'live' ? 'Live' : 'Polling'}
+        </span>
         <div className="min-w-0">
-          <h1 className="truncate text-xl leading-tight text-ink xl:text-3xl">
+          <h1 className="line-clamp-2 break-words text-xl leading-tight text-ink xl:text-3xl">
             {live?.competition.name ?? '-'}
           </h1>
           <p className="truncate font-mono text-[11px] uppercase tracking-[0.16em] text-ink-dim xl:text-[13px]">
@@ -99,7 +108,7 @@ export function Hud({
 
       <div className="flex shrink-0 items-center gap-3">
         <span className="hidden font-mono text-[11px] text-ink-faint/60 lg:inline">
-          Space pause · → next · F fullscreen
+          Space pin · → next · F fullscreen
         </span>
         {pinned && (
           <span className={cn(chip, 'inline-flex items-center gap-1.5 border-brand/40 bg-brand/10 text-brand')}>
@@ -109,20 +118,6 @@ export function Hud({
         )}
         <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-dim xl:text-[13px]">
           {scene}
-        </span>
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] xl:text-[13px]',
-            connection === 'live' ? 'text-live' : 'text-ink-faint',
-          )}
-        >
-          <Circle
-            aria-hidden
-            size={7}
-            strokeWidth={0}
-            className={connection === 'live' ? 'fill-live' : 'fill-ink-faint'}
-          />
-          {connection === 'live' ? 'Live' : 'Polling'}
         </span>
       </div>
     </header>

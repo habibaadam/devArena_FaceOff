@@ -37,7 +37,11 @@ export function initialDirector(now: number): DirectorState {
   return { scene: 'arena', since: now, cutaway: null, cutawayUntil: 0, pinned: null, cutawayFrom: 0 };
 }
 
-function hasContent(scene: Scene, ctx: DirectorContext): boolean {
+/// Whether a scene has anything to show; arena and standings always do.
+export function sceneAvailable(
+  scene: Scene,
+  ctx: { hasSpotlight: boolean; hasDuels: boolean },
+): boolean {
   if (scene === 'spotlight') return ctx.hasSpotlight;
   if (scene === 'duels') return ctx.hasDuels;
   return true;
@@ -47,7 +51,7 @@ function following(scene: Scene, ctx: DirectorContext): Scene {
   const start = ORDER.indexOf(scene);
   for (let i = 1; i <= ORDER.length; i++) {
     const candidate = ORDER[(start + i) % ORDER.length];
-    if (hasContent(candidate, ctx)) return candidate;
+    if (sceneAvailable(candidate, ctx)) return candidate;
   }
   return 'arena';
 }
@@ -72,7 +76,7 @@ export function nextState(state: DirectorState, ctx: DirectorContext): DirectorS
   }
 
   if (s.cutaway || s.pinned) return s;
-  if (ctx.now - s.since >= DWELL_MS[s.scene] || !hasContent(s.scene, ctx)) {
+  if (ctx.now - s.since >= DWELL_MS[s.scene] || !sceneAvailable(s.scene, ctx)) {
     return { ...s, scene: following(s.scene, ctx), since: ctx.now };
   }
   return s;

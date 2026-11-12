@@ -5,6 +5,7 @@ import {
   goTo,
   initialDirector,
   nextState,
+  sceneAvailable,
   togglePin,
   type DirectorContext,
   type DirectorState,
@@ -160,6 +161,19 @@ describe('advance', () => {
     const s = nextState(togglePin(on('arena', 0)), ctx(10, { moments: [lead] }));
     const n = advance(s, ctx(20), 20);
     expect(n).toMatchObject({ scene: 'standings', pinned: 'standings', cutaway: null });
+  });
+});
+
+describe('sceneAvailable', () => {
+  it.each([
+    ['arena', false, false, true],
+    ['standings', false, false, true],
+    ['duels', true, false, false],
+    ['duels', false, true, true],
+    ['spotlight', false, true, false],
+    ['spotlight', true, false, true],
+  ] as const)('%s with spotlight=%s duels=%s is %s', (scene, hasSpotlight, hasDuels, want) => {
+    expect(sceneAvailable(scene, { hasSpotlight, hasDuels })).toBe(want);
   });
 });
 
