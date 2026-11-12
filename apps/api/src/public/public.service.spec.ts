@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { PublicService } from './public.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { LeaderboardService } from '../leaderboard/leaderboard.service';
@@ -186,22 +186,45 @@ describe('PublicService.spotlights', () => {
 });
 
 describe('PublicService.history', () => {
+  const NOW = new Date('2026-01-01T12:00:00Z');
+  const WINDOW_START = new Date(NOW.getTime() - 40 * 60_000);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
   const histRow = (over: Record<string, unknown> = {}) => ({
     teamId: 'team-a',
     roundId: 'r1',
     challengeId: 'c1',
     weightedScore: '0.5',
-    updatedAt: new Date(Date.now() - 60_000),
+    updatedAt: new Date(NOW.getTime() - 60_000),
     ...over,
   });
 
-  function makeHistory(rows: unknown[]) {
+  const group = (over: Record<string, unknown> = {}) => ({
+    teamId: 'team-a',
+    roundId: 'r1',
+    challengeId: 'c1',
+    _max: { weightedScore: '0.5' },
+    ...over,
+  });
+
+  function makeHistory(rows: unknown[], baseline: unknown[] = []) {
     const { service, scoreFindMany, competitionFindFirst } = makeService(rows);
+    const groupBy = jest.fn().mockResolvedValue(baseline);
+    (service as unknown as { prisma: { scoreEvent: { groupBy: jest.Mock } } }).prisma.scoreEvent.groupBy =
+      groupBy;
     const teamsForCompetition = jest.fn().mockResolvedValue({
       rows: [{ teamId: 'team-a' }, { teamId: 'team-b' }],
     });
     (service as unknown as { leaderboard: unknown }).leaderboard = { teamsForCompetition };
-    return { service, scoreFindMany, competitionFindFirst, teamsForCompetition };
+    return { service, scoreFindMany, competitionFindFirst, groupBy };
   }
 
   it('404s for a non-public slug', async () => {
@@ -210,20 +233,38 @@ describe('PublicService.history', () => {
     await expect(service.history('nope')).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('counts MCQ rows in totals but exposes only ids, timestamps and totals', async () => {
-    const { service, scoreFindMany } = makeHistory([
-      histRow({ challengeId: 'c1', weightedScore: '0.5' }),
-      histRow({ challengeId: 'q1', weightedScore: '0.25', source: 'MCQ', isCorrect: true, userId: 'u1' }),
-    ]);
+  it('counts baseline bests older than the window in every point, and in-window events build on them', async () => {
+    const { service, groupBy } = makeHistory(
+      [
+        // Improves c1 (0.5 -> 0.75) 10 minutes ago, and adds c2.
+        histRow({ weightedScore: '0.75', updatedAt: new Date(NOW.getTime() - 10 * 60_000) }),
+        histRow({ challengeId: 'c2', weightedScore: '0.25', updatedAt: new Date(NOW.getTime() - 10 * 60_000) }),
+      ],
+      [group({ _max: { weightedScore: '0.5' } })],
+    );
     const { points } = await service.history('face-off');
 
-    expect(points).toHaveLength(41);
-    expect(points.at(-1)!.scores).toEqual({ 'team-a': 0.75, 'team-b': 0 });
-    expect(Object.keys(points[0]).sort()).toEqual(['at', 'scores']);
+    expect(groupBy.mock.calls[0][0]).toMatchObject({
+      by: ['teamId', 'roundId', 'challengeId'],
+      where: { competitionId: 'comp-1', teamId: { not: null }, updatedAt: { lt: WINDOW_START } },
+      _max: { weightedScore: true },
+    });
+    expect(points[0].scores['team-a']).toBe(0.5);
+    expect(points[29].scores['team-a']).toBe(0.5);
+    expect(points[30].scores['team-a']).toBe(1);
+    expect(points.at(-1)!.scores['team-a']).toBe(1);
+  });
+
+  it('queries the window with gte and selects only five fields', async () => {
+    const { service, scoreFindMany } = makeHistory([histRow()]);
+    await service.history('face-off');
 
     const query = scoreFindMany.mock.calls[0][0];
-    expect(query.where).toEqual({ competitionId: 'comp-1', teamId: { not: null } });
-    expect(query.take).toBe(5000);
+    expect(query.where).toEqual({
+      competitionId: 'comp-1',
+      teamId: { not: null },
+      updatedAt: { gte: WINDOW_START },
+    });
     expect(Object.keys(query.select).sort()).toEqual([
       'challengeId',
       'roundId',
@@ -233,11 +274,40 @@ describe('PublicService.history', () => {
     ]);
   });
 
+  it('warns once and still returns when the in-window rows hit the cap', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = makeHistory(Array.from({ length: 5000 }, () => histRow()));
+    const { points } = await service.history('face-off');
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(points).toHaveLength(41);
+  });
+
+  it('does not warn below the cap', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = makeHistory([histRow()]);
+    await service.history('face-off');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('counts MCQ rows but exposes only ids, timestamps and totals', async () => {
+    const { service } = makeHistory(
+      [histRow({ challengeId: 'q1', weightedScore: '0.25', source: 'MCQ', isCorrect: true, userId: 'u1' })],
+      [group()],
+    );
+    const { points } = await service.history('face-off');
+
+    expect(points.at(-1)!.scores).toEqual({ 'team-a': 0.75, 'team-b': 0 });
+    expect(Object.keys(points[0]).sort()).toEqual(['at', 'scores']);
+    expect(JSON.stringify(points)).not.toMatch(/u1|isCorrect|MCQ/);
+  });
+
   it('caches for 5 seconds, with a separate entry per competition', async () => {
-    const { service, scoreFindMany, competitionFindFirst } = makeHistory([histRow()]);
+    const { service, scoreFindMany, competitionFindFirst, groupBy } = makeHistory([histRow()]);
     await service.history('face-off');
     await service.history('face-off');
     expect(scoreFindMany).toHaveBeenCalledTimes(1);
+    expect(groupBy).toHaveBeenCalledTimes(1);
 
     competitionFindFirst.mockResolvedValue({ ...COMPETITION, id: 'comp-2', slug: 'rematch' });
     await service.history('rematch');

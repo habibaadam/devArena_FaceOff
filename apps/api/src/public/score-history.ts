@@ -12,7 +12,7 @@ export interface HistoryPoint {
   scores: Record<string, number>;
 }
 
-const DEFAULT_WINDOW_MS = 40 * 60_000;
+export const HISTORY_WINDOW_MS = 40 * 60_000;
 const DEFAULT_STEP_MS = 60_000;
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -56,7 +56,7 @@ export function buildScoreHistory(
   now: Date,
   opts: { windowMs?: number; stepMs?: number } = {},
 ): HistoryPoint[] {
-  const windowMs = opts.windowMs ?? DEFAULT_WINDOW_MS;
+  const windowMs = opts.windowMs ?? HISTORY_WINDOW_MS;
   const stepMs = opts.stepMs ?? DEFAULT_STEP_MS;
   const known = new Set(teamIds);
   const relevant = events.filter((e) => known.has(e.teamId));
