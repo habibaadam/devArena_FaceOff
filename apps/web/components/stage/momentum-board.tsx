@@ -6,7 +6,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { cn } from '@/lib/cn';
 import { momentumRows, type Tone } from '@/lib/momentum';
 import type { HistoryPoint, TeamRow } from '@/lib/public-api';
-import { formatScore } from '@/lib/score-format';
+import { formatGain, formatScore } from '@/lib/score-format';
 import { teamColor } from '@/lib/team-color';
 
 const SHOWN = 10;
@@ -31,11 +31,14 @@ export function MomentumBoard({
   history,
   now,
   flashTeamId,
+  flashKey = 0,
 }: {
   teams: TeamRow[];
   history: HistoryPoint[];
   now: number;
   flashTeamId?: string | null;
+  /// Bumped on every flash, so a second score for the same team replays.
+  flashKey?: number;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const shown = useMemo(() => teams.slice(0, SHOWN), [teams]);
@@ -43,6 +46,7 @@ export function MomentumBoard({
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col">
+      {shown.length === 0 && <p className="text-ink-dim xl:text-2xl">Waiting for the first team</p>}
       {shown.length > 0 && (
         <p className="mb-2 text-right text-xs text-ink-faint xl:text-base">
           Last 10 min<span className="hidden sm:inline"> · chip shows points gained</span>
@@ -52,7 +56,7 @@ export function MomentumBoard({
         {shown.map((team, i) => {
           const row = rows[i];
           const last = row.spark[row.spark.length - 1];
-          const flashing = !reduceMotion && flashTeamId === team.teamId;
+          const flashing = flashTeamId === team.teamId;
           return (
             <motion.li
               key={team.teamId}
@@ -63,15 +67,23 @@ export function MomentumBoard({
                 BORDER[row.tone],
               )}
             >
-              {flashing && (
-                <motion.span
-                  aria-hidden
-                  initial={{ opacity: 0.4 }}
-                  animate={{ opacity: 0 }}
-                  transition={{ duration: 1.2, ease: 'easeOut' }}
-                  className="pointer-events-none absolute inset-0 bg-live"
-                />
-              )}
+              {flashing &&
+                (reduceMotion ? (
+                  <span
+                    key={flashKey}
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 bg-live opacity-15"
+                  />
+                ) : (
+                  <motion.span
+                    key={flashKey}
+                    aria-hidden
+                    initial={{ opacity: 0.4 }}
+                    animate={{ opacity: 0 }}
+                    transition={{ duration: 1.2, ease: 'easeOut' }}
+                    className="pointer-events-none absolute inset-0 bg-live"
+                  />
+                ))}
 
               <span
                 className={cn(
@@ -140,7 +152,7 @@ export function MomentumBoard({
                     CHIP[row.tone],
                   )}
                 >
-                  {row.tone === 'flat' ? '–' : '▲'} +{row.gain.toFixed(1)}
+                  {row.tone === 'flat' ? '–' : '▲'} {formatGain(row.gain)}
                 </span>
               </span>
             </motion.li>

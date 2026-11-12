@@ -6,12 +6,13 @@ import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
 import {
   along,
   detectPass,
-  laneIndexFor,
+  lanesFor,
   lapFraction,
   stadiumPath,
   towerLayout,
   trackGeometry,
 } from '@/lib/race-track';
+import { formatGain, formatScore } from '@/lib/score-format';
 import { teamColor } from '@/lib/team-color';
 import type { MockTeam } from '@/lib/use-mock-standings';
 
@@ -25,11 +26,10 @@ const FLARE_MS = 1100;
 const BANNER_MS = 3500;
 // Seconds-based easing rate for markers and tower rows.
 const EASE = 2.4;
-const COL_W = 268;
+const COL_W = 256;
 const COL_GAP = 16;
 
 const shortName = (name: string) => name.replace(/^Team /, '');
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 interface Run {
   order: MockTeam[];
@@ -50,14 +50,16 @@ export function RaceTrack({
   const reduce = !!reduceMotion;
   const laneCount = Math.max(1, teams.length);
   const g = useMemo(() => trackGeometry(laneCount), [laneCount]);
-  const markerR = Math.min(14, g.laneWidth * 0.48);
+  const markerR = Math.min(14, g.laneWidth * 0.42);
   const tower = towerLayout(teams.length, 2 * g.innerR);
   const lead = teams[0]?.score ?? 0;
   const second = teams[1];
+  // Gold and "LEAD" only for a leader who is strictly ahead; a tie or all zeros is neutral.
+  const clearLead = lead > 0 && (!second || lead > second.score);
 
   // A team keeps the lane it first appeared in, so an overtake is a run, not a swap.
   const slots = useRef(new Map<string, number>());
-  const lanes = new Map(teams.map((t) => [t.id, laneIndexFor(t.id, slots.current) % laneCount]));
+  const lanes = lanesFor(teams.map((t) => t.id), slots.current);
 
   // Flares: pulses present at mount are history, the stage remounts this on every scene cycle.
   const seen = useRef<Set<string> | null>(null);
@@ -163,9 +165,9 @@ export function RaceTrack({
   }, [teams]);
 
   const leaderName = teams[0] ? shortName(teams[0].name).toUpperCase() : '';
-  const headline = lead > 0 ? `${leaderName} LEADS` : label.toUpperCase();
+  const headline = clearLead ? `${leaderName} LEADS` : label.toUpperCase();
   const subline =
-    lead > 0 && second ? `by ${fmt(lead - second.score)} over ${shortName(second.name).toUpperCase()}` : '';
+    clearLead && second ? `by ${formatGain(lead - second.score)} over ${shortName(second.name).toUpperCase()}` : '';
 
   const startY = g.cy + g.outerR;
 
@@ -246,19 +248,19 @@ export function RaceTrack({
                 {rank + 1}
               </text>
               <text x={56} y={0} fontSize={20} fontWeight={rank === 0 ? 700 : 500} fill="var(--color-ink)">
-                {shortName(team.name).slice(0, 8)}
+                {shortName(team.name).slice(0, 7)}
               </text>
-              <text x={216} y={0} textAnchor="end" fontSize={20} fill="var(--color-ink)">
-                {fmt(team.score)}
+              <text x={198} y={0} textAnchor="end" fontSize={18} fill="var(--color-ink)">
+                {formatScore(team.score)}
               </text>
               <text
                 x={COL_W}
                 y={0}
                 textAnchor="end"
                 fontSize={16}
-                fill={rank === 0 ? 'var(--color-medal-gold)' : 'var(--color-ink-dim)'}
+                fill={rank === 0 && clearLead ? 'var(--color-medal-gold)' : 'var(--color-ink-dim)'}
               >
-                {rank === 0 ? 'LEAD' : `+${fmt(lead - team.score)}`}
+                {rank === 0 && clearLead ? 'LEAD' : formatGain(lead - team.score)}
               </text>
             </g>
           ))}
@@ -267,7 +269,7 @@ export function RaceTrack({
         {/* Markers, leader on top. */}
         <g>
           {[...teams].reverse().map((team) => {
-            const leader = team.id === teams[0].id && lead > 0;
+            const leader = team.id === teams[0].id && clearLead;
             return (
               <g
                 key={team.id}
@@ -280,7 +282,7 @@ export function RaceTrack({
                   r={markerR}
                   fill={teamColor(team.name)}
                   stroke={leader ? 'var(--color-medal-gold)' : 'var(--color-surface-1)'}
-                  strokeWidth={leader ? 3.5 : 2}
+                  strokeWidth={leader ? 2.5 : 1.5}
                 />
                 {markerR >= 9 && (
                   <text
@@ -308,7 +310,7 @@ export function RaceTrack({
       <ol className="sr-only" aria-live="off">
         {teams.map((team, i) => (
           <li key={team.id}>
-            {i + 1}. {team.name}, {team.score} points
+            {i + 1}. {team.name}, {formatScore(team.score)}
           </li>
         ))}
       </ol>

@@ -117,6 +117,7 @@ function Display({ slug }: { slug: string }) {
   }, [stage.moments]);
 
   const [flashTeamId, setFlashTeamId] = useState<string | null>(null);
+  const [flashKey, setFlashKey] = useState(0);
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(flashTimer.current), []);
 
@@ -140,6 +141,7 @@ function Display({ slug }: { slug: string }) {
     const scoredTeam = latest.current.teams.find((t) => t.name === scored?.team?.name);
     if (scoredTeam) {
       setFlashTeamId(scoredTeam.teamId);
+      setFlashKey((k) => k + 1);
       clearTimeout(flashTimer.current);
       flashTimer.current = setTimeout(() => setFlashTeamId(null), 1500);
     }
@@ -226,6 +228,7 @@ function Display({ slug }: { slug: string }) {
                 history={stage.history}
                 now={now}
                 flashTeamId={flashTeamId}
+                flashKey={flashKey}
               />
             )}
             {director.scene === 'duels' && (
