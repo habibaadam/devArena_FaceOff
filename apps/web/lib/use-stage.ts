@@ -101,8 +101,8 @@ export function useStage(slug: string): StageState {
     setFresh([]);
   }, [slug]);
 
-  const addFresh = useCallback((incoming: StageItem[]) => {
-    const items = partitionFresh(seen.current, incoming, !initialLoaded.current);
+  const addFresh = useCallback((incoming: StageItem[], initial: boolean) => {
+    const items = partitionFresh(seen.current, incoming, initial);
     if (items.length > 0) setFresh((f) => [...f, ...items].slice(-FRESH_CAP));
   }, []);
 
@@ -112,7 +112,10 @@ export function useStage(slug: string): StageState {
     const incoming = events.data?.events;
     if (!incoming) return;
     // The payload is newest first; `fresh` is oldest first.
-    addFresh([...incoming].sort((a, b) => a.at.localeCompare(b.at)));
+    addFresh(
+      [...incoming].sort((a, b) => a.at.localeCompare(b.at)),
+      !initialLoaded.current,
+    );
     initialLoaded.current = true;
     setFeed((f) => mergeFeed(f, incoming));
     setPresence((p) => mergePresence(p, incoming));
@@ -152,7 +155,8 @@ export function useStage(slug: string): StageState {
         pendingItem.current = item;
         setFeed((f) => mergeFeed(f, [item]));
         setPresence((p) => mergePresence(p, [item]));
-        addFresh([item]);
+        // The stream has no replay, so its items are live even before the first events load.
+        addFresh([item], false);
 
         refetchStandings.run();
         if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
