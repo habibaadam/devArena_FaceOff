@@ -94,3 +94,17 @@ export interface EventsPayload {
   events: TickerEvent[];
   cursor: string | null;
 }
+
+export interface StageItem {
+  id: string;
+  at: string;
+  kind: 'solve' | 'answer' | 'join' | 'start';
+  who: string;
+  team: { name: string; avatarUrl: string | null } | null;
+  round: string;
+  challenge?: string;
+  points?: number;
+  segment?: 'MCQ' | 'CODING' | 'DEBUGGING';
+}
+
+export type StageEvent = { type: 'activity'; item: StageItem } | { type: 'ping' };
