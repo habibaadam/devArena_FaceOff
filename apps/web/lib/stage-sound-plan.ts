@@ -76,7 +76,7 @@ export function duckLevel(base: number, strength: DuckStrength): number {
   return base ** DUCK_POW[strength];
 }
 
-export const EVENT_SOUNDS: Record<SoundEvent, { len: number; duck: number }> = {
+export const EVENT_SOUNDS: Readonly<Record<SoundEvent, Readonly<{ len: number; duck: number }>>> = {
   join: { len: 0.12, duck: 0.9 },
   score: { len: 0.5, duck: 0.65 },
   overtake: { len: 0.6, duck: 0.45 },
@@ -96,13 +96,15 @@ export function gainSize(delta: number): 0 | 1 | 2 {
 
 export const RATE_LIMITS_MS = {
   join: 350, score: 220, overtake: 2000, lead: 6000, sting: 6000, scene: 1500,
-};
+} as const;
 
 export function createRateLimiter(
   minGapMs: Partial<Record<SoundEvent, number>>,
 ): (event: SoundEvent, now: number) => boolean {
   const last = new Map<SoundEvent, number>();
   return (event, now) => {
+    // A non-finite clock is refused and never recorded, so NaN cannot disable limiting.
+    if (!Number.isFinite(now)) return false;
     const gap = minGapMs[event];
     const prev = last.get(event);
     if (gap !== undefined && prev !== undefined && now - prev < gap) return false;
@@ -122,7 +124,7 @@ export interface SoundSettings {
   tick: number;
 }
 
-export const DEFAULT_SETTINGS: SoundSettings = {
+export const DEFAULT_SETTINGS: Readonly<SoundSettings> = {
   master: 0.6, music: 0.5, effects: 0.8, muted: false, musicOn: true,
   intensity: 2, ducking: 'light', tick: 0.35,
 };

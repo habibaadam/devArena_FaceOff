@@ -91,16 +91,32 @@ describe('planStep', () => {
     }
   });
 
-  it('plays chord stabs on steps 0, 6, 10 (bar 4 is D-G-B)', () => {
-    for (const s of [0, 6, 10]) {
-      expect(of(4, s, 'chords')).toEqual([
-        { layer: 'chords', kind: 'chord', midi: 62, steps: 2.5, vol: 0.22 },
-        { layer: 'chords', kind: 'chord', midi: 67, steps: 2.5, vol: 0.22 },
-        { layer: 'chords', kind: 'chord', midi: 71, steps: 2.5, vol: 0.22 },
-      ]);
+  it('plays chord stabs on steps 0, 6, 10 over every bar of the table', () => {
+    const chords = [
+      [60, 64, 67], [60, 64, 67], [60, 65, 69], [60, 65, 69],
+      [62, 67, 71], [60, 64, 69], [60, 65, 69], [62, 67, 71],
+    ];
+    for (let bar = 0; bar < 8; bar++) {
+      for (let s = 0; s < 16; s++) {
+        const c = of(bar, s, 'chords');
+        if (s === 0 || s === 6 || s === 10) {
+          expect(c).toEqual(
+            chords[bar].map((midi) => ({ layer: 'chords', kind: 'chord', midi, steps: 2.5, vol: 0.22 })),
+          );
+        } else {
+          expect(c).toEqual([]);
+        }
+      }
     }
-    expect(of(4, 3, 'chords')).toEqual([]);
-    expect(of(0, 0, 'chords').map((e) => e.midi)).toEqual([60, 64, 67]);
+  });
+
+  it('keeps the fill and drum pattern off other bars', () => {
+    for (const bar of [3, 5]) {
+      expect(of(bar, 0, 'drums')).toEqual([{ layer: 'drums', kind: 'kick', steps: 1, vol: 0.55 }]);
+      expect(of(bar, 4, 'drums').map((e) => e.kind)).toEqual(['snare', 'clap']);
+      expect(of(bar, 14, 'drums')).toEqual([]);
+      expect(of(bar, 2, 'hat')[0].vol).toBe(0.13);
+    }
   });
 
   it('plays the lead hook only in bars 3 and 7', () => {
@@ -143,6 +159,8 @@ describe('gainSize', () => {
     expect(gainSize(0.08)).toBe(2);
     expect(gainSize(NaN)).toBe(0);
     expect(gainSize(Infinity)).toBe(0);
+    expect(gainSize(-Infinity)).toBe(0);
+    expect(gainSize(-0.5)).toBe(0);
   });
 });
 
@@ -171,6 +189,16 @@ describe('createRateLimiter', () => {
     expect(allow('finish', 21)).toBe(true);
   });
 
+  it('refuses a non-finite clock without recording it', () => {
+    const allow = createRateLimiter({ score: 220 });
+    expect(allow('score', NaN)).toBe(false);
+    expect(allow('score', Infinity)).toBe(false);
+    expect(allow('score', 1000)).toBe(true);
+    expect(allow('score', NaN)).toBe(false);
+    expect(allow('score', 1100)).toBe(false);
+    expect(allow('finish', NaN)).toBe(false);
+  });
+
   it('exposes the configured limits', () => {
     expect(RATE_LIMITS_MS).toEqual({
       join: 350, score: 220, overtake: 2000, lead: 6000, sting: 6000, scene: 1500,
@@ -192,6 +220,17 @@ describe('parseSettings', () => {
       master: 0.6, music: 0.5, effects: 0.8, muted: false, musicOn: true,
       intensity: 2, ducking: 'light', tick: 0.35,
     });
+  });
+
+  it('defaults for non-object JSON and bad values', () => {
+    expect(parseSettings('[1,2]')).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('7')).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('{"intensity":"2"}').intensity).toBe(2);
+    expect(parseSettings('{"intensity":"3"}').intensity).toBe(DEFAULT_SETTINGS.intensity);
+    const huge = parseSettings('{"master":1e999,"music":-1e999,"tick":1e999}');
+    expect(huge.master).toBe(DEFAULT_SETTINGS.master);
+    expect(huge.music).toBe(DEFAULT_SETTINGS.music);
+    expect(huge.tick).toBe(DEFAULT_SETTINGS.tick);
   });
 
   it('keeps valid fields of a partial object and defaults the rest', () => {

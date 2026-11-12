@@ -31,6 +31,14 @@ describe('roundTransition', () => {
     expect(roundTransition(r('a', 'COMPLETED'), r('b', 'LIVE'))).toBe('start');
     expect(roundTransition(r('a', 'LIVE'), r('b', 'SCHEDULED'))).toBeNull();
   });
+  it('signals start but not the old round finish when LIVE moves to another LIVE id', () => {
+    // The previous round's finish is intentionally not reported by this function.
+    expect(roundTransition(r('a', 'LIVE'), r('b', 'LIVE'))).toBe('start');
+  });
+  it('is null when a LIVE round id changes to a non-LIVE id', () => {
+    expect(roundTransition(r('a', 'LIVE'), r('b', 'SCHEDULED'))).toBeNull();
+    expect(roundTransition(r('a', 'LIVE'), r('b', 'COMPLETED'))).toBeNull();
+  });
   it('is null when nothing changes', () => {
     expect(roundTransition(null, null)).toBeNull();
     expect(roundTransition(r('a', 'LIVE'), r('a', 'LIVE'))).toBeNull();
@@ -76,6 +84,13 @@ describe('scoreRises', () => {
     expect(scoreRises([team('a', 0.5)], [team('a', 0.51)])).toHaveLength(1);
     expect(scoreRises([team('a', 0.5)], [team('a', 0.75)], 0.25)).toEqual([{ teamId: 'a', delta: 0.25 }]);
     expect(scoreRises([team('a', 0.5)], [team('a', 0.6)], 0.2)).toEqual([]);
+  });
+  it('is not fooled by float noise at the default epsilon', () => {
+    expect(scoreRises([team('a', 0.5)], [team('a', 0.5 + (0.5005 - 0.5))])).toHaveLength(1);
+    const noisy = 0.5005 - 0.5;
+    expect(scoreRises([team('a', 0)], [team('a', noisy)])).toHaveLength(1);
+    const small = 0.5004 - 0.5;
+    expect(scoreRises([team('a', 0)], [team('a', small)])).toEqual([]);
   });
   it('ignores teams not present in both', () => {
     expect(scoreRises([team('a', 0.1)], [team('a', 0.1), team('new', 0.9)])).toEqual([]);
