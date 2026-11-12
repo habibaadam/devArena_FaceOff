@@ -14,6 +14,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { finalize, interval, map, merge, type Observable } from 'rxjs';
 import { Public } from '../common/decorators/public.decorator';
+import { ACCOUNT_THROTTLER } from '../common/guards/user-throttler.guard';
 import { PublicService } from './public.service';
 import { StageBus, type StageEvent } from './stage-bus';
 import { StreamLimiter } from './stream-limiter';
@@ -21,19 +22,24 @@ import { StreamLimiter } from './stream-limiter';
 /// Keeps idle proxies from closing the connection between real events.
 export const STREAM_HEARTBEAT_MS = 15_000;
 
+/// Every global named throttler applies to every route, so `room` overrides
+/// each of them; overriding only `default` would leave the others at their
+/// global limits.
+const room = (limit: number) => ({
+  default: { limit, ttl: 60_000 },
+  burst: { limit, ttl: 60_000 },
+  sustained: { limit: Math.ceil(limit / 3), ttl: 10_000 },
+  [ACCOUNT_THROTTLER]: { limit, ttl: 60_000 },
+});
+
 /// The audience display's data, readable without an account.
 ///
 /// Every route is `@Public()` and every route 404s unless the organizer turned
 /// `publicStandings` on for that competition. Nothing here exposes anything a
 /// signed-in participant could not already see on the leaderboard.
 ///
-/// **On the rate limit.** `UserThrottlerGuard` keys anonymous traffic by IP, so
-/// a hall of spectators behind one NAT shares a single bucket. At the
-/// leaderboard's 60/min that is three viewers before everyone is blocked —
-/// which would take the screen down at precisely the moment it matters. These
-/// limits are sized for a room, not a person, and the reads are cheap: the
-/// standings are served from a 2s cache, so most polls never reach the
-/// database.
+/// Anonymous traffic is keyed by IP, so a hall behind one NAT shares one
+/// bucket: the limits are sized for a room, not a person.
 @Controller('public/competitions')
 export class PublicController {
   constructor(
@@ -45,35 +51,35 @@ export class PublicController {
   /// Declared before `:slug/...` so a competition could never be named "live"
   /// and swallow this route.
   @Public()
-  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  @Throttle(room(300))
   @Get()
   watchable() {
     return this.publicData.watchable();
   }
 
   @Public()
-  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @Throttle(room(600))
   @Get(':slug/live')
   live(@Param('slug') slug: string) {
     return this.publicData.live(slug);
   }
 
   @Public()
-  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @Throttle(room(600))
   @Get(':slug/standings')
   standings(@Param('slug') slug: string) {
     return this.publicData.standings(slug);
   }
 
   @Public()
-  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @Throttle(room(600))
   @Get(':slug/events')
   events(@Param('slug') slug: string, @Query('since') since?: string) {
     return this.publicData.events(slug, since);
   }
 
   @Public()
-  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Throttle(room(300))
   @Get(':slug/spotlight')
   spotlight(@Param('slug') slug: string) {
     return this.publicData.spotlights(slug);
@@ -82,6 +88,7 @@ export class PublicController {
   /// Live activity for the audience stage. Each event's `data` is a StageEvent;
   /// no SSE event name is set, so clients read it from `onmessage`.
   @Public()
+  @Throttle(room(300))
   @Sse(':slug/stream')
   @Header('X-Accel-Buffering', 'no')
   async stream(

@@ -162,8 +162,8 @@ export function useStage(slug: string): StageState {
         if (item.kind === 'join' || item.kind === 'start') refetchLive.run();
       };
 
-      // EventSource does not retry after an HTTP error, and the API answers the
-      // sixth stream from one IP with a 429, so reconnecting is ours to do.
+      // EventSource does not retry after an HTTP error, and the API answers a
+      // stream over the per-IP cap with a 429, so reconnecting is ours to do.
       es.onerror = () => {
         es.close();
         source = null;
