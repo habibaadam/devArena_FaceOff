@@ -169,6 +169,17 @@ describe('partitionFresh', () => {
     expect(partitionFresh(seen, [at('x'), at('y')], false).map((i) => i.id)).toEqual(['y']);
   });
 
+  it('a stream item before the initial load is fresh once; the load only seeds the rest', () => {
+    const seen = new Set<string>();
+    const returned = [
+      ...partitionFresh(seen, [at('s')], false),
+      ...partitionFresh(seen, [at('h1'), at('s'), at('h2')], true),
+    ];
+    expect(returned.map((i) => i.id)).toEqual(['s']);
+    expect(seen.has('h1') && seen.has('h2')).toBe(true);
+    expect(partitionFresh(seen, [at('h1'), at('h2'), at('s')], false)).toEqual([]);
+  });
+
   it('keeps input order and dedupes within one batch', () => {
     const seen = new Set<string>();
     const out = partitionFresh(seen, [at('c'), at('a'), at('c'), at('b')], false);
