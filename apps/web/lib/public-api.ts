@@ -8,6 +8,10 @@ import type { Matchup } from './types';
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? '';
 
+export function publicApiBase(): string {
+  return BASE;
+}
+
 export async function publicApi<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${BASE}/api/public${path}`, {
     credentials: 'omit',
@@ -108,3 +112,20 @@ export interface StageItem {
 }
 
 export type StageEvent = { type: 'activity'; item: StageItem } | { type: 'ping' };
+
+export interface Spotlight {
+  kind: 'fastest' | 'streak' | 'hot';
+  who: string;
+  team: string;
+  headline: string;
+  detail: string;
+}
+
+export interface SpotlightPayload {
+  spotlights: Spotlight[];
+}
+
+export interface StageEventsPayload {
+  events: StageItem[];
+  cursor: string | null;
+}

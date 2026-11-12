@@ -1,0 +1,91 @@
+import type { StageItem, TeamRow } from './public-api';
+import { nextMoments, nextReconnectMs, parseStreamMessage, streamUrl } from './stage-stream';
+
+const item: StageItem = {
+  id: 'a1',
+  at: '2026-01-01T00:00:00.000Z',
+  kind: 'solve',
+  who: 'Ada',
+  team: null,
+  round: 'R1',
+};
+
+describe('nextReconnectMs', () => {
+  it('doubles from one second and caps at thirty', () => {
+    expect([0, 1, 2, 3, 4].map(nextReconnectMs)).toEqual([1000, 2000, 4000, 8000, 16000]);
+    expect(nextReconnectMs(5)).toBe(30000);
+    expect(nextReconnectMs(50)).toBe(30000);
+    expect(nextReconnectMs(5000)).toBe(30000);
+  });
+
+  it('treats negative and fractional attempts as the nearest valid one', () => {
+    expect(nextReconnectMs(-3)).toBe(1000);
+    expect(nextReconnectMs(1.9)).toBe(2000);
+    expect(nextReconnectMs(Number.NaN)).toBe(1000);
+  });
+});
+
+describe('parseStreamMessage', () => {
+  it('returns pings and valid activity', () => {
+    expect(parseStreamMessage('{"type":"ping"}')).toEqual({ type: 'ping' });
+    expect(parseStreamMessage(JSON.stringify({ type: 'activity', item }))).toEqual({
+      type: 'activity',
+      item,
+    });
+  });
+
+  it('returns null for garbage without throwing', () => {
+    for (const bad of ['', 'nope', '{', 'null', '42', '[]', '"x"', '{}', '{"type":"other"}']) {
+      expect(parseStreamMessage(bad)).toBeNull();
+    }
+  });
+
+  it('rejects activity with a malformed item', () => {
+    const wrap = (i: unknown) => JSON.stringify({ type: 'activity', item: i });
+    expect(parseStreamMessage(wrap(null))).toBeNull();
+    expect(parseStreamMessage(wrap({ ...item, id: 1 }))).toBeNull();
+    expect(parseStreamMessage(wrap({ ...item, at: undefined }))).toBeNull();
+    expect(parseStreamMessage(wrap({ ...item, kind: 'dance' }))).toBeNull();
+    expect(parseStreamMessage(wrap({ ...item, who: 5 }))).toBeNull();
+    expect(parseStreamMessage('{"type":"activity"}')).toBeNull();
+  });
+});
+
+describe('streamUrl', () => {
+  it('builds the stream path and encodes the slug', () => {
+    expect(streamUrl('spring-open', 'https://api.x')).toBe(
+      'https://api.x/api/public/competitions/spring-open/stream',
+    );
+    expect(streamUrl('a b/c', '')).toBe('/api/public/competitions/a%20b%2Fc/stream');
+  });
+});
+
+const team = (teamId: string, rank: number, finalScore: number): TeamRow => ({
+  rank,
+  teamId,
+  name: teamId,
+  avatarUrl: null,
+  memberCount: 1,
+  finalScore,
+  completedChallenges: 0,
+});
+
+describe('nextMoments', () => {
+  it('yields nothing and keeps seq on the first load', () => {
+    const r = nextMoments([], [team('a', 1, 10)], item, 3);
+    expect(r).toEqual({ seq: 3, list: [] });
+  });
+
+  it('bumps seq when a lead change happens', () => {
+    const prev = [team('a', 1, 10), team('b', 2, 8)];
+    const next = [team('b', 1, 12), team('a', 2, 10)];
+    const r = nextMoments(prev, next, null, 3);
+    expect(r.seq).toBe(4);
+    expect(r.list.length).toBeGreaterThan(0);
+  });
+
+  it('keeps seq when nothing happened', () => {
+    const t = [team('a', 1, 10), team('b', 2, 8)];
+    expect(nextMoments(t, t, null, 7)).toEqual({ seq: 7, list: [] });
+  });
+});
