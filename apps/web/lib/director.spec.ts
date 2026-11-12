@@ -178,9 +178,9 @@ describe('sceneAvailable', () => {
 });
 
 describe('goTo', () => {
-  it('jumps, resets the clock and pins the target scene', () => {
+  it('jumps and resets the clock without pinning', () => {
     const n = goTo(on('arena', 0), 'duels', 500);
-    expect(n).toMatchObject({ scene: 'duels', since: 500, pinned: 'duels', cutaway: null });
+    expect(n).toMatchObject({ scene: 'duels', since: 500, pinned: null, cutaway: null });
   });
 
   it('clears a running cutaway', () => {
@@ -189,14 +189,21 @@ describe('goTo', () => {
     expect(goTo(s, 'standings', 20)).toMatchObject({ scene: 'standings', cutaway: null });
   });
 
-  it('re-pins when already pinned elsewhere', () => {
+  it('keeps a pin, following it to the new scene', () => {
     const n = goTo(togglePin(on('arena', 0)), 'spotlight', 9);
     expect(n).toMatchObject({ scene: 'spotlight', pinned: 'spotlight' });
   });
 
-  it('holds the scene past its dwell', () => {
+  it('restarts the dwell: no advance until the new scene dwell has elapsed', () => {
     const n = goTo(on('arena', 0), 'standings', 100);
-    expect(nextState(n, ctx(100 + DWELL_MS.standings * 10)).scene).toBe('standings');
+    const dwell = DWELL_MS.standings;
+    expect(nextState(n, ctx(100 + dwell - 1)).scene).toBe('standings');
+    expect(nextState(n, ctx(100 + dwell)).scene).not.toBe('standings');
+  });
+
+  it('keeps rotating after a jump when not pinned', () => {
+    const n = goTo(on('arena', 0), 'standings', 100);
+    expect(nextState(n, ctx(100 + DWELL_MS.standings * 10)).scene).not.toBe('standings');
   });
 });
 
