@@ -2,6 +2,7 @@ import {
   CUTAWAY_MS,
   DWELL_MS,
   advance,
+  goTo,
   initialDirector,
   nextState,
   togglePin,
@@ -86,8 +87,9 @@ describe('cutaways', () => {
     const end = nextState(c, ctx(3000 + CUTAWAY_MS));
     expect(end.cutaway).toBeNull();
     expect(end.scene).toBe('standings');
-    expect(nextState(end, ctx(7000 + 5000 - 1)).scene).toBe('standings');
-    expect(nextState(end, ctx(7000 + 5000)).scene).toBe('duels');
+    const resumeAt = 3000 + CUTAWAY_MS;
+    expect(nextState(end, ctx(resumeAt + DWELL_MS.standings - 3000 - 1)).scene).toBe('standings');
+    expect(nextState(end, ctx(resumeAt + DWELL_MS.standings - 3000)).scene).toBe('duels');
   });
 
   it('ignores an equal-weight moment inside a cutaway', () => {
@@ -104,8 +106,9 @@ describe('cutaways', () => {
     expect(r.cutawayUntil).toBe(5000 + CUTAWAY_MS);
     const end = nextState(r, ctx(9000));
     expect(end.cutaway).toBeNull();
-    expect(nextState(end, ctx(9000 + 5000 - 1)).scene).toBe('standings');
-    expect(nextState(end, ctx(9000 + 5000)).scene).toBe('duels');
+    // Paused from 3000 to 9000 (6s); standings has run 3s of its dwell.
+    expect(nextState(end, ctx(9000 + DWELL_MS.standings - 3000 - 1)).scene).toBe('standings');
+    expect(nextState(end, ctx(9000 + DWELL_MS.standings - 3000)).scene).toBe('duels');
   });
 
   it('picks the heaviest of several fresh moments', () => {
@@ -157,6 +160,29 @@ describe('advance', () => {
     const s = nextState(togglePin(on('arena', 0)), ctx(10, { moments: [lead] }));
     const n = advance(s, ctx(20), 20);
     expect(n).toMatchObject({ scene: 'standings', pinned: 'standings', cutaway: null });
+  });
+});
+
+describe('goTo', () => {
+  it('jumps, resets the clock and pins the target scene', () => {
+    const n = goTo(on('arena', 0), 'duels', 500);
+    expect(n).toMatchObject({ scene: 'duels', since: 500, pinned: 'duels', cutaway: null });
+  });
+
+  it('clears a running cutaway', () => {
+    const s = nextState(on('arena', 0), ctx(10, { moments: [lead] }));
+    expect(s.cutaway).not.toBeNull();
+    expect(goTo(s, 'standings', 20)).toMatchObject({ scene: 'standings', cutaway: null });
+  });
+
+  it('re-pins when already pinned elsewhere', () => {
+    const n = goTo(togglePin(on('arena', 0)), 'spotlight', 9);
+    expect(n).toMatchObject({ scene: 'spotlight', pinned: 'spotlight' });
+  });
+
+  it('holds the scene past its dwell', () => {
+    const n = goTo(on('arena', 0), 'standings', 100);
+    expect(nextState(n, ctx(100 + DWELL_MS.standings * 10)).scene).toBe('standings');
   });
 });
 

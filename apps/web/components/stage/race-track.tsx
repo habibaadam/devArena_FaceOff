@@ -22,14 +22,26 @@ import type { MockTeam } from '@/lib/use-mock-standings';
 
 const W = 1000;
 const H = 600;
-const FLARE_MS = 1100;
-const BANNER_MS = 3500;
-// Seconds-based easing rate for markers and tower rows.
-const EASE = 2.4;
+/// Tunables. Times are milliseconds unless noted.
+const HERE_FLARE_MS = 2000;
+const GAIN_FLARE_MS = 2000;
+const BANNER_MS = 5000;
+/// Markers and tower rows close this fraction of the gap per second (exponential easing).
+const EASE = 1.2;
+/// Smallest standings rise worth a flare, as a score fraction (0.05 percentage points).
+const GAIN_MIN = 0.0005;
+/// Height the gain label rises over its life, in SVG units.
+const GAIN_RISE = 20;
 const COL_W = 256;
 const COL_GAP = 16;
 
 const shortName = (name: string) => name.replace(/^Team /, '');
+
+interface GainFlare {
+  id: string;
+  teamId: string;
+  text: string;
+}
 
 interface Run {
   order: MockTeam[];
@@ -62,24 +74,51 @@ export function RaceTrack({
   const lanes = lanesFor(teams.map((t) => t.id), slots.current);
 
   // Flares: pulses present at mount are history, the stage remounts this on every scene cycle.
+  // Score-tone pulses are ignored here: a rise in the standings drives the points flare instead.
   const seen = useRef<Set<string> | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [flares, setFlares] = useState<ArenaPulse[]>([]);
+  const [gains, setGains] = useState<GainFlare[]>([]);
+  const prevScores = useRef<Map<string, number> | null>(null);
+  const gainSeq = useRef(0);
+
+  const expireLater = (ms: number, drop: () => void) => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      drop();
+    }, ms);
+    timers.current.add(timer);
+  };
+
   useEffect(() => {
+    const here = (pulses ?? []).filter((p) => p.tone === 'here');
     if (seen.current === null) {
-      seen.current = seedPulses(pulses ?? []);
+      seen.current = seedPulses(here);
       return;
     }
-    const fresh = newPulses(seen.current, pulses ?? []);
+    const fresh = newPulses(seen.current, here);
     if (fresh.length === 0) return;
     setFlares((cur) => [...cur, ...fresh]);
     const done = new Set(fresh.map((p) => p.id));
-    const timer = setTimeout(() => {
-      timers.current.delete(timer);
-      setFlares((cur) => cur.filter((p) => !done.has(p.id)));
-    }, FLARE_MS + 100);
-    timers.current.add(timer);
+    expireLater(HERE_FLARE_MS + 100, () => setFlares((cur) => cur.filter((p) => !done.has(p.id))));
   }, [pulses]);
+
+  useEffect(() => {
+    const prev = prevScores.current;
+    prevScores.current = new Map(teams.map((t) => [t.id, t.score]));
+    if (!prev) return;
+    const rises: GainFlare[] = [];
+    for (const t of teams) {
+      const before = prev.get(t.id);
+      if (before === undefined || t.score - before < GAIN_MIN - 1e-9) continue;
+      rises.push({ id: `${t.id}-${gainSeq.current++}`, teamId: t.id, text: formatGain(t.score - before) });
+    }
+    if (rises.length === 0) return;
+    setGains((cur) => [...cur, ...rises]);
+    const done = new Set(rises.map((r) => r.id));
+    expireLater(GAIN_FLARE_MS + 100, () => setGains((cur) => cur.filter((r) => !done.has(r.id))));
+  }, [teams]);
+
   useEffect(() => {
     const pending = timers.current;
     return () => {
@@ -87,6 +126,7 @@ export function RaceTrack({
       pending.clear();
       seen.current = null;
       setFlares([]);
+      setGains([]);
     };
   }, []);
 
@@ -301,6 +341,11 @@ export function RaceTrack({
                   .map((p) => (
                     <Flare key={p.id} pulse={p} reduce={reduce} r={markerR} />
                   ))}
+                {gains
+                  .filter((p) => p.teamId === team.id)
+                  .map((p) => (
+                    <GainLabel key={p.id} text={p.text} reduce={reduce} r={markerR} />
+                  ))}
               </g>
             );
           })}
@@ -320,7 +365,7 @@ export function RaceTrack({
 
 /// A ring and a short label off a marker. No points: only who showed up.
 function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: number }) {
-  const seconds = FLARE_MS / 1000;
+  const seconds = HERE_FLARE_MS / 1000;
   return (
     <g pointerEvents="none">
       <motion.circle
@@ -348,6 +393,50 @@ function Flare({ pulse, reduce, r }: { pulse: ArenaPulse; reduce: boolean; r: nu
           {pulse.label}
         </motion.text>
       )}
+    </g>
+  );
+}
+
+/// "+3.5" floating off a marker when its standings score rises, with a brief pulse ring.
+/// Reduced motion keeps the label in place for the same time and drops the movement.
+function GainLabel({ text, reduce, r }: { text: string; reduce: boolean; r: number }) {
+  const seconds = GAIN_FLARE_MS / 1000;
+  const from = -r - 10;
+  const textProps = {
+    textAnchor: 'middle' as const,
+    fontSize: 22,
+    fontWeight: 700,
+    fill: 'var(--color-live)',
+    stroke: 'var(--color-surface-1)',
+    strokeWidth: 4,
+    paintOrder: 'stroke',
+  };
+  if (reduce) {
+    return (
+      <text {...textProps} y={from} pointerEvents="none">
+        {text}
+      </text>
+    );
+  }
+  return (
+    <g pointerEvents="none">
+      <motion.circle
+        r={r + 2}
+        fill="none"
+        stroke="var(--color-live)"
+        strokeWidth={3}
+        initial={{ scale: 1, opacity: 0.9 }}
+        animate={{ scale: 2, opacity: 0 }}
+        transition={{ duration: 0.8, ease: 'easeOut' }}
+      />
+      <motion.text
+        {...textProps}
+        initial={{ y: from, opacity: 1 }}
+        animate={{ y: from - GAIN_RISE, opacity: [1, 1, 0] }}
+        transition={{ duration: seconds, ease: 'easeOut', opacity: { duration: seconds, times: [0, 0.6, 1] } }}
+      >
+        {text}
+      </motion.text>
     </g>
   );
 }
