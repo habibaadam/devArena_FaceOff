@@ -8,6 +8,7 @@ const LABELS = {
   fastest: 'FASTEST SOLVE',
   streak: 'ON A STREAK',
   hot: 'HOT HAND',
+  pace: 'QUICK ON THE KEYS',
 } as const;
 
 export function SpotlightCard({ spotlight }: { spotlight: Spotlight }) {
