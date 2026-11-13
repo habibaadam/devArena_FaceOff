@@ -41,13 +41,17 @@ function minutes(seconds: number): string {
 
 /// What the round is, from the round row alone: its kind, its size and the clock each competitor gets.
 export function roundStartLine(round: PublicRound): string {
-  const parts = [`${segmentLabel(round.type)} round`];
+  const parts: string[] = [];
+  const kind = segmentLabel(round.type);
+  if (kind) parts.push(`${kind} round`);
   const count = round._count?.challenges ?? 0;
   if (round.type !== 'MCQ' && count > 0) parts.push(`${count} ${count === 1 ? 'challenge' : 'challenges'}`);
   if (round.durationSeconds && round.durationSeconds > 0) {
     parts.push(`${minutes(round.durationSeconds)} on each competitor's clock`);
   }
-  return parts.join(' · ');
+  // A mixed round times each part separately and the public row carries no
+  // single type or length, so say the one thing that is always true.
+  return parts.length > 0 ? parts.join(' · ') : "Each competitor's clock starts when they begin a part";
 }
 
 /// The leader of the standings as one line, or '' when there is nobody to name.

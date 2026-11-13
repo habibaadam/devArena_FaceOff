@@ -29,6 +29,10 @@ describe('roundStartLine', () => {
   it('says the kind, size and per-competitor clock', () => {
     expect(roundStartLine(round())).toBe("Coding round · 6 challenges · 45 min on each competitor's clock");
   });
+  it('falls back to the clock rule when the row has no type, size or length', () => {
+    const bare = { type: undefined, durationSeconds: null, _count: { challenges: 0 } } as unknown as Partial<PublicRound>;
+    expect(roundStartLine(round(bare))).toBe("Each competitor's clock starts when they begin a part");
+  });
   it('drops what the round row does not say', () => {
     expect(roundStartLine(round({ durationSeconds: null, _count: { challenges: 0 } }))).toBe('Coding round');
     expect(roundStartLine(round({ type: 'MCQ', durationSeconds: 3600 }))).toBe("MCQ round · 1 h on each competitor's clock");
