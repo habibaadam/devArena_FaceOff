@@ -14,7 +14,7 @@ import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
 import { cn } from '@/lib/cn';
 import { along, detectPass, lanesFor, lapPosition, stadiumPath, trackGeometry } from '@/lib/race-track';
 import { formatGain, formatScore } from '@/lib/score-format';
-import { teamColor } from '@/lib/team-color';
+import { teamColor, teamInk } from '@/lib/team-color';
 import type { MockTeam } from '@/lib/use-mock-standings';
 
 /// The arena: the headline over the race track on the left, the overtake banner
@@ -52,6 +52,11 @@ const SORT_DAMPING = 27;
 const NAME_FULL_SIZE_MAX = 11;
 /// Room round the stadium inside the viewBox (marker, leader ring) and below it (caption).
 const TRACK_PAD = 10;
+/// Marker size: half a lane less a unit, so neighbours at the same spot never touch.
+const MARKER_R_MAX = 16;
+/// Team letter size as a multiple of the marker radius, and the smallest worth drawing.
+const LETTER_SCALE = 1.8;
+const LETTER_MIN = 12;
 const CAPTION_ROOM = 36;
 const DISPLAY = 'var(--font-display)';
 const SANS = 'var(--font-sans)';
@@ -103,7 +108,8 @@ export function RaceTrack({
   const reduce = !!reduceMotion;
   const laneCount = Math.max(1, teams.length);
   const g = useMemo(() => trackGeometry(laneCount), [laneCount]);
-  const markerR = Math.min(14, g.laneWidth * 0.42);
+  const markerR = Math.min(MARKER_R_MAX, g.laneWidth / 2 - 1);
+  const letterSize = markerR * LETTER_SCALE;
   const lead = teams[0]?.score ?? 0;
   const second = teams[1];
   // Signal marks and "LEADER" only for a leader who is strictly ahead; a tie or all zeros is neutral.
@@ -332,14 +338,14 @@ export function RaceTrack({
                         strokeWidth={leader ? 2.5 : 1.5}
                       />
                       {leader && <circle r={markerR + 3} fill="none" stroke="var(--stage-signal)" strokeWidth={1.5} />}
-                      {markerR >= 9 && (
+                      {letterSize >= LETTER_MIN && (
                         <text
-                          y={7}
+                          y={letterSize * 0.35}
                           textAnchor="middle"
                           fontFamily={DISPLAY}
-                          fontSize={20}
-                          fontWeight={700}
-                          fill="var(--color-surface-0)"
+                          fontSize={letterSize}
+                          fontWeight={900}
+                          fill={teamInk(team.name)}
                           pointerEvents="none"
                         >
                           {shortName(team.name).charAt(0).toUpperCase()}
@@ -468,11 +474,9 @@ function TimingBoard({
                 </span>
                 <span
                   className={cn(
-                    'stage-chamfer flex size-[max(16px,calc(var(--u)*2.2))] items-center justify-center font-display text-[length:max(11px,calc(var(--u)*1.25))] font-black leading-none',
-                    // Daylight brand is a mid brass: the ground colour on it is 2.98:1, dark ink 5.09:1.
-                    color === 'var(--color-brand)' ? 'text-[var(--stage-on-field)]' : 'text-surface-0',
+                    'stage-chamfer flex size-[max(16px,calc(var(--u)*2.2))] items-center justify-center font-display text-[length:max(12px,calc(var(--u)*1.55))] font-black leading-none',
                   )}
-                  style={{ ...chamfer(0.6, 4), background: color }}
+                  style={{ ...chamfer(0.6, 4), background: color, color: teamInk(team.name) }}
                 >
                   {(lanes.get(team.id) ?? 0) + 1}
                 </span>

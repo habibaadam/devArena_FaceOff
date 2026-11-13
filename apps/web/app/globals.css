@@ -521,6 +521,16 @@
   --stage-cel-faint: #7e8a88;
   --stage-cel-accent: #c9a24b;
   --stage-cel-live: #e0836a;
+  /* Letters on team fills, per teamColor() palette slot: inkOn() of the fill.
+     team-color.spec.ts checks them against the fills in both themes. */
+  --team-ink-0: #000000;
+  --team-ink-1: #000000;
+  --team-ink-2: #000000;
+  --team-ink-3: #000000;
+  --team-ink-4: #000000;
+  --team-ink-5: #000000;
+  --team-ink-6: #000000;
+  --team-ink-7: #000000;
 }
 
 [data-theme='light'] .stage-theme {
@@ -561,6 +571,14 @@
   --stage-cel-faint: #7e8a88;
   --stage-cel-accent: #c9a24b;
   --stage-cel-live: #e0836a;
+  --team-ink-0: #ffffff;
+  --team-ink-1: #ffffff;
+  --team-ink-2: #ffffff;
+  --team-ink-3: #ffffff;
+  --team-ink-4: #ffffff;
+  --team-ink-5: #ffffff;
+  --team-ink-6: #ffffff;
+  --team-ink-7: #000000;
 }
 
 /* Put on the celebration slab: re-points the text tokens to its light-on-dark
