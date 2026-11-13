@@ -30,6 +30,8 @@ export interface PublicRound {
   state: string;
   orderIndex: number;
   durationSeconds: number | null;
+  /// Share of the final score, 0 to 1. Optional: an older API leaves it out.
+  weight?: number;
   _count: { challenges: number };
 }
 

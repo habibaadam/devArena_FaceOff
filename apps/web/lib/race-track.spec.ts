@@ -3,7 +3,11 @@ import {
   detectPass,
   laneIndexFor,
   lanesFor,
+  LAP_SHARE,
   lapFraction,
+  lapFractionFixed,
+  lapPosition,
+  lapScoreFor,
   stadiumPath,
   trackGeometry,
 } from './race-track';
@@ -94,6 +98,71 @@ describe('lapFraction', () => {
   it('never goes negative or past the front', () => {
     expect(lapFraction(-4, 100)).toBe(0);
     expect(lapFraction(140, 100)).toBeCloseTo(0.96, 10);
+  });
+});
+
+describe('lapScoreFor', () => {
+  const r = (state: string, weight?: unknown) => ({ state, weight });
+  it('is LAP_SHARE of the weight of the opened rounds only', () => {
+    expect(LAP_SHARE).toBe(0.6);
+    expect(lapScoreFor([r('LIVE', 0.25), r('SCHEDULED', 0.35), r('DRAFT', 0.4)])).toBeCloseTo(0.15, 10);
+    expect(
+      lapScoreFor([r('FINALIZED', 0.25), r('COMPLETED', 0.25), r('PAUSED', 0.25), r('ARCHIVED', 0.25)]),
+    ).toBeCloseTo(0.45, 10);
+  });
+  it('ignores weights that are missing, strings, NaN, infinite or not positive', () => {
+    expect(lapScoreFor([r('LIVE', '0.25'), r('LIVE', NaN), r('LIVE'), r('LIVE', Infinity), r('LIVE', -1)])).toBe(0);
+    expect(lapScoreFor([r('LIVE', '0.25'), r('COMPLETED', 0.5)])).toBeCloseTo(0.3, 10);
+  });
+  it('is 0 with no rounds', () => {
+    expect(lapScoreFor(undefined)).toBe(0);
+    expect(lapScoreFor(null)).toBe(0);
+    expect(lapScoreFor([])).toBe(0);
+  });
+});
+
+describe('lapFractionFixed', () => {
+  it('is the share of a lap, 0 for 0, capped at the front', () => {
+    expect(lapFractionFixed(0.075, 0.15)).toBeCloseTo(0.5, 10);
+    expect(lapFractionFixed(0, 0.15)).toBe(0);
+    expect(lapFractionFixed(-1, 0.15)).toBe(0);
+    expect(lapFractionFixed(0.25, 0.15)).toBe(0.96);
+    expect(lapFractionFixed(0.25, 0.15, 0.9)).toBe(0.9);
+    expect(lapFractionFixed(0.1, 0)).toBe(0);
+  });
+  it('never moves a team back when another team scores', () => {
+    const lap = 0.15;
+    const a = lapFractionFixed(0.05, lap);
+    // B overtakes and keeps scoring; A's position depends on A's score alone.
+    for (const b of [0.06, 0.1, 0.2]) {
+      expect(lapFractionFixed(0.05, lap)).toBe(a);
+      expect(lapFractionFixed(b, lap)).toBeGreaterThan(a);
+    }
+  });
+  it('only moves forward as a score rises', () => {
+    let last = 0;
+    for (const s of [0, 0.01, 0.02, 0.05, 0.09, 0.2]) {
+      const f = lapFractionFixed(s, 0.15);
+      expect(f).toBeGreaterThanOrEqual(last);
+      last = f;
+    }
+  });
+  it('gives tied teams the same position', () => {
+    expect(lapFractionFixed(0.07, 0.15)).toBe(lapFractionFixed(0.07, 0.15));
+    expect(lapPosition(0.07, 0.1, 0.15)).toBe(lapPosition(0.07, 0.07, 0.15));
+  });
+});
+
+describe('lapPosition', () => {
+  it('uses the fixed scale when the lap score is known', () => {
+    expect(lapPosition(0.03, 0.06, 0.15)).toBeCloseTo(0.2, 10);
+  });
+  it('falls back to the leader-relative scale without a usable lap score', () => {
+    for (const lap of [0, NaN, Infinity, -1]) {
+      expect(lapPosition(0.03, 0.06, lap)).toBeCloseTo(0.48, 10);
+      expect(lapPosition(0.06, 0.06, lap)).toBeCloseTo(0.96, 10);
+    }
+    expect(lapPosition(0.03, 0.06, lapScoreFor([{ state: 'LIVE' }]))).toBeCloseTo(0.48, 10);
   });
 });
 

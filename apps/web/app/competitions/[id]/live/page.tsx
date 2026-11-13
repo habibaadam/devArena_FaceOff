@@ -266,7 +266,7 @@ function Display({ slug }: { slug: string }) {
             className="absolute inset-0 overflow-y-auto overflow-x-hidden px-4 py-4 xl:px-10 xl:py-8"
           >
             {director.scene === 'arena' && (
-              <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} />
+              <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} rounds={stage.live?.rounds} />
             )}
             {director.scene === 'standings' && (
               <StandingsScene

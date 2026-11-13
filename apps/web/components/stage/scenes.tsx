@@ -4,7 +4,8 @@ import { useReducedMotion } from 'framer-motion';
 import { Avatar } from '@/components/ui/avatar';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import { cn } from '@/lib/cn';
-import type { HistoryPoint, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
+import type { HistoryPoint, PublicRound, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
+import { lapScoreFor } from '@/lib/race-track';
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
 import type { Matchup } from '@/lib/types';
 import { MomentumBoard } from './momentum-board';
@@ -19,10 +20,13 @@ export function ArenaScene({
   teams,
   pulses,
   feed,
+  rounds,
 }: {
   teams: TeamRow[];
   pulses: ArenaPulse[];
   feed: StageItem[];
+  /// The live payload's rounds; their weights set the track's fixed scale.
+  rounds?: readonly PublicRound[];
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   // Oldest first so the newest sits at the bottom of the ticker.
@@ -52,7 +56,13 @@ export function ArenaScene({
   );
 
   return (
-    <RaceTrack teams={toArenaTeams(teams)} reduceMotion={reduceMotion} pulses={pulses} ticker={ticker} />
+    <RaceTrack
+      teams={toArenaTeams(teams)}
+      lapScore={lapScoreFor(rounds)}
+      reduceMotion={reduceMotion}
+      pulses={pulses}
+      ticker={ticker}
+    />
   );
 }
 
