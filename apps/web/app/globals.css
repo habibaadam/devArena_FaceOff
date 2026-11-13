@@ -469,8 +469,9 @@
 
 /*
   The live stage's own theme, scoped to the page root so nothing else moves.
-  Slate-navy structure with the approved artifact palette: brass is the signal,
-  terracotta the live accent. The hub teal and orange appear only in the logo.
+  Dark surfaces, lines and ink are the platform's own dark theme so the stage
+  sits with the rest of the app; brass is the signal, terracotta the live
+  accent. The hub teal and orange appear only in the logo.
   It re-points the same --color-* properties the stage's utilities read, so no
   component asks which theme is active. Dark is the base and daylight overrides
   it under [data-theme='light'], the same way the app's own theme works.
@@ -484,17 +485,17 @@
   --font-sans: var(--font-barlow), 'Arial Narrow', system-ui, sans-serif;
   font-family: var(--font-sans);
 
-  --color-surface-0: #10151f;
-  --color-surface-1: #171e2b;
-  --color-surface-2: #1e2635;
-  --color-surface-3: #263044;
-  --color-surface-4: #303a4e;
-  --color-line: #2c3546;
-  --color-line-bright: #3d485c;
+  --color-surface-0: #000000;
+  --color-surface-1: #070b0b;
+  --color-surface-2: #0e1515;
+  --color-surface-3: #192322;
+  --color-surface-4: #24302f;
+  --color-line: #1c2726;
+  --color-line-bright: #2b3938;
 
-  --color-ink: #ece8df;
-  --color-ink-dim: #a7afbd;
-  --color-ink-faint: #8e97a6;
+  --color-ink: #e9efed;
+  --color-ink-dim: #99a5a3;
+  --color-ink-faint: #7e8a88;
 
   --color-brand: #c9a24b;
   --color-brand-bright: #c9a24b;
@@ -511,13 +512,13 @@
   --stage-live-mark: #c4573c;
   --stage-field: #c9a24b;
   --stage-bar-finished: #e6d3a0;
-  --stage-bar-idle: #68728a;
-  --stage-on-field: #10151f;
-  --stage-cel-bg: #1e2635;
-  --stage-cel-ghost: #283246;
-  --stage-cel-ink: #ece8df;
-  --stage-cel-dim: #a7afbd;
-  --stage-cel-faint: #8e97a6;
+  --stage-bar-idle: #5d6b69;
+  --stage-on-field: #070b0b;
+  --stage-cel-bg: #0e1515;
+  --stage-cel-ghost: #192322;
+  --stage-cel-ink: #e9efed;
+  --stage-cel-dim: #99a5a3;
+  --stage-cel-faint: #7e8a88;
   --stage-cel-accent: #c9a24b;
   --stage-cel-live: #e0836a;
 }
@@ -552,12 +553,12 @@
   --stage-bar-finished: #4d3a0e;
   --stage-bar-idle: #6f788a;
   --stage-on-field: #151b26;
-  --stage-cel-bg: #18202e;
-  --stage-cel-ghost: #222b3b;
+  --stage-cel-bg: #0e1515;
+  --stage-cel-ghost: #192322;
   /* The slab stays dark in both themes, so its text is light in both. */
-  --stage-cel-ink: #ece8df;
-  --stage-cel-dim: #a7afbd;
-  --stage-cel-faint: #8e97a6;
+  --stage-cel-ink: #e9efed;
+  --stage-cel-dim: #99a5a3;
+  --stage-cel-faint: #7e8a88;
   --stage-cel-accent: #c9a24b;
   --stage-cel-live: #e0836a;
 }
