@@ -1,6 +1,7 @@
 import {
   CUTAWAY_MS,
   DWELL_MS,
+  ROUND_CUTAWAY_MS,
   advance,
   goTo,
   initialDirector,
@@ -11,6 +12,7 @@ import {
   type DirectorState,
   type Scene,
 } from './director';
+import type { RoundCue } from './round-cue';
 import type { Moment } from './stage-model';
 
 const lead: Moment = { kind: 'lead-change', teamId: 'a', text: 'lead', weight: 3 };
@@ -223,5 +225,82 @@ describe('immutability', () => {
 
     expect({ state, c }).toEqual(copy);
     expect(cut).toEqual(cutCopy);
+  });
+});
+
+describe('round cutaways', () => {
+  const start: RoundCue = {
+    kind: 'round-start', key: 'start-r1', kicker: 'Round 1 is live', title: 'Foundations', line: '', mark: 'R1', weight: 3,
+  };
+  const finish: RoundCue = {
+    kind: 'round-finish', key: 'finish-r1', kicker: 'Round 1 complete', title: 'Foundations', line: '', mark: null, weight: 3,
+  };
+  const light: RoundCue = { ...start, key: 'light', weight: 1 };
+
+  it('shows a round card for its own longer hold', () => {
+    const n = nextState(on('arena'), ctx(100, { round: start }));
+    expect(n.cutaway).toEqual(start);
+    expect(n.cutawayUntil).toBe(100 + ROUND_CUTAWAY_MS);
+    expect(nextState(n, ctx(100 + ROUND_CUTAWAY_MS - 1)).cutaway).toEqual(start);
+    expect(nextState(n, ctx(100 + ROUND_CUTAWAY_MS)).cutaway).toBeNull();
+  });
+
+  it('replaces a lighter cutaway on air', () => {
+    const c = nextState(on('arena'), ctx(100, { moments: [overtake] }));
+    const n = nextState(c, ctx(1000, { round: start }));
+    expect(n.cutaway).toEqual(start);
+    expect(n.cutawayUntil).toBe(1000 + ROUND_CUTAWAY_MS);
+    expect(n.cutawayFrom).toBe(100);
+  });
+
+  it('waits behind an equal or heavier cutaway, then gets its full hold', () => {
+    const c = nextState(on('arena'), ctx(100, { moments: [lead] }));
+    const q = nextState(c, ctx(1000, { round: start }));
+    expect(q.cutaway).toEqual(lead);
+    expect(q.queued).toEqual(start);
+    const t = 100 + CUTAWAY_MS;
+    const shown = nextState(q, ctx(t));
+    expect(shown.cutaway).toEqual(start);
+    expect(shown.queued).toBeNull();
+    expect(shown.cutawayUntil).toBe(t + ROUND_CUTAWAY_MS);
+    expect(nextState(shown, ctx(t + ROUND_CUTAWAY_MS)).cutaway).toBeNull();
+  });
+
+  it('never interrupts a round card with a lighter one', () => {
+    const c = nextState(on('arena'), ctx(100, { round: start }));
+    const n = nextState(c, ctx(200, { round: light }));
+    expect(n.cutaway).toEqual(start);
+  });
+
+  it('holds at most one waiting card, the newest', () => {
+    const c = nextState(on('arena'), ctx(100, { round: finish }));
+    const a = nextState(c, ctx(200, { round: start }));
+    const b = nextState(a, ctx(300, { round: { ...start, key: 'start-r2' } }));
+    expect(b.queued?.key).toBe('start-r2');
+    expect(b.cutaway).toEqual(finish);
+  });
+
+  it('a moment does not cut a round card short', () => {
+    const c = nextState(on('arena'), ctx(100, { round: start }));
+    expect(nextState(c, ctx(200, { moments: [lead] })).cutaway).toEqual(start);
+    expect(nextState(c, ctx(200, { moments: [overtake] })).cutaway).toEqual(start);
+  });
+
+  it('rotation resumes with the dwell owed once both cards have shown', () => {
+    const c = nextState(on('standings', 0), ctx(3000, { moments: [lead] }));
+    const q = nextState(c, ctx(3500, { round: start }));
+    const shown = nextState(q, ctx(3000 + CUTAWAY_MS));
+    const end = nextState(shown, ctx(3000 + CUTAWAY_MS + ROUND_CUTAWAY_MS));
+    expect(end.cutaway).toBeNull();
+    const resumeAt = 3000 + CUTAWAY_MS + ROUND_CUTAWAY_MS;
+    expect(nextState(end, ctx(resumeAt + DWELL_MS.standings - 3000 - 1)).scene).toBe('standings');
+    expect(nextState(end, ctx(resumeAt + DWELL_MS.standings - 3000)).scene).toBe('duels');
+  });
+
+  it('jumping or advancing drops a waiting card too', () => {
+    const c = nextState(on('arena'), ctx(100, { moments: [lead] }));
+    const q = nextState(c, ctx(200, { round: start }));
+    expect(goTo(q, 'duels', 300).queued).toBeNull();
+    expect(advance(q, ctx(300), 300).queued).toBeNull();
   });
 });

@@ -1,4 +1,8 @@
+import type { RoundCue } from './round-cue';
 import { coalesceMoments, type Moment } from './stage-model';
+
+/// What a cutaway shows: a standings moment or a round opening or closing.
+export type Cutaway = Moment | RoundCue;
 
 export type Scene = 'arena' | 'standings' | 'duels' | 'spotlight';
 
@@ -12,6 +16,7 @@ export const DWELL_MS: Record<Scene, number> = {
 };
 
 export const CUTAWAY_MS = 4000;
+export const ROUND_CUTAWAY_MS = 6000;
 export const INTERRUPT_WEIGHT = 2;
 
 export interface DirectorContext {
@@ -20,21 +25,33 @@ export interface DirectorContext {
   hasDuels: boolean;
   /// Fresh moments for this tick only; they are consumed, never remembered.
   moments: Moment[];
+  /// A round that opened or closed on this tick.
+  round?: RoundCue | null;
 }
 
 export interface DirectorState {
   scene: Scene;
   /// When the current scene's dwell clock started, shifted forward by any time spent in a cutaway.
   since: number;
-  cutaway: Moment | null;
+  cutaway: Cutaway | null;
   cutawayUntil: number;
+  /// One round card waiting for an equal or heavier cutaway to finish; a newer one replaces it.
+  queued: RoundCue | null;
   pinned: Scene | null;
   /// When the first cutaway of the current run began; the pause that `since` absorbs when it ends.
   cutawayFrom: number;
 }
 
 export function initialDirector(now: number): DirectorState {
-  return { scene: 'arena', since: now, cutaway: null, cutawayUntil: 0, pinned: null, cutawayFrom: 0 };
+  return {
+    scene: 'arena',
+    since: now,
+    cutaway: null,
+    cutawayUntil: 0,
+    queued: null,
+    pinned: null,
+    cutawayFrom: 0,
+  };
 }
 
 /// Whether a scene has anything to show; arena and standings always do.
@@ -65,6 +82,20 @@ export function nextState(state: DirectorState, ctx: DirectorContext): DirectorS
   if (s.cutaway && ctx.now >= s.cutawayUntil) {
     s = { ...s, cutaway: null, since: s.since + (ctx.now - s.cutawayFrom) };
   }
+  if (!s.cutaway && s.queued) {
+    s = { ...s, cutaway: s.queued, queued: null, cutawayUntil: ctx.now + ROUND_CUTAWAY_MS, cutawayFrom: ctx.now };
+  }
+
+  const round = ctx.round;
+  if (round) {
+    if (!s.cutaway) {
+      s = { ...s, cutaway: round, cutawayUntil: ctx.now + ROUND_CUTAWAY_MS, cutawayFrom: ctx.now };
+    } else if (round.weight > s.cutaway.weight) {
+      s = { ...s, cutaway: round, cutawayUntil: ctx.now + ROUND_CUTAWAY_MS };
+    } else {
+      s = { ...s, queued: round };
+    }
+  }
 
   const [top] = coalesceMoments(ctx.moments, 1);
   if (top && top.weight >= INTERRUPT_WEIGHT) {
@@ -88,12 +119,12 @@ export function togglePin(state: DirectorState): DirectorState {
 
 export function advance(state: DirectorState, ctx: DirectorContext, now: number): DirectorState {
   const scene = following(state.scene, ctx);
-  return { ...state, scene, since: now, cutaway: null, pinned: state.pinned ? scene : null };
+  return { ...state, scene, since: now, cutaway: null, queued: null, pinned: state.pinned ? scene : null };
 }
 
 /// Jump to a scene without changing the pin status, like `advance`: unpinned rotation resumes
 /// from the chosen scene with a full dwell, and a pin follows to it. The dwell clock restarts and
-/// any cutaway is dropped.
+/// any cutaway, shown or queued, is dropped.
 export function goTo(state: DirectorState, scene: Scene, now: number): DirectorState {
-  return { ...state, scene, since: now, cutaway: null, pinned: state.pinned ? scene : null };
+  return { ...state, scene, since: now, cutaway: null, queued: null, pinned: state.pinned ? scene : null };
 }
