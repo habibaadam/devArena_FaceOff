@@ -69,8 +69,10 @@ const noSound = {
   enabled: false,
   muted: true,
   master: 0,
+  musicOn: false,
   onEnable: silent,
   onToggleMute: silent,
+  onToggleMusic: silent,
   onMaster: silent,
 };
 

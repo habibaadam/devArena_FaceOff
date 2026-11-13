@@ -116,8 +116,9 @@ export function useStageSound(): StageSound {
     (on: boolean) => {
       update({ musicOn: on });
       if (!enabledRef.current) return;
-      if (on) audio.current?.startMusic();
-      else audio.current?.stopMusic(0.8);
+      if (!on) audio.current?.stopMusic(0.8);
+      // Muted: the setting is saved, and unmuting starts the music.
+      else if (!settingsRef.current.muted) audio.current?.startMusic();
     },
     [update],
   );

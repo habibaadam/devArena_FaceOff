@@ -249,8 +249,10 @@ function Display({ slug }: { slug: string }) {
           enabled: sound.enabled,
           muted: sound.settings.muted,
           master: sound.settings.master,
+          musicOn: sound.settings.musicOn,
           onEnable: sound.enable,
           onToggleMute: () => sound.setMuted(!sound.settings.muted),
+          onToggleMusic: () => sound.setMusicOn(!sound.settings.musicOn),
           onMaster: sound.setMaster,
         }}
       />
