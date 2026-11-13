@@ -587,6 +587,84 @@
   );
 }
 
+/* Larger corner-cut for slabs and cards: top-right and bottom-left, 16px base, 28px from xl. */
+.stage-theme .stage-chamfer-lg {
+  --stage-chb: 1rem;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--stage-chb)) 0,
+    100% var(--stage-chb),
+    100% 100%,
+    var(--stage-chb) 100%,
+    0 calc(100% - var(--stage-chb))
+  );
+}
+
+@media (min-width: 80rem) {
+  .stage-theme .stage-chamfer-lg {
+    --stage-chb: 1.75rem;
+  }
+}
+
+/* Celebration cutaway: the slab wipes in over 320ms, then each piece slides in. */
+@keyframes stage-cel-wipe {
+  from {
+    clip-path: polygon(0 0, 4% 0, 4% var(--stage-chb), 0 100%, 0 100%, 0 calc(100% - var(--stage-chb)));
+  }
+  to {
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--stage-chb)) 0,
+      100% var(--stage-chb),
+      100% 100%,
+      var(--stage-chb) 100%,
+      0 calc(100% - var(--stage-chb))
+    );
+  }
+}
+@keyframes stage-cel-text {
+  from {
+    transform: translateX(-1.5rem);
+    clip-path: inset(-20% 100% -20% 0);
+  }
+  to {
+    transform: none;
+    clip-path: inset(-20% -10% -20% 0);
+  }
+}
+@keyframes stage-cel-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes stage-cel-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-theme .stage-cel-wipe {
+    animation: stage-cel-wipe 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .stage-theme .stage-cel-text {
+    animation: stage-cel-text 300ms var(--stage-cel-delay, 0ms) cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .stage-theme .stage-cel-draw {
+    transform-origin: 0 50%;
+    animation: stage-cel-draw 320ms 330ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .stage-theme .stage-cel-fade {
+    animation: stage-cel-fade 420ms 360ms ease both;
+  }
+}
+
 /* Diagonal stripe in the signal colour, a mark rather than text. */
 .stage-theme .stage-stripe {
   background: repeating-linear-gradient(
