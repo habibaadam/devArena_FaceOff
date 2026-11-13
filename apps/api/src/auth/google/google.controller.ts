@@ -17,6 +17,8 @@ import { requestContext } from '../../common/request-context';
 import { Public } from '../../common/decorators';
 import { TokenService } from '../token.service';
 import { setAuthCookies } from '../cookies';
+import { announceLogin } from '../auth.controller';
+import { StagePresence } from '../../public/stage-presence';
 import { GoogleOAuthService } from './google-oauth.service';
 import { GoogleSignInService } from './google-sign-in.service';
 import { ExchangeCodeDto } from './dto/google.dto';
@@ -46,6 +48,7 @@ export class GoogleController {
     private readonly signIn: GoogleSignInService,
     private readonly tokens: TokenService,
     private readonly config: AppConfigService,
+    private readonly presence: StagePresence,
   ) {}
 
   /// Asked before the frontend renders a provider button.
@@ -130,6 +133,7 @@ export class GoogleController {
 
     // Same seam as password login: identical cookies, TTLs and rotation.
     setAuthCookies(res, this.config, tokens);
+    announceLogin(this.presence, user.id);
 
     return { user };
   }

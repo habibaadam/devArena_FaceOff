@@ -8,9 +8,10 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { GoogleController } from './google/google.controller';
 import { GoogleOAuthService } from './google/google-oauth.service';
 import { GoogleSignInService } from './google/google-sign-in.service';
+import { StageModule } from '../public/stage.module';
 
 @Module({
-  imports: [PassportModule.register({ session: false }), JwtModule.register({})],
+  imports: [PassportModule.register({ session: false }), JwtModule.register({}), StageModule],
   // Registered unconditionally and reports its own availability, so the module
   // graph is identical everywhere — a conditional provider would hide wiring
   // mistakes on deployments without credentials.

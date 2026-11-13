@@ -15,6 +15,7 @@ import { AppConfigService } from '../config/config.service';
 import { requestContext } from '../common/request-context';
 import { CurrentUser, Public, type AuthenticatedUser } from '../common/decorators';
 import { AuthService } from './auth.service';
+import { StagePresence } from '../public/stage-presence';
 import { clearAuthCookies, REFRESH_COOKIE, setAuthCookies } from './cookies';
 import {
   ForgotPasswordDto,
@@ -26,11 +27,21 @@ import {
 
 const minutes = (n: number) => n * 60_000;
 
+/// Never lets the stage fail a sign-in. Refresh deliberately does not call it.
+export function announceLogin(presence: StagePresence, userId: string): void {
+  try {
+    presence.loggedIn(userId);
+  } catch {
+    // Swallowed: a stage toast is never worth a failed login.
+  }
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: AppConfigService,
+    private readonly presence: StagePresence,
   ) {}
 
   // Two limits on every public auth route: `account` is per (IP, email) so a
@@ -64,6 +75,7 @@ export class AuthController {
   ) {
     const result = await this.auth.login(dto, requestContext(req));
     setAuthCookies(res, this.config, result.tokens);
+    announceLogin(this.presence, result.user.id);
     return { user: result.user };
   }
 
