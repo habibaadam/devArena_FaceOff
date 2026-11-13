@@ -674,6 +674,46 @@
   );
 }
 
+/* Scorebug shapes at the artifact's proportions: an 8px corner cut (12px from
+   xl) and a pinned-block stripe whose band widens with the screen. */
+.stage-theme .stage-hud-cut {
+  --stage-hud-ch: 8px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--stage-hud-ch)) 0,
+    100% var(--stage-hud-ch),
+    100% 100%,
+    var(--stage-hud-ch) 100%,
+    0 calc(100% - var(--stage-hud-ch))
+  );
+}
+.stage-theme .stage-hud-stripe {
+  --stage-hud-sw: 3px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--stage-signal) 0 var(--stage-hud-sw),
+    transparent var(--stage-hud-sw) calc(var(--stage-hud-sw) * 2)
+  );
+}
+@media (min-width: 80rem) {
+  .stage-theme .stage-hud-cut {
+    --stage-hud-ch: 12px;
+  }
+  .stage-theme .stage-hud-stripe {
+    --stage-hud-sw: 5px;
+  }
+}
+@keyframes stage-hud-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-theme .stage-hud-breathe {
+    animation: stage-hud-breathe 2.4s ease-in-out infinite;
+  }
+}
+
 /* Every animation in the app is gated on this. */
 @media (prefers-reduced-motion: reduce) {
   *,
