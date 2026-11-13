@@ -32,7 +32,7 @@ export function ArenaScene({
   // Oldest first so the newest sits at the bottom of the ticker.
   const lines = feed.slice(0, TICKER_LINES).map((item, age) => ({ item, age })).reverse();
 
-  // Hidden below sm: the presence toast owns the bottom-left and a narrow scene has no room for both.
+  // Hidden below sm: a phone-width scene has no room for the ticker beside the arena.
   const ticker = (
     <ul aria-hidden className="pointer-events-none hidden w-[60%] max-w-xl flex-col items-end gap-0.5 sm:flex xl:gap-1">
       {lines.map(({ item, age }) => {

@@ -7,7 +7,6 @@ import { Celebration } from '@/components/stage/celebration';
 import { Dock, type DockLine } from '@/components/stage/dock';
 import { Hud } from '@/components/stage/hud';
 import { FLASH_MS } from '@/components/stage/momentum-board';
-import { PresenceToast } from '@/components/stage/presence-toast';
 import { ArenaScene, DuelsScene, SpotlightScene, StandingsScene } from '@/components/stage/scenes';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import {
@@ -25,12 +24,11 @@ import { roundCue } from '@/lib/round-cue';
 import {
   consumeMoments,
   dwellProgress,
-  feedLine,
+  dockLine,
   foldPresence,
   keyAction,
   pulseFor,
   toastActive,
-  toastLabel,
   type ToastState,
 } from '@/lib/stage-glue';
 import type { Moment } from '@/lib/stage-model';
@@ -228,8 +226,8 @@ function Display({ slug }: { slug: string }) {
 
   const latestItem = stage.feed[0];
   let line: DockLine | null = null;
-  if (latestItem) line = { key: latestItem.id, ...feedLine(latestItem) };
-  else if (toast && toastActive(toast, now)) line = { key: `toast-${toast.shownAt}`, who: '', text: toastLabel(toast), points: null };
+  if (latestItem) line = { key: latestItem.id, ...dockLine(latestItem) };
+  const presence = toast && toastActive(toast, now) ? toast : null;
 
   // Frozen during a cutaway, since the scene's dwell clock is paused then.
   const progress = dwellProgress(director, director.cutaway ? director.cutawayFrom : now);
@@ -287,13 +285,13 @@ function Display({ slug }: { slug: string }) {
         </AnimatePresence>
 
         <Celebration cue={director.cutaway} />
-        <PresenceToast toast={toast} now={now} />
       </section>
 
       <Dock
         progress={progress}
         progressKey={`${director.scene}-${director.since}`}
         line={line}
+        presence={presence}
       />
     </main>
   );

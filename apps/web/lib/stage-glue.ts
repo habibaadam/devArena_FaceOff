@@ -58,6 +58,12 @@ export function feedLine(item: StageItem): { who: string; text: string; points: 
   return { who: item.who, text: presenceText(item), points: null };
 }
 
+/// The activity line for the dock. Presence items already carry the name in their text.
+export function dockLine(item: StageItem): { who: string; text: string; points: string | null } {
+  if (item.kind === 'join' || item.kind === 'start') return { who: '', text: presenceText(item), points: null };
+  return feedLine(item);
+}
+
 export interface ToastState {
   kind: 'join' | 'start';
   text: string;
