@@ -1,7 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { RoundState } from '@prisma/client';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Category, Difficulty, RoundState } from '@prisma/client';
 import { ChallengesService } from './challenges.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { CreateDebuggingChallengeDto } from './dto/challenge.dto';
 
 function build({
   inUse = [] as string[],
@@ -164,5 +165,93 @@ describe('ChallengesService.remove', () => {
     const { service } = build({ exists: false });
 
     await expect(service.remove('a')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+/// `createDebugging` had no spec at all, which is how it came to diverge from
+/// `createCoding`: the coding path requires a visible test case and the
+/// debugging path did not, so a debugging challenge could be created with every
+/// case hidden and a participant would see no example of the expected output.
+function buildCreate() {
+  const create = jest.fn().mockResolvedValue({ id: 'challenge-1' });
+  const prisma = { challenge: { create } } as unknown as PrismaService;
+  return { service: new ChallengesService(prisma), create };
+}
+
+const debuggingDto = (over: Record<string, unknown> = {}) =>
+  ({
+    title: 'A basket worth exactly the tier amount gets no discount',
+    category: Category.DEBUGGING,
+    difficulty: Difficulty.EASY,
+    points: 20,
+    bugReport: 'Two shops report that a basket worth exactly the tier amount is charged full price.',
+    failingTestOutput: 'FAIL sample case 1\n  expected 4750\n  got 5000',
+    brokenCode: { PYTHON: 'print(1)' },
+    testCases: [
+      { stdin: '1\n', expectedOutput: 'ONE', isHidden: false },
+      { stdin: '2\n', expectedOutput: 'TWO', isHidden: true },
+    ],
+    ...over,
+  }) as unknown as CreateDebuggingChallengeDto;
+
+describe('ChallengesService.createDebugging', () => {
+  it('refuses a challenge with no hidden test case', async () => {
+    const { service, create } = buildCreate();
+    await expect(
+      service.createDebugging(
+        debuggingDto({ testCases: [{ stdin: '1\n', expectedOutput: 'ONE', isHidden: false }] }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a challenge with no visible test case', async () => {
+    // The divergence from createCoding. Without a visible case the participant
+    // is shown no example of what the fixed program should print.
+    const { service, create } = buildCreate();
+    await expect(
+      service.createDebugging(
+        debuggingDto({ testCases: [{ stdin: '1\n', expectedOutput: 'ONE', isHidden: true }] }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses empty brokenCode', async () => {
+    const { service, create } = buildCreate();
+    await expect(service.createDebugging(debuggingDto({ brokenCode: {} }))).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('writes maxFileSizeKb when given', async () => {
+    // CreateCodingChallengeDto exposes this and the debugging DTO did not, so a
+    // debugging challenge was stuck with the 1024 KB schema default.
+    const { service, create } = buildCreate();
+    await service.createDebugging(debuggingDto({ maxFileSizeKb: 512 }));
+    expect(create.mock.calls[0][0].data.debuggingChallenge.create.maxFileSizeKb).toBe(512);
+  });
+
+  it('leaves maxFileSizeKb to the schema default when not given', async () => {
+    const { service, create } = buildCreate();
+    await service.createDebugging(debuggingDto());
+    expect(create.mock.calls[0][0].data.debuggingChallenge.create.maxFileSizeKb).toBeUndefined();
+  });
+
+  it('assigns orderIndex by array position', async () => {
+    const { service, create } = buildCreate();
+    await service.createDebugging(
+      debuggingDto({
+        testCases: [
+          { stdin: 'a\n', expectedOutput: 'A', isHidden: false },
+          { stdin: 'b\n', expectedOutput: 'B', isHidden: true },
+          { stdin: 'c\n', expectedOutput: 'C', isHidden: true, weight: 3 },
+        ],
+      }),
+    );
+    const cases = create.mock.calls[0][0].data.debuggingChallenge.create.testCases.create;
+    expect(cases.map((c: { orderIndex: number }) => c.orderIndex)).toEqual([0, 1, 2]);
+    expect(cases.map((c: { weight: number }) => c.weight)).toEqual([1, 1, 3]);
   });
 });

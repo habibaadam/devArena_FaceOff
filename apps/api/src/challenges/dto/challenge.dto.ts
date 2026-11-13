@@ -272,6 +272,15 @@ export class CreateDebuggingChallengeDto {
   @Max(512000)
   memoryLimitKb?: number;
 
+  /// Present on CreateCodingChallengeDto and missing here, so a debugging
+  /// challenge was always created with the 1024 KB schema default however
+  /// large a context file or an expected output it carried.
+  @IsOptional()
+  @IsInt()
+  @Min(256)
+  @Max(1024)
+  maxFileSizeKb?: number;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(50)

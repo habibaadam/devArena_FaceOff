@@ -15,6 +15,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { api, ApiError } from '@/lib/api';
 import { countByKey, libraryKey } from '@/lib/duplicates';
+import { detailSections, type OrganizerChallenge } from '@/lib/challenge-detail';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import type { CompetitionListItem } from '@/lib/types';
@@ -750,9 +751,80 @@ function DebuggingForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+/// One challenge, in full, without attaching it to a round first.
+///
+/// Fetched only when opened: the organizer select carries every test case and
+/// every language of code, which is far too much to pull for a whole library
+/// of 25 or 150 rows on the chance that one gets looked at.
+function ChallengeDetail({ id }: { id: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['admin-challenge', id],
+    queryFn: () => api<OrganizerChallenge>(`/challenges/${id}`),
+  });
+
+  if (isLoading) {
+    return <p className="mt-3 text-[13px] text-ink-faint">Loading the question…</p>;
+  }
+
+  if (error || !data) {
+    return (
+      <p className="mt-3 text-[13px] text-danger">
+        {error instanceof ApiError ? error.displayMessage : 'Could not load this question.'}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 space-y-3 border-t border-line pt-3">
+      {detailSections(data).map((section) => (
+        <div key={section.label}>
+          <p className="font-mono text-[10px] uppercase tracking-[0.13em] text-ink-faint">
+            {section.label}
+          </p>
+
+          {section.body !== undefined &&
+            (section.mono ? (
+              <pre className="mt-1.5 max-h-60 overflow-auto border border-line bg-surface-0 p-3 font-mono text-[12px] leading-relaxed">
+                <code>{section.body}</code>
+              </pre>
+            ) : (
+              <p className="mt-1.5 whitespace-pre-wrap text-[13.5px] leading-relaxed text-ink-dim">
+                {section.body}
+              </p>
+            ))}
+
+          {section.parts && (
+            <div className="mt-1.5 space-y-1.5">
+              {section.parts.map((part) => (
+                <div key={part.name} className="border border-line">
+                  <p className="border-b border-line bg-surface-2 px-3 py-1.5 font-mono text-[11px] text-ink-dim">
+                    {part.name}
+                  </p>
+                  {section.mono ? (
+                    <pre className="max-h-56 overflow-auto bg-surface-0 p-3 font-mono text-[12px] leading-relaxed">
+                      <code>{part.body}</code>
+                    </pre>
+                  ) : (
+                    <p className="px-3 py-2 text-[13.5px] leading-relaxed text-ink-dim">
+                      {part.body}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ChallengesContent() {
   const [creating, setCreating] = useState<'MCQ' | 'CODING' | 'DEBUGGING' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // One open at a time: the panel carries every test case and every language,
+  // so several open at once makes the library unreadable rather than richer.
+  const [viewing, setViewing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ChallengeRow | null>(null);
   const [view, setView] = useState<View>('ALL');
   const [competition, setCompetition] = useState('');
@@ -889,15 +961,28 @@ function ChallengesContent() {
         subtitle="Author questions and problems, then publish them for use in rounds."
         actions={
           <>
-            {/* Two importers, because the two formats need different files. The
-                MCQ one takes a single document; coding and debugging need the
-                prose and the code separately, since PDF extraction mangles
-                code. Labelled by what they import rather than by how. */}
+            {/* One button per kind, matching the three view tabs and the three
+                New buttons beside these. There are only TWO importers -- the
+                MCQ one takes a single document, while coding and debugging need
+                the prose and the code separately, since PDF extraction mangles
+                code -- so Import problems and Import bug hunts land on the same
+                screen, which sorts each question by whether its sidecar entry
+                carries a bug report.
+
+                A combined "Import problems & bug hunts" button was tried and
+                was worse: it is the only control on this page that names two
+                kinds, so an organizer looking for the one that fills the Bug
+                hunts tab had to read it as a list rather than recognise it. Two
+                buttons to one route costs nothing; a missing button costs the
+                organizer the feature. */}
             <Link href="/admin/challenges/import">
               <Button variant="secondary">Import questions</Button>
             </Link>
             <Link href="/admin/challenges/import-coding">
               <Button variant="secondary">Import problems</Button>
+            </Link>
+            <Link href="/admin/challenges/import-coding">
+              <Button variant="secondary">Import bug hunts</Button>
             </Link>
             <Button
               variant={creating === 'MCQ' ? 'primary' : 'secondary'}
@@ -1027,7 +1112,8 @@ function ChallengesContent() {
         <div className="panel hairline overflow-hidden">
           <ul className="divide-y divide-line/60">
             {shown.map((challenge) => (
-              <li key={challenge.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <li key={challenge.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px]">{challenge.title}</p>
                   <p className="text-[13px] text-ink-faint">
@@ -1057,6 +1143,17 @@ function ChallengesContent() {
                 >
                   {challenge.isPublished ? 'Unpublish' : 'Publish'}
                 </Button>
+                {/* Before this, the only way to read a question was to attach
+                    it to a round and preview the round -- while this same row
+                    offered Publish and Delete, both of which are consequential
+                    and neither of which could be judged from a title. */}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setViewing(viewing === challenge.id ? null : challenge.id)}
+                >
+                  {viewing === challenge.id ? 'Hide' : 'View'}
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1067,6 +1164,8 @@ function ChallengesContent() {
                 >
                   Delete
                 </Button>
+                </div>
+                {viewing === challenge.id && <ChallengeDetail id={challenge.id} />}
               </li>
             ))}
           </ul>
