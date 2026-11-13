@@ -1,6 +1,6 @@
 'use client';
 
-import { Volume2, VolumeX } from 'lucide-react';
+import { Music, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { releaseAfterPointer } from './pointer';
 
@@ -8,8 +8,11 @@ export interface SoundControlProps {
   enabled: boolean;
   muted: boolean;
   master: number;
+  /// Background music only; the event sounds keep playing when it is off.
+  musicOn: boolean;
   onEnable: () => void;
   onToggleMute: () => void;
+  onToggleMusic: () => void;
   onMaster: (v: number) => void;
 }
 
@@ -21,8 +24,10 @@ export function SoundControl({
   enabled,
   muted,
   master,
+  musicOn,
   onEnable,
   onToggleMute,
+  onToggleMusic,
   onMaster,
   buttonClassName,
 }: SoundControlProps & { buttonClassName?: string }) {
@@ -50,6 +55,29 @@ export function SoundControl({
       >
         <Icon aria-hidden className="size-4 xl:size-5" />
       </button>
+      {enabled && (
+        <button
+          type="button"
+          onClick={(e) => {
+            releaseAfterPointer(e);
+            onToggleMusic();
+          }}
+          aria-label="Background music"
+          aria-pressed={musicOn}
+          title={musicOn ? 'Turn music off (event sounds stay on)' : 'Turn music on'}
+          className={
+            buttonClassName ??
+            cn('grid size-8 place-items-center text-ink-dim hover:bg-surface-3 hover:text-ink xl:size-10', FOCUS)
+          }
+        >
+          <span className="relative grid place-items-center">
+            <Music aria-hidden className={cn('size-4 xl:size-5', !musicOn && 'opacity-60')} />
+            {!musicOn && (
+              <span aria-hidden className="absolute h-0.5 w-[135%] rotate-45 bg-current xl:h-[3px]" />
+            )}
+          </span>
+        </button>
+      )}
       {enabled && !muted && (
         <input
           type="range"
