@@ -12,14 +12,16 @@ import {
 } from 'react';
 import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
 import { cn } from '@/lib/cn';
-import { along, detectPass, lanesFor, lapFraction, stadiumPath, trackGeometry } from '@/lib/race-track';
+import { along, detectPass, lanesFor, lapPosition, stadiumPath, trackGeometry } from '@/lib/race-track';
 import { formatGain, formatScore } from '@/lib/score-format';
 import { teamColor } from '@/lib/team-color';
 import type { MockTeam } from '@/lib/use-mock-standings';
 
 /// The arena: the headline over the race track on the left, the overtake banner
 /// under it, and the timing board on the right. Every team has its own lane round
-/// a stadium and runs as far round as its share of the leader's points.
+/// a stadium and runs as far round as its share of the points available so far
+/// (see lapScoreFor), so a marker only ever moves forward. Without round weights
+/// it falls back to its share of the leader's points.
 ///
 /// Sizes come from `--u`, one 96th of the scene's width, so the composition keeps
 /// the broadcast layout's proportions on any screen; `max()` floors keep a phone legible.
@@ -80,15 +82,19 @@ function freeSlot(taken: number[]): number {
 interface Run {
   order: MockTeam[];
   lanes: Map<string, number>;
+  lapScore: number;
 }
 
 export function RaceTrack({
   teams,
+  lapScore = 0,
   pulses,
   reduceMotion,
   ticker,
 }: {
   teams: MockTeam[];
+  /// Score worth a full lap; 0 draws each team against the leader instead.
+  lapScore?: number;
   pulses?: readonly ArenaPulse[];
   reduceMotion: boolean | null;
   /// Bottom-right of the track column, in the row the presence toast covers on the left.
@@ -184,7 +190,7 @@ export function RaceTrack({
     const live = new Set<string>();
     for (const team of cur.order) {
       live.add(team.id);
-      const target = lapFraction(team.score, leadScore);
+      const target = lapPosition(team.score, leadScore, cur.lapScore);
       const lane = cur.lanes.get(team.id) ?? 0;
       const was = anim.current.get(team.id);
       const f = was === undefined ? target : was + (target - was) * k;
@@ -199,10 +205,10 @@ export function RaceTrack({
 
   // Publish the new standings to the loop before paint; new teams snap into place.
   useLayoutEffect(() => {
-    run.current = { order: teams, lanes };
+    run.current = { order: teams, lanes, lapScore };
     step(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teams, laneCount, reduce]);
+  }, [teams, laneCount, reduce, lapScore]);
 
   // Banner on a change between consecutive renders; the first render is not news.
   // One at a time: a newer pass replaces the one showing and restarts its clock.

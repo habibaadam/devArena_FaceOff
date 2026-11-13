@@ -82,6 +82,37 @@ export function lapFraction(score: number, leadScore: number, front = 0.96): num
   return Math.min(front, (front * score) / leadScore);
 }
 
+/// A full lap is this share of the points the opened rounds make available.
+export const LAP_SHARE = 0.6;
+const OPENED_STATES = new Set(['LIVE', 'PAUSED', 'COMPLETED', 'FINALIZED']);
+
+/// The score worth one full lap: LAP_SHARE of the summed weight of every round
+/// that has been opened. Scores are sums of weighted scores, so that weight is
+/// the most a team can have so far. 0 when no usable weight is known.
+export function lapScoreFor(rounds: readonly { state: string; weight?: unknown }[] | null | undefined): number {
+  let opened = 0;
+  for (const r of rounds ?? []) {
+    const w = r.weight;
+    if (OPENED_STATES.has(r.state) && typeof w === 'number' && Number.isFinite(w) && w > 0) opened += w;
+  }
+  return LAP_SHARE * opened;
+}
+
+/// How far round the lap a team is on a fixed scale: a score only ever moves a
+/// marker forward, whatever the others do. Capped at `front`.
+export function lapFractionFixed(score: number, lapScore: number, front = 0.96): number {
+  if (!(lapScore > 0) || !(score > 0)) return 0;
+  return Math.min(front, score / lapScore);
+}
+
+/// The fixed scale when a lap score is known, else the leader-relative one, so a
+/// payload without round weights still draws a race.
+export function lapPosition(score: number, leadScore: number, lapScore: number, front = 0.96): number {
+  return lapScore > 0 && Number.isFinite(lapScore)
+    ? lapFractionFixed(score, lapScore, front)
+    : lapFraction(score, leadScore, front);
+}
+
 interface Ranked {
   id: string;
   name: string;
