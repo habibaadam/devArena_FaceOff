@@ -20,6 +20,7 @@ import { ROLE_RANK } from '../auth/guards/roles.guard';
 import { VerifiedEmailGuard } from '../auth/guards/verified-email.guard';
 import { RoundsService } from './rounds.service';
 import { RoundPreviewService } from './round-preview.service';
+import { StagePresence } from '../public/stage-presence';
 import {
   CreateRoundDto,
   SetRoundChallengesDto,
@@ -33,6 +34,7 @@ export class RoundsController {
   constructor(
     private readonly rounds: RoundsService,
     private readonly previewRuns: RoundPreviewService,
+    private readonly presence: StagePresence,
   ) {}
 
   @Post('competitions/:competitionId/rounds')
@@ -45,13 +47,22 @@ export class RoundsController {
   }
 
   @Get('rounds/:id')
-  findOne(
+  async findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return ROLE_RANK[user.role] >= ROLE_RANK[Role.ORGANIZER]
-      ? this.rounds.findOneForOrganizer(id)
-      : this.rounds.findOneForParticipant(id, user.id);
+    if (ROLE_RANK[user.role] >= ROLE_RANK[Role.ORGANIZER]) {
+      return this.rounds.findOneForOrganizer(id);
+    }
+    const round = await this.rounds.findOneForParticipant(id, user.id);
+    if (round.enrolled) {
+      try {
+        this.presence.openedRound(round.competitionId, user.id);
+      } catch {
+        // The round page must load whatever the stage does.
+      }
+    }
+    return round;
   }
 
   /// What starting would cost, without starting. The round page needs to show

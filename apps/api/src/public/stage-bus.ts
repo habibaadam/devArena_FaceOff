@@ -50,6 +50,10 @@ export class StageBus implements OnModuleDestroy {
     return (this.listeners.get(competitionId) ?? 0) > 0;
   }
 
+  hasAnySubscribers(): boolean {
+    return this.listeners.size > 0;
+  }
+
   private release(competitionId: string): void {
     const left = (this.listeners.get(competitionId) ?? 0) - 1;
     if (left > 0) this.listeners.set(competitionId, left);
