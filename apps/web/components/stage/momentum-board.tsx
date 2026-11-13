@@ -60,7 +60,7 @@ export function MomentumBoard({
               aria-hidden
               className="absolute inset-y-0 left-0 w-1.5 bg-[var(--stage-signal)] xl:w-2.5"
             />
-            Momentum board
+            Standings
           </h2>
           <div className="min-w-0 flex-1 basis-64 sm:text-right">
             {hotTeam && (
