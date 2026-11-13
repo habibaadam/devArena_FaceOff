@@ -152,4 +152,11 @@ describe('nextRoundEvent', () => {
   it('first payload with a live round is silent', () => {
     expect(nextRoundEvent(undefined, 'a', 'LIVE').event).toBeNull();
   });
+  it('names the round each event is about, even after the API drops it', () => {
+    expect(nextRoundEvent(NO_ROUND, 'a', 'LIVE').subject).toBe('a');
+    expect(nextRoundEvent(r('a', 'LIVE'), '', '').subject).toBe('a');
+    expect(nextRoundEvent(r('a', 'LIVE'), 'a', 'COMPLETED').subject).toBe('a');
+    expect(nextRoundEvent(r('a', 'COMPLETED'), 'b', 'LIVE').subject).toBe('b');
+    expect(nextRoundEvent(r('a', 'LIVE'), 'a', 'PAUSED').subject).toBe('');
+  });
 });

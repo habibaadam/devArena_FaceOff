@@ -20,7 +20,8 @@ import {
   type DirectorState,
   type Scene,
 } from '@/lib/director';
-import type { TeamRow } from '@/lib/public-api';
+import type { LivePayload, TeamRow } from '@/lib/public-api';
+import { roundCue } from '@/lib/round-cue';
 import {
   consumeMoments,
   dwellProgress,
@@ -70,6 +71,7 @@ interface Latest {
   hasSpotlight: boolean;
   hasDuels: boolean;
   teams: TeamRow[];
+  live: LivePayload | undefined;
 }
 
 function contextFor(latest: Latest, now: number, moments: Moment[]): DirectorContext {
@@ -95,18 +97,27 @@ function Display({ slug }: { slug: string }) {
     director: initialDirector(Date.now()),
     spotIndex: -1,
   }));
-  useStageSoundTriggers(stage.teams, stage.live, stage.moments, director.scene, play);
   // Starts at `since`, so the first render's progress is exactly 0 on server and client.
   const [now, setNow] = useState(() => director.since);
 
-  const latest = useRef<Latest>({ hasSpotlight: false, hasDuels: false, teams: [] });
+  const latest = useRef<Latest>({ hasSpotlight: false, hasDuels: false, teams: [], live: undefined });
   useEffect(() => {
     latest.current = {
       hasSpotlight: stage.spotlights.length > 0,
       hasDuels: (stage.live?.matchups?.length ?? 0) > 0,
       teams: stage.teams,
+      live: stage.live,
     };
   });
+
+  const onRound = useCallback((event: 'start' | 'finish', roundId: string) => {
+    const cue = roundCue(event, roundId, latest.current.live, latest.current.teams);
+    if (!cue) return;
+    const t = Date.now();
+    setNow(t);
+    dispatch({ type: 'tick', ctx: { ...contextFor(latest.current, t, []), round: cue } });
+  }, []);
+  useStageSoundTriggers(stage.teams, stage.live, stage.moments, director.scene, play, onRound);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -273,7 +284,7 @@ function Display({ slug }: { slug: string }) {
           </motion.div>
         </AnimatePresence>
 
-        <Celebration moment={director.cutaway} />
+        <Celebration cue={director.cutaway} />
         <PresenceToast toast={toast} now={now} />
       </section>
 

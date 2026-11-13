@@ -79,12 +79,16 @@ export const NO_ROUND: RoundRef = { id: '', state: '' };
 /**
  * Maps the hook's round primitives to a transition. `roundId` is '' when the
  * API reports no current round (it nulls it once a round completes).
+ * `subject` is the round the event is about: the new one for a start, the
+ * previous one for a finish (the API may already have dropped it).
  */
 export function nextRoundEvent(
   prev: RoundRef | undefined,
   roundId: string,
   roundState: string,
-): { event: 'start' | 'finish' | null; stored: RoundRef } {
+): { event: 'start' | 'finish' | null; stored: RoundRef; subject: string } {
   const next = roundId === '' ? null : { id: roundId, state: roundState };
-  return { event: roundTransition(prev, next), stored: next ?? NO_ROUND };
+  const event = roundTransition(prev, next);
+  const subject = event === 'start' ? roundId : event === 'finish' ? (prev?.id ?? '') : '';
+  return { event, stored: next ?? NO_ROUND, subject };
 }

@@ -24,7 +24,14 @@ export function useStageSoundTriggers(
   moments: StageState['moments'],
   scene: Scene,
   play: StageSound['play'],
+  /** Told of every round transition the sound plays for, with the round it concerns. */
+  onRound?: (event: 'start' | 'finish', roundId: string) => void,
 ) {
+  const onRoundRef = useRef(onRound);
+  useEffect(() => {
+    onRoundRef.current = onRound;
+  });
+
   const prevTeams = useRef<TeamRow[]>([]);
   useEffect(() => {
     const rises = scoreRises(prevTeams.current, teams);
@@ -59,9 +66,11 @@ export function useStageSoundTriggers(
   const roundState = live ? (live.currentRound?.state ?? '') : undefined;
   useEffect(() => {
     if (roundId === undefined || roundState === undefined) return;
-    const { event, stored } = nextRoundEvent(prevRound.current, roundId, roundState);
+    const { event, stored, subject } = nextRoundEvent(prevRound.current, roundId, roundState);
     prevRound.current = stored;
-    if (event) play(event);
+    if (!event) return;
+    play(event);
+    onRoundRef.current?.(event, subject);
   }, [roundId, roundState, play]);
 
   const prevClock = useRef<number | null | undefined>(undefined);

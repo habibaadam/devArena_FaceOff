@@ -2,6 +2,9 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { CSSProperties } from 'react';
+import { cn } from '@/lib/cn';
+import type { Cutaway } from '@/lib/director';
+import { isRoundCue } from '@/lib/round-cue';
 import type { Moment } from '@/lib/stage-model';
 
 const KICKERS: Record<Moment['kind'], string> = {
@@ -40,15 +43,46 @@ export function splitMoment(m: Moment): { who: string; take: string } {
 
 const delay = (ms: number): CSSProperties => ({ ['--stage-cel-delay' as string]: `${ms}ms` });
 
-export function Celebration({ moment }: { moment: Moment | null }) {
+interface Slab {
+  key: string;
+  kicker: string;
+  who: string;
+  take: string;
+  ghost: string | null;
+  /// A round going live is the one card that speaks in the live colour.
+  live: boolean;
+}
+
+function slabFor(cue: Cutaway): Slab {
+  if (isRoundCue(cue)) {
+    return {
+      key: cue.key,
+      kicker: cue.kicker,
+      who: cue.title,
+      take: cue.line,
+      ghost: cue.mark,
+      live: cue.kind === 'round-start',
+    };
+  }
+  const parts = splitMoment(cue);
+  return {
+    key: `${cue.kind}-${cue.teamId}-${cue.text}`,
+    kicker: KICKERS[cue.kind],
+    ...parts,
+    ghost: cue.kind === 'lead-change' ? 'P1' : null,
+    live: false,
+  };
+}
+
+export function Celebration({ cue }: { cue: Cutaway | null }) {
   const reduceMotion = useReducedMotion();
-  const parts = moment ? splitMoment(moment) : null;
+  const slab = cue ? slabFor(cue) : null;
 
   return (
     <AnimatePresence>
-      {moment && parts && (
+      {slab && (
         <motion.div
-          key={`${moment.kind}-${moment.teamId}-${moment.text}`}
+          key={slab.key}
           initial={{ opacity: 1 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -56,39 +90,45 @@ export function Celebration({ moment }: { moment: Moment | null }) {
           className="absolute inset-0 z-20 bg-surface-0"
         >
           <div className="stage-slab stage-chamfer-lg stage-cel-wipe absolute inset-x-3 bottom-3 top-3 overflow-hidden bg-[var(--stage-cel-bg)] xl:inset-x-6 xl:bottom-6 xl:top-6">
-            {moment.kind === 'lead-change' && (
+            {slab.ghost && (
               <span
                 aria-hidden
                 className="stage-cel-fade absolute bottom-2 right-6 font-display text-[9rem] font-black leading-[0.8] text-[var(--stage-cel-ghost)] sm:text-[14rem] xl:bottom-4 xl:right-12 xl:text-[26rem]"
               >
-                P1
+                {slab.ghost}
               </span>
             )}
 
             <div className="relative flex h-full flex-col justify-center px-6 sm:px-10 xl:px-20">
               <p
                 style={delay(140)}
-                className="stage-cel-text font-sans text-sm font-bold uppercase tracking-[0.16em] text-brand-bright xl:text-3xl"
+                className={cn(
+                  'stage-cel-text font-sans text-sm font-bold uppercase tracking-[0.16em] xl:text-3xl',
+                  slab.live ? 'text-live' : 'text-brand-bright',
+                )}
               >
-                {KICKERS[moment.kind]}
+                {slab.kicker}
               </p>
               <h2
                 style={delay(200)}
                 className="stage-cel-text mt-3 break-words font-display text-5xl font-black uppercase leading-[0.85] text-ink sm:text-7xl xl:mt-5 xl:text-[11rem]"
               >
-                {parts.who}
+                {slab.who}
               </h2>
-              {parts.take && (
+              {slab.take && (
                 <p
                   style={delay(270)}
                   className="stage-cel-text mt-4 break-words font-display text-2xl font-extrabold uppercase tracking-[0.02em] text-ink sm:text-4xl xl:mt-8 xl:text-7xl"
                 >
-                  {parts.take}
+                  {slab.take}
                 </p>
               )}
               <div
                 aria-hidden
-                className="stage-cel-draw mt-5 h-[3px] w-32 bg-[var(--stage-cel-accent)] sm:w-48 xl:mt-8 xl:h-1 xl:w-96"
+                className={cn(
+                  'stage-cel-draw mt-5 h-[3px] w-32 sm:w-48 xl:mt-8 xl:h-1 xl:w-96',
+                  slab.live ? 'bg-[var(--stage-cel-live)]' : 'bg-[var(--stage-cel-accent)]',
+                )}
               />
             </div>
           </div>
