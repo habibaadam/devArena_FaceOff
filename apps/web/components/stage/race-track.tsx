@@ -1,32 +1,34 @@
 'use client';
 
-import { motion, useAnimationFrame } from 'framer-motion';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
+import { AnimatePresence, motion, useAnimationFrame } from 'framer-motion';
 import {
-  along,
-  detectPass,
-  lanesFor,
-  lapFraction,
-  stadiumPath,
-  towerLayout,
-  trackGeometry,
-} from '@/lib/race-track';
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { newPulses, seedPulses, type ArenaPulse } from '@/lib/arena-pulses';
+import { cn } from '@/lib/cn';
+import { along, detectPass, lanesFor, lapFraction, stadiumPath, trackGeometry } from '@/lib/race-track';
 import { formatGain, formatScore } from '@/lib/score-format';
 import { teamColor } from '@/lib/team-color';
 import type { MockTeam } from '@/lib/use-mock-standings';
 
-/// The race track: every team has its own lane round a stadium and runs as far
-/// round as its share of the leader's points. A timing tower in the infield
-/// carries the names, so the markers stay clean and cannot collide.
+/// The arena: the headline over the race track on the left, the overtake banner
+/// under it, and the timing board on the right. Every team has its own lane round
+/// a stadium and runs as far round as its share of the leader's points.
+///
+/// Sizes come from `--u`, one 96th of the scene's width, so the composition keeps
+/// the broadcast layout's proportions on any screen; `max()` floors keep a phone legible.
 
-const W = 1000;
-const H = 600;
 /// Tunables. Times are milliseconds unless noted.
 const HERE_FLARE_MS = 2000;
 const GAIN_FLARE_MS = 2000;
 const BANNER_MS = 5000;
-/// Markers and tower rows close this fraction of the gap per second (exponential easing).
+/// Markers close this fraction of the gap per second (exponential easing).
 const EASE = 1.2;
 /// Smallest standings rise worth a flare, as a score fraction (0.05 percentage points).
 const GAIN_MIN = 0.0005;
@@ -41,25 +43,26 @@ const GAIN_STACK_STEP = GAIN_FONT + GAIN_RISE;
 const GAIN_STACK_MAX = 2;
 /// Duration of the ring pulse on a marker, in seconds.
 const GAIN_RING_S = 0.8;
-const COL_W = 256;
-const COL_GAP = 16;
+/// Board re-sort spring, the momentum board's.
+const SORT_STIFFNESS = 150;
+const SORT_DAMPING = 27;
+/// Names longer than this drop to the smaller board size and may wrap to two lines.
+const NAME_FULL_SIZE_MAX = 11;
+/// Room round the stadium inside the viewBox (marker, leader ring) and below it (caption).
+const TRACK_PAD = 10;
+const CAPTION_ROOM = 36;
 const DISPLAY = 'var(--font-display)';
 const SANS = 'var(--font-sans)';
-const HEADLINE_FONT = 44;
-const SUBLINE_FONT = 22;
-const BANNER_FONT = 30;
-/// Padding round the banner text inside its field plate, in SVG units.
-const BANNER_PAD_X = 16;
-const BANNER_PAD_TOP = 2;
-const BANNER_PAD_BOTTOM = 5;
 const TABULAR = { fontVariantNumeric: 'tabular-nums' } as const;
-// Tower name: 7 capitals at about 0.55em (Big Shoulders is condensed) = 73 units at 19, ending near
-// x=129; the score (about 54 units at 18) starts near x=148, so the name stays in its column.
-const NAME_FONT = 19;
-const NAME_CUT = 7;
-const SCORE_X = 202;
+const WIPE_EASE = [0.22, 0.61, 0.36, 1] as const;
+
+/// One grid for the board's header and rows: position, lane chip, team, score, gap.
+const BOARD_COLS =
+  'grid grid-cols-[max(22px,calc(var(--u)*3.2))_max(18px,calc(var(--u)*2.8))_minmax(0,1fr)_max(50px,calc(var(--u)*7))_max(56px,calc(var(--u)*6.6))] items-center gap-x-[max(6px,calc(var(--u)*0.6))]';
 
 const shortName = (name: string) => name.replace(/^Team /, '');
+const chamfer = (u: number, floor: number) =>
+  ({ '--stage-ch': `max(${floor}px, calc(var(--u) * ${u}))` }) as CSSProperties;
 
 interface GainFlare {
   id: string;
@@ -83,19 +86,21 @@ export function RaceTrack({
   teams,
   pulses,
   reduceMotion,
+  ticker,
 }: {
   teams: MockTeam[];
   pulses?: readonly ArenaPulse[];
   reduceMotion: boolean | null;
+  /// Bottom-right of the track column, in the row the presence toast covers on the left.
+  ticker?: ReactNode;
 }) {
   const reduce = !!reduceMotion;
   const laneCount = Math.max(1, teams.length);
   const g = useMemo(() => trackGeometry(laneCount), [laneCount]);
   const markerR = Math.min(14, g.laneWidth * 0.42);
-  const tower = towerLayout(teams.length, 2 * g.innerR);
   const lead = teams[0]?.score ?? 0;
   const second = teams[1];
-  // Gold and "LEAD" only for a leader who is strictly ahead; a tie or all zeros is neutral.
+  // Signal marks and "LEADER" only for a leader who is strictly ahead; a tie or all zeros is neutral.
   const clearLead = lead > 0 && (!second || lead > second.score);
 
   // A team keeps the lane it first appeared in, so an overtake is a run, not a swap.
@@ -108,8 +113,10 @@ export function RaceTrack({
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [flares, setFlares] = useState<ArenaPulse[]>([]);
   const [gains, setGains] = useState<GainFlare[]>([]);
+  const [banner, setBanner] = useState<{ id: number; text: string } | null>(null);
   const prevScores = useRef<Map<string, number> | null>(null);
   const gainSeq = useRef(0);
+  const bannerSeq = useRef(0);
 
   const expireLater = (ms: number, drop: () => void) => {
     const timer = setTimeout(() => {
@@ -159,100 +166,58 @@ export function RaceTrack({
       seen.current = null;
       setFlares([]);
       setGains([]);
+      setBanner(null);
     };
   }, []);
 
-  // The one frame loop writes everything that moves straight to the DOM.
+  // The one frame loop writes every marker position straight to the DOM.
   const run = useRef<Run | null>(null);
   const markerEls = useRef(new Map<string, SVGGElement>());
-  const rowEls = useRef(new Map<string, SVGGElement>());
-  const anim = useRef(new Map<string, { f: number; rx: number; ry: number }>());
-  const bannerEl = useRef<SVGTextElement>(null);
-  const bannerBg = useRef<SVGRectElement>(null);
-  /// Banner text the plate was last measured for, and whether that measure was usable.
-  const plateFor = useRef<{ text: string; ok: boolean }>({ text: '', ok: false });
-  const subEl = useRef<SVGTextElement>(null);
-  const banner = useRef({ until: 0 });
+  const anim = useRef(new Map<string, number>());
   const prevOrder = useRef<MockTeam[] | null>(null);
 
-  const rowPos = (rank: number) => {
-    const col = Math.floor(rank / Math.max(1, tower.rows));
-    const row = rank % Math.max(1, tower.rows);
-    const x0 = g.cx - (tower.cols * COL_W + (tower.cols - 1) * COL_GAP) / 2;
-    return {
-      x: x0 + col * (COL_W + COL_GAP),
-      y: g.cy - (tower.rows * tower.pitch) / 2 + (row + 0.5) * tower.pitch + 7,
-    };
-  };
-
-  const step = (dt: number, now: number) => {
+  const step = (dt: number) => {
     const cur = run.current;
     if (!cur) return;
     const k = reduce ? 1 : 1 - Math.exp(-dt * EASE);
     const leadScore = cur.order[0]?.score ?? 0;
     const live = new Set<string>();
-    cur.order.forEach((team, rank) => {
+    for (const team of cur.order) {
       live.add(team.id);
       const target = lapFraction(team.score, leadScore);
       const lane = cur.lanes.get(team.id) ?? 0;
-      const pos = rowPos(rank);
-      let m = anim.current.get(team.id);
-      if (!m) {
-        m = { f: target, rx: pos.x, ry: pos.y };
-        anim.current.set(team.id, m);
-      } else {
-        m.f += (target - m.f) * k;
-        const kr = Math.min(1, k * 1.6);
-        m.rx += (pos.x - m.rx) * kr;
-        m.ry += (pos.y - m.ry) * kr;
-      }
-      const p = along(g, g.innerR + (lane + 0.5) * g.laneWidth, m.f);
+      const was = anim.current.get(team.id);
+      const f = was === undefined ? target : was + (target - was) * k;
+      anim.current.set(team.id, f);
+      const p = along(g, g.innerR + (lane + 0.5) * g.laneWidth, f);
       markerEls.current.get(team.id)?.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
-      rowEls.current.get(team.id)?.setAttribute('transform', `translate(${m.rx.toFixed(1)} ${m.ry.toFixed(1)})`);
-    });
-    for (const id of anim.current.keys()) if (!live.has(id)) anim.current.delete(id);
-
-    const showing = now < banner.current.until;
-    bannerEl.current?.setAttribute('opacity', showing ? '1' : '0');
-    const plate = bannerBg.current;
-    if (plate) {
-      plate.setAttribute('opacity', showing ? '1' : '0');
-      const text = bannerEl.current?.textContent ?? '';
-      if (showing && (plateFor.current.text !== text || !plateFor.current.ok)) {
-        const box = bannerEl.current?.getBBox();
-        const ok = !!box && box.width > 0;
-        plateFor.current = { text, ok };
-        if (box && ok) {
-          plate.setAttribute('x', (box.x - BANNER_PAD_X).toFixed(1));
-          plate.setAttribute('y', (box.y - BANNER_PAD_TOP).toFixed(1));
-          plate.setAttribute('width', (box.width + 2 * BANNER_PAD_X).toFixed(1));
-          plate.setAttribute('height', (box.height + BANNER_PAD_TOP + BANNER_PAD_BOTTOM).toFixed(1));
-        }
-      }
     }
-    subEl.current?.setAttribute('opacity', showing ? '0' : '1');
+    for (const id of anim.current.keys()) if (!live.has(id)) anim.current.delete(id);
   };
 
-  useAnimationFrame((_, delta) => step(Math.min(delta, 100) / 1000, performance.now()));
+  useAnimationFrame((_, delta) => step(Math.min(delta, 100) / 1000));
 
   // Publish the new standings to the loop before paint; new teams snap into place.
   useLayoutEffect(() => {
     run.current = { order: teams, lanes };
-    step(0, performance.now());
+    step(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teams, laneCount, reduce]);
 
   // Banner on a change between consecutive renders; the first render is not news.
+  // One at a time: a newer pass replaces the one showing and restarts its clock.
   useEffect(() => {
     const prev = prevOrder.current;
     prevOrder.current = teams;
     if (!prev) return;
     const found = detectPass(prev, teams);
-    if (!found || !bannerEl.current) return;
+    if (!found) return;
     const who = shortName(found.who).toUpperCase();
-    bannerEl.current.textContent =
+    const text =
       found.kind === 'lead' ? `${who} TAKES THE LEAD` : `${who} PASSES ${shortName(found.passed ?? '').toUpperCase()}`;
-    banner.current.until = performance.now() + BANNER_MS;
+    const id = ++bannerSeq.current;
+    setBanner({ id, text });
+    expireLater(BANNER_MS, () => setBanner((cur) => (cur?.id === id ? null : cur)));
   }, [teams]);
 
   const leaderName = teams[0] ? shortName(teams[0].name).toUpperCase() : '';
@@ -260,184 +225,169 @@ export function RaceTrack({
   const subline =
     clearLead && second ? `by ${formatGain(lead - second.score)} over ${shortName(second.name).toUpperCase()}` : '';
 
+  // The viewBox hugs the stadium and its caption, so the oval fills its column.
   const startY = g.cy + g.outerR;
+  const vbX = g.cx - g.width / 2 - TRACK_PAD;
+  const vbY = g.cy - g.outerR - TRACK_PAD;
+  const vbW = g.width + 2 * TRACK_PAD;
+  const vbH = g.height + TRACK_PAD + CAPTION_ROOM;
 
   return (
-    <div className="h-full w-full">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="h-full w-full select-none"
-        preserveAspectRatio="xMidYMid meet"
-        aria-hidden
-        focusable="false"
-        fontFamily={SANS}
-      >
-        {/* Headline and the overtake banner share one line. */}
-        <text
-          x={W / 2}
-          y={40}
-          textAnchor="middle"
-          fontFamily={DISPLAY}
-          fontSize={HEADLINE_FONT}
-          fontWeight={800}
-          letterSpacing="0.04em"
-          fill={clearLead ? 'var(--stage-signal-ink)' : 'var(--color-ink)'}
-        >
-          {headline}
-        </text>
-        <text
-          ref={subEl}
-          x={W / 2}
-          y={72}
-          textAnchor="middle"
-          fontFamily={SANS}
-          fontSize={SUBLINE_FONT}
-          fontWeight={600}
-          style={TABULAR}
-          fill="var(--color-ink-dim)"
-        >
-          {subline}
-        </text>
-        <rect ref={bannerBg} x={W / 2} y={72} width={0} height={0} fill="var(--stage-field)" opacity={0} />
-        <text
-          ref={bannerEl}
-          x={W / 2}
-          y={72}
-          textAnchor="middle"
-          fontFamily={DISPLAY}
-          fontSize={BANNER_FONT}
-          fontWeight={800}
-          letterSpacing="0.06em"
-          fill="var(--stage-on-field)"
-          opacity={0}
-        />
+    // `--u` resolves where it is used, against this container, so the grid is the child, not this.
+    <div className="@container h-full w-full" style={{ '--u': 'calc(100cqw / 96)' } as CSSProperties}>
+      <div className="relative pb-[4.5rem] lg:grid lg:h-full lg:grid-cols-[minmax(0,57fr)_minmax(0,34fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-[calc(var(--u)*3)] lg:pb-0">
+        {/* Track column: headline, oval, banner, then the ticker in the toast's row. */}
+        <div className="flex min-h-0 flex-col">
+          <div className="shrink-0">
+            <p className="break-words font-display text-[length:max(24px,calc(var(--u)*4.6))] font-black uppercase leading-[0.9] text-ink">
+              {headline}
+            </p>
+            {subline && (
+              <p
+                className="stage-chamfer relative mt-[max(4px,calc(var(--u)*0.7))] inline-block max-w-full bg-surface-1 py-[0.2em] pl-[1em] pr-[0.8em] text-[length:max(13px,calc(var(--u)*1.8))] font-bold text-ink"
+                style={{ ...chamfer(0.9, 5), ...TABULAR }}
+              >
+                <span aria-hidden className="absolute inset-y-0 left-0 w-[max(3px,calc(var(--u)*0.4))] bg-[var(--stage-signal)]" />
+                {subline}
+              </p>
+            )}
+          </div>
 
-        {/* Lanes from the outside in, alternating panel tones; the infield is the ground. */}
-        <path d={stadiumPath(g, g.outerR)} fill="none" stroke="var(--color-line-bright)" strokeWidth={3} />
-        {Array.from({ length: laneCount }, (_, k) => {
-          const i = laneCount - 1 - k;
-          return (
-            <path
-              key={i}
-              d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
-              fill={i % 2 === 0 ? 'var(--color-surface-1)' : 'var(--color-surface-2)'}
-            />
-          );
-        })}
-        {Array.from({ length: laneCount - 1 }, (_, i) => (
-          <path
-            key={i}
-            d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
-            fill="none"
-            stroke="var(--color-line)"
-            strokeWidth={1.5}
-            strokeDasharray="4 8"
-          />
-        ))}
-        <path d={stadiumPath(g, g.innerR)} fill="var(--color-surface-0)" stroke="var(--color-line-bright)" strokeWidth={3} />
-
-        {/* Start / finish line across every lane. */}
-        {[-2.5, 2.5].map((dx, k) => (
-          <line
-            key={dx}
-            x1={g.cx + dx}
-            x2={g.cx + dx}
-            y1={g.cy + g.innerR}
-            y2={startY}
-            stroke="var(--stage-signal)"
-            strokeWidth={5}
-            strokeDasharray="5 5"
-            strokeDashoffset={k * 5}
-          />
-        ))}
-        <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fontWeight={600} letterSpacing="0.08em" fill="var(--color-ink-dim)">
-          START / FINISH
-        </text>
-
-        {/* Timing tower. */}
-        <g>
-          {teams.map((team, rank) => (
-            <g
-              key={team.id}
-              ref={(el) => {
-                if (el) rowEls.current.set(team.id, el);
-                else rowEls.current.delete(team.id);
-              }}
+          <div
+            className="relative mt-[max(8px,calc(var(--u)*1))] aspect-(--track-ar) w-full lg:aspect-auto lg:min-h-0 lg:flex-1"
+            style={{ '--track-ar': `${vbW} / ${vbH}` } as CSSProperties}
+          >
+            <svg
+              viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
+              className="absolute inset-0 block size-full select-none overflow-visible"
+              preserveAspectRatio="xMidYMid meet"
+              aria-hidden
+              focusable="false"
+              fontFamily={SANS}
             >
-              <rect x={30} y={-16} width={18} height={18} rx={4} fill={teamColor(team.name)} />
-              <text x={20} y={0} textAnchor="end" fontFamily={DISPLAY} fontSize={20} fontWeight={800} fill="var(--color-ink-dim)">
-                {rank + 1}
-              </text>
-              <text x={56} y={0} fontFamily={DISPLAY} fontSize={NAME_FONT} fontWeight={700} fill="var(--color-ink)">
-                {shortName(team.name).slice(0, NAME_CUT)}
-              </text>
-              <text x={SCORE_X} y={0} textAnchor="end" fontSize={18} fontWeight={600} fill="var(--color-ink)" style={TABULAR}>
-                {formatScore(team.score)}
-              </text>
-              <text
-                x={COL_W}
-                y={0}
-                textAnchor="end"
-                fontSize={16}
-                fontWeight={600}
-                style={TABULAR}
-                fill={rank === 0 && clearLead ? 'var(--stage-signal-ink)' : 'var(--color-ink-dim)'}
-              >
-                {rank === 0 && clearLead ? 'LEAD' : formatGain(lead - team.score)}
-              </text>
-            </g>
-          ))}
-        </g>
-
-        {/* Markers, leader on top. */}
-        <g>
-          {[...teams].reverse().map((team) => {
-            const leader = team.id === teams[0].id && clearLead;
-            return (
-              <g
-                key={team.id}
-                ref={(el) => {
-                  if (el) markerEls.current.set(team.id, el);
-                  else markerEls.current.delete(team.id);
-                }}
-              >
-                <circle
-                  r={markerR}
-                  fill={teamColor(team.name)}
-                  stroke={leader ? 'var(--color-ink)' : 'var(--color-surface-1)'}
-                  strokeWidth={leader ? 2.5 : 1.5}
+              {/* Lanes from the outside in, alternating panel tones; the infield is the ground. */}
+              <path d={stadiumPath(g, g.outerR)} fill="none" stroke="var(--color-line-bright)" strokeWidth={3} />
+              {Array.from({ length: laneCount }, (_, k) => {
+                const i = laneCount - 1 - k;
+                return (
+                  <path
+                    key={i}
+                    d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
+                    fill={i % 2 === 0 ? 'var(--color-surface-1)' : 'var(--color-surface-2)'}
+                  />
+                );
+              })}
+              {Array.from({ length: laneCount - 1 }, (_, i) => (
+                <path
+                  key={i}
+                  d={stadiumPath(g, g.innerR + (i + 1) * g.laneWidth)}
+                  fill="none"
+                  stroke="var(--color-line)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 8"
                 />
-                {leader && (
-                  <circle r={markerR + 3} fill="none" stroke="var(--stage-signal)" strokeWidth={1.5} />
-                )}
-                {markerR >= 9 && (
-                  <text
-                    y={7}
-                    textAnchor="middle"
-                    fontFamily={DISPLAY}
-                    fontSize={20}
-                    fontWeight={700}
-                    fill="var(--color-surface-0)"
-                    pointerEvents="none"
-                  >
-                    {shortName(team.name).charAt(0).toUpperCase()}
-                  </text>
-                )}
-                {flares
-                  .filter((p) => p.teamId === team.id)
-                  .map((p) => (
-                    <Flare key={p.id} pulse={p} reduce={reduce} r={markerR} />
-                  ))}
-                {gains
-                  .filter((p) => p.teamId === team.id)
-                  .map((p) => (
-                    <GainLabel key={p.id} text={p.text} slot={p.slot} reduce={reduce} r={markerR} />
-                  ))}
+              ))}
+              <path d={stadiumPath(g, g.innerR)} fill="var(--color-surface-0)" stroke="var(--color-line-bright)" strokeWidth={3} />
+
+              {/* Start / finish line across every lane. */}
+              {[-2.5, 2.5].map((dx, k) => (
+                <line
+                  key={dx}
+                  x1={g.cx + dx}
+                  x2={g.cx + dx}
+                  y1={g.cy + g.innerR}
+                  y2={startY}
+                  stroke="var(--stage-signal)"
+                  strokeWidth={5}
+                  strokeDasharray="5 5"
+                  strokeDashoffset={k * 5}
+                />
+              ))}
+              <text x={g.cx} y={startY + 24} textAnchor="middle" fontSize={16} fontWeight={600} letterSpacing="0.08em" fill="var(--color-ink-dim)">
+                START / FINISH
+              </text>
+
+              {/* Markers, leader on top. */}
+              <g>
+                {[...teams].reverse().map((team) => {
+                  const leader = team.id === teams[0].id && clearLead;
+                  return (
+                    <g
+                      key={team.id}
+                      ref={(el) => {
+                        if (el) markerEls.current.set(team.id, el);
+                        else markerEls.current.delete(team.id);
+                      }}
+                    >
+                      <circle
+                        r={markerR}
+                        fill={teamColor(team.name)}
+                        stroke={leader ? 'var(--color-ink)' : 'var(--color-surface-1)'}
+                        strokeWidth={leader ? 2.5 : 1.5}
+                      />
+                      {leader && <circle r={markerR + 3} fill="none" stroke="var(--stage-signal)" strokeWidth={1.5} />}
+                      {markerR >= 9 && (
+                        <text
+                          y={7}
+                          textAnchor="middle"
+                          fontFamily={DISPLAY}
+                          fontSize={20}
+                          fontWeight={700}
+                          fill="var(--color-surface-0)"
+                          pointerEvents="none"
+                        >
+                          {shortName(team.name).charAt(0).toUpperCase()}
+                        </text>
+                      )}
+                      {flares
+                        .filter((p) => p.teamId === team.id)
+                        .map((p) => (
+                          <Flare key={p.id} pulse={p} reduce={reduce} r={markerR} />
+                        ))}
+                      {gains
+                        .filter((p) => p.teamId === team.id)
+                        .map((p) => (
+                          <GainLabel key={p.id} text={p.text} slot={p.slot} reduce={reduce} r={markerR} />
+                        ))}
+                    </g>
+                  );
+                })}
               </g>
-            );
-          })}
-        </g>
-      </svg>
+            </svg>
+          </div>
+
+          {/* The overtake banner keeps its slot, so the track does not jump when it shows. */}
+          <div role="status" className="mt-[max(6px,calc(var(--u)*0.9))] min-h-[max(28px,calc(var(--u)*3.8))] shrink-0">
+            <AnimatePresence>
+              {banner && (
+                <motion.div
+                  key={banner.id}
+                  className="flex max-w-full items-stretch lg:max-w-[calc(var(--u)*56)]"
+                  initial={reduce ? { opacity: 0 } : { clipPath: 'polygon(0 0, 0 0, 0 100%, 0 100%)', x: -16 }}
+                  animate={reduce ? { opacity: 1 } : { clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)', x: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reduce ? 0.15 : 0.3, ease: WIPE_EASE }}
+                >
+                  <span className="relative hidden shrink-0 items-center bg-surface-2 pl-[calc(var(--u)*1.1)] pr-[calc(var(--u)*0.9)] font-display text-[length:max(11px,calc(var(--u)*1.5))] font-extrabold uppercase leading-none tracking-[0.06em] text-ink sm:flex">
+                    <span aria-hidden className="absolute inset-y-0 left-0 w-[max(3px,calc(var(--u)*0.35))] bg-[var(--stage-signal)]" />
+                    Overtake
+                  </span>
+                  <span
+                    className="stage-chamfer min-w-0 break-words bg-[var(--stage-field)] py-[max(4px,calc(var(--u)*0.7))] pl-[max(8px,calc(var(--u)*1))] pr-[max(12px,calc(var(--u)*1.6))] font-display text-[length:max(14px,calc(var(--u)*2.4))] font-extrabold uppercase leading-none text-[var(--stage-on-field)]"
+                    style={chamfer(0.9, 5)}
+                  >
+                    {banner.text}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="flex shrink-0 items-end justify-end lg:min-h-[4.5rem] xl:min-h-[5.25rem]">{ticker}</div>
+        </div>
+
+        <TimingBoard teams={teams} lanes={lanes} clearLead={clearLead} reduce={reduce} />
+      </div>
 
       <ol className="sr-only" aria-live="off">
         {teams.map((team, i) => (
@@ -445,6 +395,105 @@ export function RaceTrack({
             {i + 1}. {team.name}, {formatScore(team.score)}
           </li>
         ))}
+      </ol>
+    </div>
+  );
+}
+
+/// The timing board: the ranked field on muted alternating rows, the leader marked
+/// by a thin signal bar. Rows re-sort by transform. The sr-only list carries it for
+/// screen readers.
+function TimingBoard({
+  teams,
+  lanes,
+  clearLead,
+  reduce,
+}: {
+  teams: MockTeam[];
+  lanes: Map<string, number>;
+  clearLead: boolean;
+  reduce: boolean;
+}) {
+  const lead = teams[0]?.score ?? 0;
+  return (
+    <div aria-hidden className="mt-6 flex min-h-0 flex-col lg:mt-0 lg:pb-[4.5rem] xl:pb-[5.25rem]">
+      <div
+        className={cn(
+          BOARD_COLS,
+          'hidden h-[calc(var(--u)*3)] shrink-0 text-[length:max(11px,calc(var(--u)*1.1))] font-bold uppercase tracking-[0.05em] text-ink-dim sm:grid',
+        )}
+      >
+        <span className="text-center">Pos</span>
+        <span />
+        <span>Team</span>
+        <span className="text-right">Score %</span>
+        <span className="pr-[max(4px,calc(var(--u)*0.6))] text-right">Gap</span>
+      </div>
+      <ol className="flex min-h-0 flex-col lg:flex-1">
+        {teams.map((team, rank) => {
+          const leader = rank === 0 && clearLead;
+          const name = shortName(team.name);
+          return (
+            <motion.li
+              key={team.id}
+              layout={reduce ? false : 'position'}
+              transition={{ type: 'spring', stiffness: SORT_STIFFNESS, damping: SORT_DAMPING }}
+              className="h-[max(30px,calc(var(--u)*4.2))] shrink-0 pb-[max(1px,calc(var(--u)*0.3))] lg:h-auto lg:max-h-[calc(var(--u)*4.2)] lg:min-h-8 lg:flex-1 lg:shrink lg:basis-0"
+            >
+              <div
+                className={cn(
+                  BOARD_COLS,
+                  'relative h-full',
+                  leader || rank % 2 === 1 ? 'bg-surface-2' : 'bg-surface-1',
+                )}
+              >
+                {leader && (
+                  <span aria-hidden className="absolute inset-y-0 left-0 w-[max(3px,calc(var(--u)*0.45))] bg-[var(--stage-signal)]" />
+                )}
+                <span
+                  className={cn(
+                    'text-center font-display text-[length:max(13px,calc(var(--u)*2.4))] font-black leading-none',
+                    leader ? 'text-[var(--stage-signal-ink)]' : 'text-ink',
+                  )}
+                  style={TABULAR}
+                >
+                  {rank + 1}
+                </span>
+                <span
+                  className="stage-chamfer flex size-[max(16px,calc(var(--u)*2.2))] items-center justify-center font-display text-[length:max(11px,calc(var(--u)*1.25))] font-black leading-none text-surface-0"
+                  style={{ ...chamfer(0.6, 4), background: teamColor(team.name) }}
+                >
+                  {(lanes.get(team.id) ?? 0) + 1}
+                </span>
+                <span
+                  className={cn(
+                    'line-clamp-2 break-words font-display font-extrabold uppercase leading-[0.95] tracking-[0.02em] text-ink',
+                    name.length > NAME_FULL_SIZE_MAX
+                      ? 'text-[length:max(12px,calc(var(--u)*1.6))]'
+                      : 'text-[length:max(13px,calc(var(--u)*2.2))]',
+                  )}
+                >
+                  {name}
+                </span>
+                <span
+                  className="text-right font-display text-[length:max(13px,calc(var(--u)*2.4))] font-black leading-none text-ink"
+                  style={TABULAR}
+                >
+                  {formatScore(team.score)}
+                </span>
+                <span
+                  className={cn(
+                    'pr-[max(4px,calc(var(--u)*0.6))] text-right text-[length:max(11px,calc(var(--u)*1.4))] font-bold uppercase',
+                    leader ? 'text-[var(--stage-signal-ink)]' : 'text-ink-dim',
+                  )}
+                  style={TABULAR}
+                >
+                  {leader ? 'Leader' : formatGain(lead - team.score)}
+                </span>
+              </div>
+            </motion.li>
+          );
+        })}
       </ol>
     </div>
   );

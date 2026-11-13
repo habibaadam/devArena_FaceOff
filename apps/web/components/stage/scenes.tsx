@@ -28,38 +28,31 @@ export function ArenaScene({
   // Oldest first so the newest sits at the bottom of the ticker.
   const lines = feed.slice(0, TICKER_LINES).map((item, age) => ({ item, age })).reverse();
 
-  return (
-    <div className="relative h-full w-full">
-      <RaceTrack
-        teams={toArenaTeams(teams)}
-        reduceMotion={reduceMotion}
-        pulses={pulses}
-      />
+  // Hidden below sm: the presence toast owns the bottom-left and a narrow scene has no room for both.
+  const ticker = (
+    <ul aria-hidden className="pointer-events-none hidden w-[60%] max-w-xl flex-col items-end gap-0.5 sm:flex xl:gap-1">
+      {lines.map(({ item, age }) => {
+        const line = feedLine(item);
+        return (
+          <li
+            key={item.id}
+            className={cn(
+              'flex max-w-full items-baseline gap-2 bg-surface-1/60 px-2 py-0.5 text-[13px] font-medium text-ink-dim xl:text-base',
+              TICKER_FADE[age],
+            )}
+          >
+            <span className="min-w-0 truncate">
+              {line.who} {line.text}
+            </span>
+            {line.points && <span className="shrink-0 tabular-nums">{line.points}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
-      {/* Hidden below sm: the presence toast owns the bottom-left and a narrow scene has no room for both. */}
-      <ul
-        aria-hidden
-        className="pointer-events-none absolute bottom-0 right-0 hidden w-[40%] max-w-sm flex-col items-end gap-0.5 sm:flex xl:max-w-xl xl:gap-1"
-      >
-        {lines.map(({ item, age }) => {
-          const line = feedLine(item);
-          return (
-            <li
-              key={item.id}
-              className={cn(
-                'flex max-w-full items-baseline gap-2 rounded bg-surface-1/60 px-2 py-0.5 text-[13px] font-medium text-ink-dim xl:text-base',
-                TICKER_FADE[age],
-              )}
-            >
-              <span className="min-w-0 truncate">
-                {line.who} {line.text}
-              </span>
-              {line.points && <span className="shrink-0 tabular-nums">{line.points}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+  return (
+    <RaceTrack teams={toArenaTeams(teams)} reduceMotion={reduceMotion} pulses={pulses} ticker={ticker} />
   );
 }
 

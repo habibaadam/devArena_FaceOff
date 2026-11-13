@@ -5,7 +5,6 @@ import {
   lanesFor,
   lapFraction,
   stadiumPath,
-  towerLayout,
   trackGeometry,
 } from './race-track';
 
@@ -170,19 +169,5 @@ describe('lanesFor', () => {
     const first = lanesFor(ids, slots);
     const again = lanesFor([...ids].reverse(), slots);
     expect([...again.entries()].sort()).toEqual([...first.entries()].sort());
-  });
-});
-
-describe('towerLayout', () => {
-  it('uses one column up to 6 teams and two beyond, with rows that fit', () => {
-    expect(towerLayout(6, 160)).toMatchObject({ cols: 1, rows: 6 });
-    expect(towerLayout(7, 160)).toMatchObject({ cols: 2, rows: 4 });
-    const l = towerLayout(12, 160);
-    expect(l).toMatchObject({ cols: 2, rows: 6 });
-    expect(l.pitch * l.rows).toBeLessThanOrEqual(160);
-    expect(l.pitch).toBeGreaterThanOrEqual(22);
-  });
-  it('handles no teams', () => {
-    expect(towerLayout(0, 160).rows).toBe(0);
   });
 });

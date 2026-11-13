@@ -139,15 +139,3 @@ export function lanesFor(ids: readonly string[], slots: Map<string, number>): Ma
     .sort((a, b) => a.slot - b.slot);
   return new Map(ordered.map((o, i) => [o.id, i]));
 }
-
-/// The timing tower's grid: one column up to 6 teams, two beyond, with a row
-/// pitch that fits `height` units but never exceeds 32.
-export function towerLayout(
-  count: number,
-  height: number,
-): { cols: number; rows: number; pitch: number } {
-  const cols = count > 6 ? 2 : 1;
-  const rows = Math.ceil(count / cols);
-  const pitch = rows === 0 ? 0 : Math.min(32, (height - 12) / rows);
-  return { cols, rows, pitch };
-}
