@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createStageAudio, type StageAudio } from './stage-audio';
+import type { MusicInfo } from './stage-music';
+import type { Intensity, SectionKind } from './stage-score';
 import {
   DEFAULT_SETTINGS, RATE_LIMITS_MS, createRateLimiter, parseSettings,
   type SoundEvent, type SoundSettings,
@@ -33,6 +35,15 @@ export interface StageSound {
   setMaster(v: number): void;
   setMusicOn(on: boolean): void;
   play(event: SoundEvent, opts?: { size?: 0 | 1 | 2 }): void;
+  /** How busy the music is, from the race; takes effect at the next bar line. */
+  setIntensity(level: Intensity): void;
+}
+
+/** Development-only console handle for auditioning the music: `stageMusic.intensity(3)`. */
+interface StageMusicDebug {
+  intensity(level: Intensity | null): void;
+  section(kind: SectionKind | null): void;
+  info(): MusicInfo | null;
 }
 
 export function useStageSound(): StageSound {
@@ -43,6 +54,9 @@ export function useStageSound(): StageSound {
   const settingsRef = useRef(settings);
   const enabledRef = useRef(false);
   const limiter = useRef<ReturnType<typeof createRateLimiter> | null>(null);
+  const liveLevel = useRef<Intensity | null>(null);
+  /** An audition override from the console beats the live level until released. */
+  const heldLevel = useRef<Intensity | null>(null);
   limiter.current ??= createRateLimiter(RATE_LIMITS_MS);
 
   const update = useCallback((patch: Partial<SoundSettings>) => {
@@ -58,13 +72,27 @@ export function useStageSound(): StageSound {
     settingsRef.current = stored;
     setSettingsState(stored);
     audio.current = createStageAudio();
+    if (liveLevel.current !== null) audio.current?.setIntensity(liveLevel.current);
     const onVisibility = () => {
       if (document.hidden) audio.current?.suspend();
       else audio.current?.resume();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    const w = window as unknown as { stageMusic?: StageMusicDebug };
+    if (process.env.NODE_ENV !== 'production') {
+      w.stageMusic = {
+        intensity(level) {
+          heldLevel.current = level;
+          const effective = level ?? liveLevel.current;
+          if (effective !== null) audio.current?.setIntensity(effective);
+        },
+        section: (kind) => audio.current?.forceSection(kind),
+        info: () => audio.current?.musicInfo ?? null,
+      };
+    }
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      delete w.stageMusic;
       audio.current?.dispose();
       audio.current = null;
       enabledRef.current = false;
@@ -105,6 +133,11 @@ export function useStageSound(): StageSound {
     [update],
   );
 
+  const setIntensity = useCallback((level: Intensity) => {
+    liveLevel.current = level;
+    if (heldLevel.current === null) audio.current?.setIntensity(level);
+  }, []);
+
   const play = useCallback((event: SoundEvent, opts?: { size?: 0 | 1 | 2 }) => {
     if (!enabledRef.current || settingsRef.current.muted) return;
     if (!limiter.current?.(event, performance.now())) return;
@@ -119,5 +152,6 @@ export function useStageSound(): StageSound {
     setMaster: useCallback((master: number) => update({ master }), [update]),
     setMusicOn,
     play,
+    setIntensity,
   };
 }

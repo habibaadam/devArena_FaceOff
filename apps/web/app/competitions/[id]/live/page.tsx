@@ -91,7 +91,7 @@ function Display({ slug }: { slug: string }) {
   const stage = useStage(slug);
   const reduceMotion = useReducedMotion();
   const sound = useStageSound();
-  const { play } = sound;
+  const { play, setIntensity } = sound;
 
   const [{ director, spotIndex }, dispatch] = useReducer(reduce, null, () => ({
     director: initialDirector(Date.now()),
@@ -117,7 +117,7 @@ function Display({ slug }: { slug: string }) {
     setNow(t);
     dispatch({ type: 'tick', ctx: { ...contextFor(latest.current, t, []), round: cue } });
   }, []);
-  useStageSoundTriggers(stage.teams, stage.live, stage.moments, director.scene, play, onRound);
+  useStageSoundTriggers(stage.teams, stage.live, stage.moments, director.scene, play, onRound, setIntensity);
 
   useEffect(() => {
     const timer = setInterval(() => {
