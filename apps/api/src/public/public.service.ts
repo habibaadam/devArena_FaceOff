@@ -95,7 +95,7 @@ export class PublicService {
   async live(slug: string) {
     const competition = await this.requirePublic(slug);
 
-    const rounds = await this.prisma.round.findMany({
+    const rows = await this.prisma.round.findMany({
       where: {
         competitionId: competition.id,
         state: { notIn: [RoundState.DRAFT] },
@@ -107,9 +107,12 @@ export class PublicService {
         state: true,
         orderIndex: true,
         durationSeconds: true,
+        weight: true,
         _count: { select: { challenges: true } },
       },
     });
+    // The stage scales its race track by the weight of the rounds opened so far.
+    const rounds = rows.map((r) => ({ ...r, weight: Number(r.weight) }));
 
     const current =
       rounds.find((r) => r.state === RoundState.LIVE) ??

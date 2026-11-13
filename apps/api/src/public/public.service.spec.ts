@@ -315,3 +315,45 @@ describe('PublicService.history', () => {
     expect(scoreFindMany.mock.calls[1][0].where.competitionId).toBe('comp-2');
   });
 });
+
+describe('PublicService.live', () => {
+  it('returns each round weight as a number and nothing more than the public fields', async () => {
+    const { service } = makeService([]);
+    const roundFindMany = jest.fn().mockResolvedValue([
+      {
+        id: 'r1',
+        name: 'Round 1',
+        state: 'LIVE',
+        orderIndex: 0,
+        durationSeconds: 1800,
+        weight: { toString: () => '0.2500' },
+        _count: { challenges: 20 },
+      },
+    ]);
+    const internals = service as unknown as {
+      prisma: Record<string, unknown>;
+      matchups: unknown;
+      field: unknown;
+    };
+    internals.prisma.round = { findMany: roundFindMany };
+    internals.matchups = { list: jest.fn().mockResolvedValue([]) };
+    internals.field = jest.fn().mockResolvedValue(null);
+
+    const live = await service.live('face-off');
+
+    expect(roundFindMany.mock.calls[0][0].select).toEqual({
+      id: true,
+      name: true,
+      state: true,
+      orderIndex: true,
+      durationSeconds: true,
+      weight: true,
+      _count: { select: { challenges: true } },
+    });
+    expect(live.rounds[0].weight).toBe(0.25);
+    expect(Object.keys(live.rounds[0]).sort()).toEqual(
+      ['_count', 'durationSeconds', 'id', 'name', 'orderIndex', 'state', 'weight'],
+    );
+    expect(live.currentRound?.weight).toBe(0.25);
+  });
+});
