@@ -101,7 +101,7 @@ export interface StageItem {
 export type StageEvent = { type: 'activity'; item: StageItem } | { type: 'ping' };
 
 export interface Spotlight {
-  kind: 'fastest' | 'streak' | 'hot';
+  kind: 'fastest' | 'streak' | 'hot' | 'pace';
   who: string;
   team: string;
   headline: string;

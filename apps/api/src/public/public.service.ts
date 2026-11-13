@@ -13,6 +13,8 @@ const EVENT_PAGE = 20;
 
 const SPOTLIGHT_ROWS = 500;
 const SPOTLIGHT_TTL_MS = 5000;
+/// Matches the streak window in spotlights.ts.
+const SPOTLIGHT_PACE_WINDOW_MS = 30 * 60_000;
 
 const HISTORY_ROWS = 5000;
 const HISTORY_TTL_MS = 5000;
@@ -280,6 +282,24 @@ export class PublicService {
       rows.map((r) => r.challengeId),
     );
 
+    // Every MCQ answer in the pace window, right or wrong, with no question or
+    // score selected: the card can say how much was answered, never how well.
+    const answered = await this.prisma.scoreEvent.findMany({
+      where: {
+        competitionId: competition.id,
+        source: 'MCQ',
+        teamId: { not: null },
+        updatedAt: { gte: new Date(Date.now() - SPOTLIGHT_PACE_WINDOW_MS) },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: SPOTLIGHT_ROWS,
+      select: {
+        updatedAt: true,
+        user: { select: { profile: { select: { displayName: true } } } },
+        team: { select: { name: true } },
+      },
+    });
+
     const spotlights = buildSpotlights(
       rows.flatMap((r) =>
         r.team
@@ -297,6 +317,17 @@ export class PublicService {
           : [],
       ),
       new Date(),
+      answered.flatMap((r) =>
+        r.team
+          ? [
+              {
+                userName: r.user.profile?.displayName ?? 'A competitor',
+                teamName: r.team.name,
+                updatedAt: r.updatedAt,
+              },
+            ]
+          : [],
+      ),
     );
 
     this.spotlightCache.set(competition.id, { at: Date.now(), spotlights });

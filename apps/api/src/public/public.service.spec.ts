@@ -157,11 +157,21 @@ describe('PublicService.spotlights', () => {
     const { service, scoreFindMany } = makeService([solve()]);
     await service.spotlights('face-off');
     await service.spotlights('face-off');
-    expect(scoreFindMany).toHaveBeenCalledTimes(1);
+    // One refresh is two queries: coding solves, then MCQ answers for the pace card.
+    expect(scoreFindMany).toHaveBeenCalledTimes(2);
 
     jest.setSystemTime(new Date(NOW.getTime() + 5_001));
     await service.spotlights('face-off');
-    expect(scoreFindMany).toHaveBeenCalledTimes(2);
+    expect(scoreFindMany).toHaveBeenCalledTimes(4);
+  });
+
+  it('asks for MCQ answers without selecting a score, question or correctness', async () => {
+    const { service, scoreFindMany } = makeService([solve()]);
+    await service.spotlights('face-off');
+
+    const mcq = scoreFindMany.mock.calls[1][0];
+    expect(mcq.where.source).toBe('MCQ');
+    expect(Object.keys(mcq.select).sort()).toEqual(['team', 'updatedAt', 'user']);
   });
 
   it('still 404s a non-public slug while another is cached', async () => {
@@ -179,8 +189,8 @@ describe('PublicService.spotlights', () => {
     scoreFindMany.mockResolvedValue([solve({ user: { profile: { displayName: 'Kofi' } } })]);
     const other = await service.spotlights('rematch');
 
-    expect(scoreFindMany).toHaveBeenCalledTimes(2);
-    expect(scoreFindMany.mock.calls[1][0].where.competitionId).toBe('comp-2');
+    expect(scoreFindMany).toHaveBeenCalledTimes(4);
+    expect(scoreFindMany.mock.calls[2][0].where.competitionId).toBe('comp-2');
     expect(other.spotlights[0].who).toBe('Kofi');
   });
 });

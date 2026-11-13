@@ -8,8 +8,16 @@ export interface SpotRow {
   updatedAt: Date;
 }
 
+/// One answered question. Deliberately has no challenge, score or correctness:
+/// the pace card may only say how much someone answered, never how well.
+export interface AnswerRow {
+  userName: string;
+  teamName: string;
+  updatedAt: Date;
+}
+
 export type Spotlight = {
-  kind: 'fastest' | 'streak' | 'hot';
+  kind: 'fastest' | 'streak' | 'hot' | 'pace';
   who: string;
   team: string;
   headline: string;
@@ -41,11 +49,14 @@ function byPerson(rows: SpotRow[]): Map<string, SpotRow[]> {
   return groups;
 }
 
-const latest = (rows: SpotRow[]) => Math.max(...rows.map((r) => r.updatedAt.getTime()));
-const earliest = (rows: SpotRow[]) => Math.min(...rows.map((r) => r.updatedAt.getTime()));
+const latest = (rows: { updatedAt: Date }[]) => Math.max(...rows.map((r) => r.updatedAt.getTime()));
+const earliest = (rows: { updatedAt: Date }[]) => Math.min(...rows.map((r) => r.updatedAt.getTime()));
+
+/// Below this a pace card is noise: a handful of answers is normal.
+const PACE_MIN_ANSWERS = 5;
 
 /// The row set must be coding solves only (rawScore > 0).
-export function buildSpotlights(rows: SpotRow[], now: Date): Spotlight[] {
+export function buildSpotlights(rows: SpotRow[], now: Date, answers: AnswerRow[] = []): Spotlight[] {
   const out: Spotlight[] = [];
 
   let fastest: SpotRow | null = null;
@@ -113,6 +124,37 @@ export function buildSpotlights(rows: SpotRow[], now: Date): Spotlight[] {
       team: hot.rows[0].teamName,
       headline: `+${points(hot.total)} pts`,
       detail: 'in the last 10 minutes',
+    });
+  }
+
+  // Every answer counts, right or wrong, so the count cannot reveal correctness.
+  const recent = answers.filter((a) => a.updatedAt.getTime() >= now.getTime() - STREAK_WINDOW_MS);
+  let busiest: AnswerRow[] | null = null;
+  const groups = new Map<string, AnswerRow[]>();
+  for (const a of recent) {
+    const key = JSON.stringify([a.userName, a.teamName]);
+    const list = groups.get(key);
+    if (list) list.push(a);
+    else groups.set(key, [a]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < PACE_MIN_ANSWERS) continue;
+    if (
+      !busiest ||
+      group.length > busiest.length ||
+      (group.length === busiest.length && latest(group) < latest(busiest))
+    ) {
+      busiest = group;
+    }
+  }
+  if (busiest) {
+    const minutes = Math.max(1, Math.ceil((latest(busiest) - earliest(busiest)) / 60_000));
+    out.push({
+      kind: 'pace',
+      who: busiest[0].userName,
+      team: busiest[0].teamName,
+      headline: `${busiest.length} answered`,
+      detail: `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
     });
   }
 

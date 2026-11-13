@@ -250,8 +250,14 @@ export function RaceTrack({
       <div className="relative pb-[4.5rem] lg:grid lg:h-full lg:grid-cols-[minmax(0,57fr)_minmax(0,34fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-[calc(var(--u)*3)] lg:pb-0">
         {/* Track column: headline, oval, banner, then the ticker in the toast's row. */}
         <div className="flex min-h-0 flex-col">
-          <div className="shrink-0">
-            <p className="break-words font-display text-[length:max(24px,calc(var(--u)*4.6))] font-black uppercase leading-[0.9] text-ink">
+          <div className="shrink-0 text-center">
+            <p
+              className={`break-words font-display font-black uppercase leading-[0.9] text-ink ${
+                clearLead
+                  ? 'text-[length:max(24px,calc(var(--u)*4.6))]'
+                  : 'text-[length:max(20px,calc(var(--u)*2.8))]'
+              }`}
+            >
               {headline}
             </p>
             {subline && (
