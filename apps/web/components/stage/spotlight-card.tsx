@@ -2,30 +2,16 @@
 
 import { motion, useReducedMotion } from 'framer-motion';
 import { Avatar } from '@/components/ui/avatar';
-import { cn } from '@/lib/cn';
 import type { Spotlight } from '@/lib/public-api';
 
-const KINDS = {
-  fastest: {
-    label: 'FASTEST SOLVE',
-    text: 'text-medal-gold',
-    card: 'border-medal-gold/50 shadow-[0_0_80px_-20px] shadow-medal-gold/40',
-  },
-  streak: {
-    label: 'ON A STREAK',
-    text: 'text-live',
-    card: 'border-live/50 shadow-[0_0_80px_-20px] shadow-live/40',
-  },
-  hot: {
-    label: 'HOT HAND',
-    text: 'text-brand-bright',
-    card: 'border-brand-bright/50 shadow-[0_0_80px_-20px] shadow-brand-bright/40',
-  },
+const LABELS = {
+  fastest: 'FASTEST SOLVE',
+  streak: 'ON A STREAK',
+  hot: 'HOT HAND',
 } as const;
 
 export function SpotlightCard({ spotlight }: { spotlight: Spotlight }) {
   const reduceMotion = useReducedMotion();
-  const kind = KINDS[spotlight.kind];
 
   return (
     <motion.div
@@ -33,26 +19,29 @@ export function SpotlightCard({ spotlight }: { spotlight: Spotlight }) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
       transition={{ duration: reduceMotion ? 0.3 : 0.5, ease: 'easeOut' }}
-      className={cn(
-        'flex w-full max-w-3xl flex-col items-center rounded-2xl border bg-surface-1 px-6 py-10 text-center sm:px-12 sm:py-14',
-        kind.card,
-      )}
+      className="stage-chamfer-lg relative w-full max-w-3xl bg-surface-1 xl:max-w-5xl"
     >
-      <p className={cn('font-mono text-sm uppercase tracking-[0.22em] xl:text-lg', kind.text)}>
-        {kind.label}
-      </p>
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-[var(--stage-signal)] xl:w-2" />
+      <div className="flex flex-col items-start px-8 py-10 sm:px-14 sm:py-14 xl:px-20 xl:py-20">
+        <p className="font-sans text-sm font-bold uppercase tracking-[0.16em] text-[var(--stage-signal-ink)] xl:text-2xl">
+          {LABELS[spotlight.kind]}
+        </p>
 
-      <Avatar name={spotlight.who} size={96} className="mt-6 xl:mt-8" />
+        <h2 className="mt-4 break-words font-display text-5xl font-black uppercase leading-[0.85] text-ink sm:text-7xl xl:mt-6 xl:text-9xl">
+          {spotlight.headline}
+        </h2>
 
-      <h2 className="mt-6 break-words font-display text-5xl font-bold uppercase leading-none tracking-tight text-ink sm:text-7xl xl:text-8xl">
-        {spotlight.headline}
-      </h2>
-
-      <p className="mt-6 text-2xl text-ink xl:text-4xl">{spotlight.who}</p>
-      <p className="mt-1 text-lg text-ink-dim xl:text-2xl">{spotlight.team}</p>
-      <p className="mt-5 font-mono text-sm tabular-nums text-ink-faint xl:text-xl">
-        {spotlight.detail}
-      </p>
+        <div className="mt-8 flex items-center gap-4 border-t border-line pt-6 xl:mt-12 xl:gap-6 xl:pt-10">
+          <Avatar name={spotlight.who} size={72} />
+          <div className="min-w-0">
+            <p className="font-sans text-2xl font-semibold text-ink xl:text-5xl">{spotlight.who}</p>
+            <p className="mt-1 font-sans text-lg text-ink-dim xl:text-3xl">{spotlight.team}</p>
+          </div>
+        </div>
+        <p className="mt-5 font-sans text-sm font-semibold tabular-nums text-ink-faint xl:text-2xl">
+          {spotlight.detail}
+        </p>
+      </div>
     </motion.div>
   );
 }
