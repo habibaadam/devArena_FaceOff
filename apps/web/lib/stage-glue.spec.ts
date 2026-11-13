@@ -7,6 +7,7 @@ import {
   foldPresence,
   keyAction,
   presenceText,
+  dockLine,
   pulseFor,
   segmentLabel,
   toArenaTeams,
@@ -231,5 +232,19 @@ describe('keyAction', () => {
     expect(keyAction('f', { ...none, meta: true })).toBeNull();
     expect(keyAction(' ', { ...none, ctrl: true })).toBeNull();
     expect(keyAction('ArrowRight', { ...none, alt: true })).toBeNull();
+  });
+});
+
+describe('dockLine', () => {
+  it('does not repeat the name for presence items', () => {
+    expect(dockLine(item({ kind: 'join', who: 'Memory' }))).toEqual({
+      who: '',
+      text: 'Memory from Team Nexus joined',
+      points: null,
+    });
+  });
+
+  it('keeps solve and answer lines', () => {
+    expect(dockLine(item({ kind: 'answer', who: 'Memory' })).text).toBe('answered a question');
   });
 });

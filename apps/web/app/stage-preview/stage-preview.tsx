@@ -4,14 +4,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Celebration } from '@/components/stage/celebration';
 import { Dock, type DockLine } from '@/components/stage/dock';
 import { Hud } from '@/components/stage/hud';
-import { PresenceToast } from '@/components/stage/presence-toast';
 import { ArenaScene } from '@/components/stage/scenes';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import { cn } from '@/lib/cn';
 import { initialDirector, nextState, type DirectorContext, type DirectorState } from '@/lib/director';
 import type { FieldStatus, LivePayload, PublicRound, StageItem, TeamRow } from '@/lib/public-api';
 import { roundCue } from '@/lib/round-cue';
-import { feedLine, foldPresence, pulseFor, toastActive, toastLabel, type ToastState } from '@/lib/stage-glue';
+import { dockLine, foldPresence, pulseFor, toastActive, type ToastState } from '@/lib/stage-glue';
 import { detectMoments, type Moment } from '@/lib/stage-model';
 import { useStageSoundTriggers } from '@/lib/use-stage-sound-triggers';
 
@@ -244,8 +243,8 @@ export function StagePreview() {
   const liveRound = live.currentRound;
   const latestItem = feed[0];
   let line: DockLine | null = null;
-  if (latestItem) line = { key: latestItem.id, ...feedLine(latestItem) };
-  else if (toast && toastActive(toast, now)) line = { key: `toast-${toast.shownAt}`, who: '', text: toastLabel(toast), points: null };
+  if (latestItem) line = { key: latestItem.id, ...dockLine(latestItem) };
+  const activeToast = toast && toastActive(toast, now) ? toast : null;
 
   return (
     <div className="stage-theme flex min-h-dvh flex-col bg-surface-0 text-ink lg:h-dvh">
@@ -309,9 +308,8 @@ export function StagePreview() {
             <ArenaScene teams={teams} pulses={pulses} feed={feed} />
           </div>
           <Celebration cue={director.cutaway} />
-          <PresenceToast toast={toast} now={now} />
         </section>
-        <Dock progress={1} progressKey="preview" line={line} />
+        <Dock progress={1} progressKey="preview" line={line} presence={activeToast} />
       </main>
     </div>
   );
