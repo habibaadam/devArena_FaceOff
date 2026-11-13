@@ -433,6 +433,7 @@ function TimingBoard({
         {teams.map((team, rank) => {
           const leader = rank === 0 && clearLead;
           const name = shortName(team.name);
+          const color = teamColor(team.name);
           return (
             <motion.li
               key={team.id}
@@ -460,8 +461,12 @@ function TimingBoard({
                   {rank + 1}
                 </span>
                 <span
-                  className="stage-chamfer flex size-[max(16px,calc(var(--u)*2.2))] items-center justify-center font-display text-[length:max(11px,calc(var(--u)*1.25))] font-black leading-none text-surface-0"
-                  style={{ ...chamfer(0.6, 4), background: teamColor(team.name) }}
+                  className={cn(
+                    'stage-chamfer flex size-[max(16px,calc(var(--u)*2.2))] items-center justify-center font-display text-[length:max(11px,calc(var(--u)*1.25))] font-black leading-none',
+                    // Daylight brand is a mid brass: the ground colour on it is 2.98:1, dark ink 5.09:1.
+                    color === 'var(--color-brand)' ? 'text-[var(--stage-on-field)]' : 'text-surface-0',
+                  )}
+                  style={{ ...chamfer(0.6, 4), background: color }}
                 >
                   {(lanes.get(team.id) ?? 0) + 1}
                 </span>
