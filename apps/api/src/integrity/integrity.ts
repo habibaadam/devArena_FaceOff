@@ -1,0 +1,36 @@
+export type IntegrityEventKind = 'TAB_HIDDEN' | 'WINDOW_BLUR';
+
+/// The most any participant can lose to strikes in one round, as a percent of
+/// that round's share of the competition.
+export const MAX_PENALTY_PERCENT = 10;
+
+const MIN_AWAY_MS: Record<IntegrityEventKind, number> = {
+  TAB_HIDDEN: 1500,
+  WINDOW_BLUR: 2000,
+};
+
+/// Notifications and focus flicker are not leaving the round, so a short
+/// absence is ignored. An event with no duration cannot be judged and counts.
+export function isCountableAway(
+  type: IntegrityEventKind,
+  awayMs: number | null | undefined,
+): boolean {
+  if (awayMs === null || awayMs === undefined) return true;
+  return awayMs >= MIN_AWAY_MS[type];
+}
+
+/// The first warnings are free; only events beyond them are strikes.
+export function strikesAfterFree(counted: number, free: number): number {
+  return Math.max(0, counted - free);
+}
+
+/// What strikes cost, as a fraction of the round's share (0.02 is two percent).
+/// Null or zero percent means detection is off and nothing is charged.
+export function penaltyFraction(
+  strikes: number,
+  percent: number | null,
+  capPercent: number = MAX_PENALTY_PERCENT,
+): number {
+  if (!percent || percent <= 0 || strikes <= 0) return 0;
+  return Math.min(strikes * percent, capPercent) / 100;
+}

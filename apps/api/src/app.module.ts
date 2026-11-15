@@ -12,6 +12,7 @@ import { CompetitionsModule } from './competitions/competitions.module';
 import { TeamsModule } from './teams/teams.module';
 import { MatchupsModule } from './matchups/matchups.module';
 import { RoundsModule } from './rounds/rounds.module';
+import { IntegrityModule } from './integrity/integrity.module';
 import { ChallengesModule } from './challenges/challenges.module';
 import { ImportModule } from './challenges/import/import.module';
 import { ScoringModule } from './scoring/scoring.module';
@@ -54,6 +55,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     TeamsModule,
     MatchupsModule,
     RoundsModule,
+    IntegrityModule,
     ChallengesModule,
     ImportModule,
     LeaderboardModule,

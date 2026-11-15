@@ -184,6 +184,7 @@ model User {
   submissions          Submission[]
   mcqAttempts          MCQAttempt[]
   mcqQuestionOpens     MCQQuestionOpen[]
+  integrityEvents      IntegrityEvent[]
   roundAttempts        RoundAttempt[]
   scoreEvents          ScoreEvent[]
   auditLogs            AuditLog[]
@@ -459,6 +460,12 @@ model Round {
   mcqQuestionSeconds Int?
   mcqLateCapPercent  Int  @default(50)
 
+  /// Percent of this round's share lost per strike. Null means leaving the round
+  /// is not checked at all, which is how every round before Round 2 behaves.
+  /// `integrityFreeWarnings` events are free; only those beyond them cost points.
+  integrityPenaltyPercent Int?
+  integrityFreeWarnings   Int  @default(1)
+
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this
   /// cannot be derived from them, and it must not become policy the API
@@ -528,6 +535,7 @@ model Round {
   submissions Submission[]
   mcqAttempts MCQAttempt[]
   mcqQuestionOpens MCQQuestionOpen[]
+  integrityEvents IntegrityEvent[]
   scoreEvents ScoreEvent[]
   attempts    RoundAttempt[]
   matchups    Matchup[]
@@ -864,6 +872,37 @@ model MCQAttempt {
   @@unique([userId, roundId, questionId])
   @@index([roundId, userId])
   @@map("mcq_attempts")
+}
+
+enum IntegrityEventType {
+  TAB_HIDDEN
+  WINDOW_BLUR
+}
+
+/// A participant leaving the round: the tab hidden, or the window losing focus
+/// for a while. Detected and logged, never blocked, since browsers cannot stop
+/// it. `clientEventId` makes a retried batch count once. A waived event no
+/// longer counts, which is the organizer's answer to a notification or an
+/// assistive tool that took focus.
+model IntegrityEvent {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @db.Uuid
+  roundId       String             @db.Uuid
+  competitionId String             @db.Uuid
+  type          IntegrityEventType
+  occurredAt    DateTime
+  awayMs        Int?
+  clientEventId String
+  waivedAt      DateTime?
+  waivedById    String?            @db.Uuid
+  createdAt     DateTime           @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roundId, clientEventId])
+  @@index([roundId, userId])
+  @@map("integrity_events")
 }
 
 /// When a participant first saw a question on a timed round. First open wins, so

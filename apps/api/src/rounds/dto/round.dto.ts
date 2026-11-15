@@ -163,6 +163,21 @@ export class CreateRoundDto {
   @Max(100)
   mcqLateCapPercent?: number;
 
+  /// Percent of the round's share lost per strike when a participant leaves the
+  /// round; null or absent turns the check off. The first `integrityFreeWarnings`
+  /// events are free.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  integrityPenaltyPercent?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  integrityFreeWarnings?: number;
+
   /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
   /// or absent means uncapped.
   ///
@@ -342,6 +357,21 @@ export class UpdateRoundDto {
   @Min(0)
   @Max(100)
   mcqLateCapPercent?: number;
+
+  /// Percent of the round's share lost per strike when a participant leaves the
+  /// round; null or absent turns the check off. The first `integrityFreeWarnings`
+  /// events are free.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  integrityPenaltyPercent?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  integrityFreeWarnings?: number;
 
   /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
   /// or absent means uncapped.
