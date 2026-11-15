@@ -133,6 +133,7 @@ describe('PublicController throttles', () => {
     ['events', 600],
     ['spotlight', 300],
     ['history', 300],
+    ['progress', 300],
     ['stream', 300],
   ];
 

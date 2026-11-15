@@ -6,6 +6,7 @@ import { MatchupsService } from '../matchups/matchups.service';
 import { toStageItem } from './stage-item';
 import { challengeTitles } from './challenge-titles';
 import { buildSpotlights, type Spotlight } from './spotlights';
+import { buildProgress, type Progress } from './progress';
 import { buildScoreHistory, HISTORY_WINDOW_MS, type HistoryEvent, type HistoryPoint } from './score-history';
 
 /// How many scoring events the ticker asks for when it has no cursor.
@@ -13,6 +14,7 @@ const EVENT_PAGE = 20;
 
 const SPOTLIGHT_ROWS = 500;
 const SPOTLIGHT_TTL_MS = 5000;
+const PROGRESS_TTL_MS = 5000;
 /// Matches the streak window in spotlights.ts.
 const SPOTLIGHT_PACE_WINDOW_MS = 30 * 60_000;
 
@@ -28,6 +30,7 @@ export class PublicService {
   ) {}
 
   private readonly spotlightCache = new Map<string, { at: number; spotlights: Spotlight[] }>();
+  private readonly progressCache = new Map<string, { at: number; value: Progress & { round: { id: string } | null } }>();
 
   private readonly logger = new Logger(PublicService.name);
   private readonly historyCache = new Map<string, { at: number; points: HistoryPoint[] }>();
@@ -332,6 +335,89 @@ export class PublicService {
 
     this.spotlightCache.set(competition.id, { at: Date.now(), spotlights });
     return { spotlights };
+  }
+
+  /// How far each team has got in the round that is running: questions answered
+  /// out of the total, the best share of the code challenges, and how many
+  /// people are in each part. Counts and shares only. A question is never named
+  /// and correctness is never selected, because this is public mid-round.
+  async progress(slug: string): Promise<Progress & { round: { id: string } | null }> {
+    const competition = await this.requirePublic(slug);
+
+    const cached = this.progressCache.get(competition.id);
+    if (cached && Date.now() - cached.at < PROGRESS_TTL_MS) return cached.value;
+
+    const round = await this.prisma.round.findFirst({
+      where: {
+        competitionId: competition.id,
+        state: { in: [RoundState.LIVE, RoundState.PAUSED] },
+      },
+      orderBy: { orderIndex: 'asc' },
+      select: { id: true, state: true },
+    });
+
+    if (!round) {
+      const empty = { round: null, teams: [], participation: { mcq: 0, coding: 0, debugging: 0 } };
+      this.progressCache.set(competition.id, { at: Date.now(), value: empty });
+      return empty;
+    }
+
+    const [teamBoard, mcqTotal, mcqEvents, codeEvents, attempts] = await Promise.all([
+      this.leaderboard.teamsForCompetition(competition.id),
+      this.prisma.roundChallenge.count({
+        where: { roundId: round.id, challenge: { type: 'MCQ' } },
+      }),
+      this.prisma.scoreEvent.findMany({
+        where: { roundId: round.id, source: 'MCQ', teamId: { not: null } },
+        select: { teamId: true, challengeId: true },
+      }),
+      this.prisma.scoreEvent.findMany({
+        where: { roundId: round.id, source: 'CODING', teamId: { not: null } },
+        select: { teamId: true, challengeId: true, rawScore: true, maxRawScore: true },
+      }),
+      this.prisma.roundAttempt.findMany({
+        where: { roundId: round.id, endedAt: null, expiresAt: { gt: new Date() } },
+        select: { userId: true, segment: true },
+      }),
+    ]);
+
+    // Debugging results are recorded as coding, so the kind comes from the challenge.
+    const codeIds = [...new Set(codeEvents.map((e) => e.challengeId))];
+    const kinds = new Map(
+      (codeIds.length
+        ? await this.prisma.challenge.findMany({
+            where: { id: { in: codeIds } },
+            select: { id: true, type: true },
+          })
+        : []
+      ).map((c) => [c.id, c.type]),
+    );
+
+    const value = {
+      round: { id: round.id },
+      ...buildProgress({
+        teams: teamBoard.rows.map((t) => ({ id: t.teamId, name: t.name, avatarUrl: t.avatarUrl })),
+        mcqTotal: mcqTotal > 0 ? mcqTotal : null,
+        answers: mcqEvents.flatMap((e) =>
+          e.teamId ? [{ teamId: e.teamId, challengeId: e.challengeId }] : [],
+        ),
+        code: codeEvents.flatMap((e) => {
+          const type = kinds.get(e.challengeId);
+          return e.teamId && (type === 'CODING' || type === 'DEBUGGING')
+            ? [
+                {
+                  teamId: e.teamId,
+                  type,
+                  share: Number(e.maxRawScore) > 0 ? Number(e.rawScore) / Number(e.maxRawScore) : 0,
+                },
+              ]
+            : [];
+        }),
+        attempts: attempts.map((a) => ({ userId: a.userId, segment: a.segment })),
+      }),
+    };
+    this.progressCache.set(competition.id, { at: Date.now(), value });
+    return value;
   }
 
   /// Per-team score over the last 40 minutes, for the stage's trend lines.

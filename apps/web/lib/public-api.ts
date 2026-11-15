@@ -108,6 +108,20 @@ export interface Spotlight {
   detail: string;
 }
 
+export interface ProgressPayload {
+  round: { id: string } | null;
+  teams: {
+    teamId: string;
+    team: string;
+    avatarUrl: string | null;
+    answered: number;
+    of: number | null;
+    coding: number | null;
+    debugging: number | null;
+  }[];
+  participation: { mcq: number; coding: number; debugging: number };
+}
+
 export interface SpotlightPayload {
   spotlights: Spotlight[];
 }
