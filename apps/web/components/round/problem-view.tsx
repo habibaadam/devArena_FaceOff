@@ -6,6 +6,7 @@ import { CodeEditor } from '@/components/code-editor';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { protectedProps } from '@/components/round/protected-text';
 import { LANGUAGE_LABELS } from '@/lib/taxonomy';
 import type { Challenge, Language } from '@/lib/types';
 
@@ -34,6 +35,7 @@ export function ProblemView({
   notice,
   progress,
   timeLabel,
+  protectText = false,
 }: {
   challenge: Challenge;
   languages: Language[];
@@ -60,6 +62,9 @@ export function ProblemView({
   progress?: { ran: boolean; submitted: boolean };
   /// Formatted time remaining, or null on an untimed round.
   timeLabel?: string | null;
+  /// True on a round that checks for leaving the page: the problem text cannot be
+  /// selected or copied.
+  protectText?: boolean;
 }) {
   const coding = challenge.codingChallenge;
   if (!coding) return null;
@@ -114,7 +119,13 @@ export function ProblemView({
           outside moved the page, and reaching the editor meant scrolling
           through the whole problem first. Stacked, it should simply be as tall
           as it needs to be and let the page scroll. */}
-      <section className="panel hairline p-4 sm:p-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel">
+      <section
+        className={cn(
+          'panel hairline p-4 sm:p-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel',
+          protectText && 'select-none',
+        )}
+        {...protectedProps(protectText)}
+      >
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-xl leading-snug">{challenge.title}</h2>
           <span className="shrink-0 text-[13px] text-ink-faint">{challenge.points} pts</span>
