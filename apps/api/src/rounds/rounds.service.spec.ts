@@ -890,3 +890,42 @@ describe('RoundsService.create per-question clock', () => {
     );
   });
 });
+
+describe('RoundsService.create integrity settings', () => {
+  function build() {
+    const round = {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation((args: { data: unknown }) => Promise.resolve(args.data)),
+    };
+    const prisma = {
+      competition: { findUnique: jest.fn().mockResolvedValue({ id: 'c1' }) },
+      round,
+    } as unknown as PrismaService;
+    return { service: makeService(prisma), round };
+  }
+
+  const dto = (over: Record<string, unknown> = {}) =>
+    ({ name: 'Round 2', weight: 0.3, orderIndex: 0, ...over }) as never;
+
+  it('stores the penalty percent and the free warnings', async () => {
+    const { service, round } = build();
+
+    await service.create('c1', dto({ integrityPenaltyPercent: 2, integrityFreeWarnings: 1 }));
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ integrityPenaltyPercent: 2, integrityFreeWarnings: 1 }),
+      }),
+    );
+  });
+
+  it('leaves leaving-the-round checks off unless asked', async () => {
+    const { service, round } = build();
+
+    await service.create('c1', dto());
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ integrityPenaltyPercent: null }) }),
+    );
+  });
+});
