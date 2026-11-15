@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ParticipationMode } from '@prisma/client';
+import { weightedPenalty } from '../integrity/integrity';
 import { PrismaService } from '../prisma/prisma.service';
 import { teamsInCompetition } from '../teams/team-scope';
 import { validatePairings } from './matchup-validation';
@@ -33,6 +35,70 @@ export class MatchupsService {
   /// each challenge, summed — the same definition the team leaderboard uses, so
   /// a fixture and the board can never disagree about who is ahead. One grouped
   /// query covers every team in every fixture rather than two per fixture.
+  /// Strikes cost each team `teamId:roundId` this much, in weighted score. Only
+  /// rounds that check for strikes and score teams are read, the same rule the
+  /// team leaderboard applies in SQL; waived events do not count.
+  private async integrityPenalties(
+    competitionId: string,
+    teamIds: string[],
+    roundIds: (string | null | undefined)[],
+  ): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const ids = [...new Set(roundIds.filter((id): id is string => Boolean(id)))];
+    if (ids.length === 0) return out;
+
+    const rounds = await this.prisma.round.findMany({
+      where: {
+        id: { in: ids },
+        integrityPenaltyPercent: { not: null },
+        participationMode: { not: ParticipationMode.INDIVIDUAL },
+      },
+      select: {
+        id: true,
+        weight: true,
+        integrityPenaltyPercent: true,
+        integrityFreeWarnings: true,
+      },
+    });
+    if (rounds.length === 0) return out;
+
+    const members = await this.prisma.teamMember.findMany({
+      where: { teamId: { in: teamIds } },
+      select: { teamId: true, userId: true },
+    });
+    const teamOf = new Map(members.map((m) => [m.userId, m.teamId]));
+
+    const counts = await this.prisma.integrityEvent.groupBy({
+      by: ['userId', 'roundId'],
+      where: {
+        competitionId,
+        roundId: { in: rounds.map((r) => r.id) },
+        userId: { in: [...teamOf.keys()] },
+        waivedAt: null,
+      },
+      _count: { _all: true },
+    });
+
+    const roundBy = new Map(rounds.map((r) => [r.id, r]));
+    for (const c of counts) {
+      const teamId = teamOf.get(c.userId);
+      const round = roundBy.get(c.roundId);
+      if (!teamId || !round) continue;
+      const key = `${teamId}:${round.id}`;
+      out.set(
+        key,
+        (out.get(key) ?? 0) +
+          weightedPenalty(
+            c._count._all,
+            round.integrityFreeWarnings,
+            round.integrityPenaltyPercent,
+            round.weight.toNumber(),
+          ),
+      );
+    }
+    return out;
+  }
+
   async list(competitionId: string, roundId?: string | null): Promise<MatchupView[]> {
     const matchups = await this.prisma.matchup.findMany({
       where: { competitionId, ...(roundId === undefined ? {} : { roundId }) },
@@ -112,9 +178,19 @@ export class MatchupsService {
       const key = `${row.teamId}:${row.roundId}`;
       perRound.set(key, (perRound.get(key) ?? 0) + Number(row._max.weightedScore ?? 0));
     }
+    // What members lost to strikes, per team and round. Empty unless a round
+    // checks for them, so every earlier round is scored exactly as before.
+    const penalties = await this.integrityPenalties(
+      competitionId,
+      teamIds,
+      bests.map((b) => b.roundId),
+    );
     for (const [key, roundScore] of perRound) {
       const teamId = key.slice(0, key.indexOf(':'));
-      scoreBy.set(teamId, (scoreBy.get(teamId) ?? 0) + Math.max(0, roundScore));
+      scoreBy.set(
+        teamId,
+        (scoreBy.get(teamId) ?? 0) + Math.max(0, roundScore - (penalties.get(key) ?? 0)),
+      );
     }
     const memberBy = new Map(members.map((m) => [m.teamId, m._count._all]));
     const solvedBy = new Map<string, Set<string>>();
