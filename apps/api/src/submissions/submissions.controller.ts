@@ -15,6 +15,7 @@ import { VerifiedEmailGuard } from '../auth/guards/verified-email.guard';
 import { McqService } from './mcq.service';
 import { CodeService } from './code.service';
 import { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
+import { OpenMcqQuestionDto } from './dto/mcq-open.dto';
 import { SubmitCodeDto } from './dto/code-submission.dto';
 
 @Controller('submissions')
@@ -30,6 +31,14 @@ export class SubmissionsController {
   @HttpCode(HttpStatus.CREATED)
   submitMcq(@CurrentUser('id') userId: string, @Body() dto: SubmitMcqAnswerDto) {
     return this.mcq.submitAnswer(userId, dto);
+  }
+
+  /// Marks the moment a participant first sees a question on a timed round.
+  @Post('mcq/open')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  openMcq(@CurrentUser('id') userId: string, @Body() dto: OpenMcqQuestionDto) {
+    return this.mcq.openQuestion(userId, dto);
   }
 
   @Get('mcq/rounds/:roundId/progress')

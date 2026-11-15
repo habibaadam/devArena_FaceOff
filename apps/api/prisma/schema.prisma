@@ -183,6 +183,7 @@ model User {
   participations       CompetitionParticipant[]
   submissions          Submission[]
   mcqAttempts          MCQAttempt[]
+  mcqQuestionOpens     MCQQuestionOpen[]
   roundAttempts        RoundAttempt[]
   scoreEvents          ScoreEvent[]
   auditLogs            AuditLog[]
@@ -452,6 +453,12 @@ model Round {
   codingDurationSeconds    Int?
   debuggingDurationSeconds Int?
 
+  /// Seconds allowed per question. Null means no per-question clock, which is
+  /// how every round before Round 2 behaves. A question answered after this
+  /// allowance is accepted but earns at most `mcqLateCapPercent` of its points.
+  mcqQuestionSeconds Int?
+  mcqLateCapPercent  Int  @default(50)
+
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this
   /// cannot be derived from them, and it must not become policy the API
@@ -520,6 +527,7 @@ model Round {
   challenges  RoundChallenge[]
   submissions Submission[]
   mcqAttempts MCQAttempt[]
+  mcqQuestionOpens MCQQuestionOpen[]
   scoreEvents ScoreEvent[]
   attempts    RoundAttempt[]
   matchups    Matchup[]
@@ -837,6 +845,11 @@ model MCQAttempt {
 
   answeredAt DateTime @default(now())
 
+  /// Milliseconds from the question being opened to the answer. Null on a round
+  /// with no per-question clock, or when no open was recorded.
+  elapsedMs Int?
+  late      Boolean @default(false)
+
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   challenge  Challenge   @relation(fields: [challengeId], references: [id], onDelete: Cascade)
   question   MCQQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
@@ -851,6 +864,25 @@ model MCQAttempt {
   @@unique([userId, roundId, questionId])
   @@index([roundId, userId])
   @@map("mcq_attempts")
+}
+
+/// When a participant first saw a question on a timed round. First open wins, so
+/// reopening a question never restarts its clock. `challengeId` carries no
+/// foreign key: the row is deleted with its round, and a late answer is judged
+/// against this time only.
+model MCQQuestionOpen {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  roundId     String   @db.Uuid
+  challengeId String   @db.Uuid
+  openedAt    DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roundId, challengeId])
+  @@index([roundId])
+  @@map("mcq_question_opens")
 }
 
 /// Raw score, weight and weighted score are stored separately so any final

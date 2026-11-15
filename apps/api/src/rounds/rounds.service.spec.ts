@@ -851,3 +851,42 @@ describe('RoundsService.create order placement', () => {
     expect(round.create).not.toHaveBeenCalled();
   });
 });
+
+describe('RoundsService.create per-question clock', () => {
+  function build() {
+    const round = {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation((args: { data: unknown }) => Promise.resolve(args.data)),
+    };
+    const prisma = {
+      competition: { findUnique: jest.fn().mockResolvedValue({ id: 'c1' }) },
+      round,
+    } as unknown as PrismaService;
+    return { service: makeService(prisma), round };
+  }
+
+  const dto = (over: Record<string, unknown> = {}) =>
+    ({ name: 'Round 2', weight: 0.3, orderIndex: 0, ...over }) as never;
+
+  it('stores the seconds per question and the late cap', async () => {
+    const { service, round } = build();
+
+    await service.create('c1', dto({ mcqQuestionSeconds: 40, mcqLateCapPercent: 50 }));
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mcqQuestionSeconds: 40, mcqLateCapPercent: 50 }),
+      }),
+    );
+  });
+
+  it('leaves a round with no per-question clock untimed', async () => {
+    const { service, round } = build();
+
+    await service.create('c1', dto());
+
+    expect(round.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mcqQuestionSeconds: null }) }),
+    );
+  });
+});
