@@ -24,6 +24,18 @@ export function strikesAfterFree(counted: number, free: number): number {
   return Math.max(0, counted - free);
 }
 
+/// What a participant's counted events cost in one round, in the same weighted
+/// units a round's score is stored in: the share of the round's weight lost.
+/// The standings SQL computes exactly this, so the two must change together.
+export function weightedPenalty(
+  counted: number,
+  free: number,
+  percent: number | null,
+  roundWeight: number,
+): number {
+  return penaltyFraction(strikesAfterFree(counted, free), percent) * roundWeight;
+}
+
 /// What strikes cost, as a fraction of the round's share (0.02 is two percent).
 /// Null or zero percent means detection is off and nothing is charged.
 export function penaltyFraction(

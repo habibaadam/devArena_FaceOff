@@ -3,6 +3,7 @@ import {
   MAX_PENALTY_PERCENT,
   penaltyFraction,
   strikesAfterFree,
+  weightedPenalty,
 } from './integrity';
 
 describe('strikesAfterFree', () => {
@@ -58,5 +59,32 @@ describe('isCountableAway', () => {
   it('counts an event whose duration is unknown', () => {
     expect(isCountableAway('TAB_HIDDEN', null)).toBe(true);
     expect(isCountableAway('WINDOW_BLUR', undefined)).toBe(true);
+  });
+});
+
+describe('weightedPenalty', () => {
+  it('is zero with no events', () => {
+    expect(weightedPenalty(0, 1, 2, 0.25)).toBe(0);
+  });
+
+  it('is zero while the free warnings last', () => {
+    expect(weightedPenalty(1, 1, 2, 0.25)).toBe(0);
+  });
+
+  it('takes the percent per strike off the round share', () => {
+    // 3 events, 1 free = 2 strikes at 2% = 4% of a round worth 0.25
+    expect(weightedPenalty(3, 1, 2, 0.25)).toBeCloseTo(0.01);
+  });
+
+  it('never takes more than the cap of the round share', () => {
+    expect(weightedPenalty(500, 1, 2, 0.25)).toBeCloseTo(0.025);
+  });
+
+  it('is zero when detection is off for the round', () => {
+    expect(weightedPenalty(9, 1, null, 0.25)).toBe(0);
+  });
+
+  it('is zero for a round that carries no weight', () => {
+    expect(weightedPenalty(9, 1, 2, 0)).toBe(0);
   });
 });

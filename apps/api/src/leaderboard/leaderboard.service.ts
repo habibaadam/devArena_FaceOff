@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CompetitionState, ParticipationMode, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { integrityPenaltySql } from '../integrity/penalty-sql';
 import { prefersTeamBoard } from './team-focus';
 
 export interface TeamLeaderboardRow {
@@ -187,15 +188,20 @@ export class LeaderboardService {
       -- delete the penalty altogether, which is the opposite of what negative
       -- marking is for -- a wrong answer should still cost within its own
       -- round. It just cannot reach outside it.
-      WITH per_round AS (
+      WITH ${integrityPenaltySql(competitionId)},
+      per_round AS (
         SELECT
           se."userId"                                            AS user_id,
           se."roundId"                                           AS round_id,
-          GREATEST(0, SUM(se."weightedScore"))                   AS round_score,
+          -- Strikes come off the round before the floor, so they cannot reach
+          -- into rounds already banked. A round with none subtracts zero.
+          GREATEST(0, SUM(se."weightedScore") - COALESCE(MAX(ip.penalty), 0)) AS round_score,
           COUNT(se.id) FILTER (WHERE se."rawScore" > 0)          AS completed,
           COALESCE(SUM(se."timeToSolveMs"), 0)                   AS total_time_ms,
           MAX(se."updatedAt")                                    AS last_scored_at
         FROM score_events se
+        LEFT JOIN integrity_penalty ip
+          ON ip.user_id = se."userId" AND ip.round_id = se."roundId"
         WHERE se."competitionId" = ${competitionId}::uuid
         GROUP BY se."userId", se."roundId"
       ),
@@ -314,7 +320,8 @@ export class LeaderboardService {
       -- DISTINCT ON rather than a GROUP BY with MAX, so the score, the time and
       -- the timestamp all come from the winning row. Taking MAX of each column
       -- independently would pair the best score with somebody else's time.
-      WITH best AS (
+      WITH ${integrityPenaltySql(competitionId)},
+      best AS (
         SELECT DISTINCT ON (se."teamId", se."roundId", se."challengeId")
           se."teamId"        AS team_id,
           se."roundId"       AS round_id,
@@ -336,11 +343,25 @@ export class LeaderboardService {
       -- The team's work in one round, floored at zero -- the same promise the
       -- individual board keeps, for the same reason: a round of negative
       -- marking must not reach back into rounds already banked.
+      -- What a team's members lost to strikes in each round, for rounds that
+      -- score teams. Membership is read as it stands now, because an event
+      -- records a person and not the team they were on at the time.
+      team_penalty AS (
+        SELECT
+          m."teamId"                AS team_id,
+          ip.round_id               AS round_id,
+          SUM(ip.penalty)           AS penalty
+        FROM integrity_penalty ip
+        JOIN team_members m ON m."userId" = ip.user_id
+        JOIN rounds rr ON rr.id = ip.round_id
+          AND rr."participationMode" <> 'INDIVIDUAL'::"ParticipationMode"
+        GROUP BY m."teamId", ip.round_id
+      ),
       per_round AS (
         SELECT
           b.team_id,
           b.round_id,
-          GREATEST(0, SUM(b.weighted_score))                        AS round_score,
+          GREATEST(0, SUM(b.weighted_score) - COALESCE(tp.penalty, 0)) AS round_score,
           -- DISTINCT challenges comes free: best is already one row each.
           --
           -- Filtered on the RAW score, matching the individual board and the
@@ -355,7 +376,9 @@ export class LeaderboardService {
           COALESCE(SUM(b.time_to_solve_ms), 0)                      AS total_time_ms,
           MAX(b.updated_at)                                         AS updated_at
         FROM best b
-        GROUP BY b.team_id, b.round_id
+        LEFT JOIN team_penalty tp
+          ON tp.team_id = b.team_id AND tp.round_id = b.round_id
+        GROUP BY b.team_id, b.round_id, tp.penalty
       ),
       -- Each member's own round totals, floored the same way, so the tie-break
       -- below cannot be won by a member whose negative round was allowed to
@@ -364,8 +387,10 @@ export class LeaderboardService {
         SELECT
           se."teamId"                          AS team_id,
           se."userId"                          AS user_id,
-          GREATEST(0, SUM(se."weightedScore")) AS round_score
+          GREATEST(0, SUM(se."weightedScore") - COALESCE(MAX(ip.penalty), 0)) AS round_score
         FROM score_events se
+        LEFT JOIN integrity_penalty ip
+          ON ip.user_id = se."userId" AND ip.round_id = se."roundId"
         WHERE se."competitionId" = ${competitionId}::uuid
           AND se."teamId" IS NOT NULL
         GROUP BY se."teamId", se."userId", se."roundId"
