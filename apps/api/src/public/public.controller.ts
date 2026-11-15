@@ -88,6 +88,13 @@ export class PublicController {
 
   @Public()
   @Throttle(room(300))
+  @Get(':slug/progress')
+  progress(@Param('slug') slug: string) {
+    return this.publicData.progress(slug);
+  }
+
+  @Public()
+  @Throttle(room(300))
   @Get(':slug/history')
   history(@Param('slug') slug: string) {
     return this.publicData.history(slug);

@@ -4,13 +4,14 @@ import { useReducedMotion } from 'framer-motion';
 import { Avatar } from '@/components/ui/avatar';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import { cn } from '@/lib/cn';
-import type { HistoryPoint, PublicRound, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
+import type { HistoryPoint, ProgressPayload, PublicRound, Spotlight, StageItem, TeamRow } from '@/lib/public-api';
 import { lapScoreFor } from '@/lib/race-track';
 import { feedLine, toArenaTeams, unpairedTeams } from '@/lib/stage-glue';
 import type { Matchup } from '@/lib/types';
 import { MomentumBoard } from './momentum-board';
 import { RaceTrack } from './race-track';
 import { SpotlightCard } from './spotlight-card';
+import { ProgressPanel } from './progress-panel';
 
 /// Newest first; the third line only appears from `lg` up.
 const TICKER_LINES = 3;
@@ -72,21 +73,27 @@ export function StandingsScene({
   now,
   flashTeamId,
   flashKey,
+  progress,
 }: {
   teams: TeamRow[];
   history: HistoryPoint[];
   now: number;
   flashTeamId?: string | null;
   flashKey?: number;
+  /// How far each team has got in the running round, shown under the board.
+  progress?: ProgressPayload;
 }) {
   return (
-    <MomentumBoard
-      teams={teams}
-      history={history}
-      now={now}
-      flashTeamId={flashTeamId}
-      flashKey={flashKey}
-    />
+    <>
+      <MomentumBoard
+        teams={teams}
+        history={history}
+        now={now}
+        flashTeamId={flashTeamId}
+        flashKey={flashKey}
+      />
+      <ProgressPanel progress={progress} />
+    </>
   );
 }
 

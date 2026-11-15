@@ -275,6 +275,7 @@ function Display({ slug }: { slug: string }) {
                 now={now}
                 flashTeamId={flashTeamId}
                 flashKey={flashKey}
+                progress={stage.progress}
               />
             )}
             {director.scene === 'duels' && (

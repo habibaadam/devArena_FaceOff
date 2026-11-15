@@ -9,6 +9,7 @@ import {
   type HistoryPoint,
   type LivePayload,
   type Spotlight,
+  type ProgressPayload,
   type SpotlightPayload,
   type StageEventsPayload,
   type StageItem,
@@ -41,6 +42,7 @@ export interface StageState {
   teams: TeamRow[];
   feed: StageItem[];
   spotlights: Spotlight[];
+  progress: ProgressPayload | undefined;
   moments: { seq: number; list: Moment[] };
   connection: 'live' | 'polling';
   error: boolean;
@@ -92,6 +94,13 @@ export function useStage(slug: string): StageState {
       publicApi<StageEventsPayload>(`/competitions/${slug}/events`, signal),
     // Keeps polling until a first payload has landed, even while streaming.
     refetchInterval: (q) => (streaming && q.state.data ? false : POLL_FAST_MS),
+    ...poll,
+  });
+
+  const progress = useQuery({
+    queryKey: ['public-progress', slug],
+    queryFn: ({ signal }) => publicApi<ProgressPayload>(`/competitions/${slug}/progress`, signal),
+    refetchInterval: SPOTLIGHT_MS,
     ...poll,
   });
 
@@ -242,6 +251,7 @@ export function useStage(slug: string): StageState {
     teams: standings.data?.teams ?? NO_TEAMS,
     feed,
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
+    progress: progress.data,
     moments,
     connection,
     error: stageError(live.isError, live.data !== undefined, live.error?.message),
