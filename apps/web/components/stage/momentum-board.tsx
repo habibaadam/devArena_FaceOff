@@ -145,8 +145,8 @@ export function MomentumBoard({
                 <Avatar
                   name={team.name}
                   src={team.avatarUrl}
-                  size={56}
-                  className="size-7 shrink-0 sm:size-10 xl:size-14"
+                  fluid
+                  className="size-7 shrink-0 text-xs sm:size-10 sm:text-base xl:size-14 xl:text-2xl"
                 />
                 <span className="min-w-0 truncate font-display text-lg font-extrabold uppercase leading-none tracking-wide text-ink sm:text-2xl xl:text-4xl">
                   {team.name}

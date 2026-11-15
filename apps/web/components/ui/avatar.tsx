@@ -13,12 +13,16 @@ export function Avatar({
   size = 32,
   tone = 'brand',
   className,
+  fluid = false,
 }: {
   name: string | null | undefined;
   src?: string | null;
   size?: number;
   tone?: 'brand' | 'muted';
   className?: string;
+  /// Leaves width, height and initial size to `className`, so responsive
+  /// classes can resize it. An inline size would otherwise always win.
+  fluid?: boolean;
 }) {
   // A stored URL can 404 (a removed Google photo); fall back to the initial.
   const [failed, setFailed] = useState(false);
@@ -37,7 +41,7 @@ export function Avatar({
             : 'bg-surface-3 text-ink-dim'),
         className,
       )}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      style={fluid ? undefined : { width: size, height: size, fontSize: Math.round(size * 0.42) }}
     >
       {showImage ? (
         <img
