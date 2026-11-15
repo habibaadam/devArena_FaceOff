@@ -18,8 +18,10 @@ import { RoundsService } from '../rounds/rounds.service';
 import { hasClosed } from '../rounds/round-state';
 import { ScoringService } from '../scoring/scoring.service';
 import { gradeMcq } from '../scoring/scoring';
+import { capLateScore, isLate } from './mcq-timing';
 import { assertTeamAttemptsRemain } from './team-attempts';
 import type { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
+import type { OpenMcqQuestionDto } from './dto/mcq-open.dto';
 
 @Injectable()
 export class McqService {
@@ -30,6 +32,44 @@ export class McqService {
     private readonly rounds: RoundsService,
     private readonly scoring: ScoringService,
   ) {}
+
+  /// Records when a participant first saw a question. The first open wins, so
+  /// reopening never restarts the clock. Nothing is written on an untimed round.
+  async openQuestion(userId: string, dto: OpenMcqQuestionDto) {
+    const { round } = await this.rounds.requireRunningAttempt(
+      dto.roundId,
+      userId,
+      ChallengeType.MCQ,
+    );
+
+    await this.assertEnrolled(round.competitionId, userId);
+
+    const link = await this.prisma.roundChallenge.findUnique({
+      where: { roundId_challengeId: { roundId: dto.roundId, challengeId: dto.challengeId } },
+      select: { challenge: { select: { mcqQuestion: { select: { id: true } } } } },
+    });
+    if (!link?.challenge.mcqQuestion) {
+      throw new NotFoundException('Question not found in this round');
+    }
+
+    if ((round.mcqQuestionSeconds ?? null) === null) {
+      return { openedAt: new Date().toISOString() };
+    }
+
+    const row = await this.prisma.mCQQuestionOpen.upsert({
+      where: {
+        userId_roundId_challengeId: {
+          userId,
+          roundId: dto.roundId,
+          challengeId: dto.challengeId,
+        },
+      },
+      create: { userId, roundId: dto.roundId, challengeId: dto.challengeId },
+      update: {},
+      select: { openedAt: true },
+    });
+    return { openedAt: row.openedAt.toISOString() };
+  }
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
     // The questions part specifically. A round's parts are timed separately
@@ -106,9 +146,32 @@ export class McqService {
 
     const correctOption = question.options.find((o) => o.isCorrect)!;
     const isCorrect = selected.isCorrect;
-    const rawScore = gradeMcq(isCorrect, challenge.points, round.negativeMarking.toNumber());
+    const gradedScore = gradeMcq(isCorrect, challenge.points, round.negativeMarking.toNumber());
 
     const answeredAt = new Date();
+
+    // A round with no per-question clock never reads the open table, so its
+    // scoring is exactly what it was before the clock existed.
+    const seconds = round.mcqQuestionSeconds ?? null;
+    let rawScore = gradedScore;
+    let late = false;
+    let elapsedMs: number | undefined;
+    if (seconds !== null) {
+      const opened = await this.prisma.mCQQuestionOpen.findUnique({
+        where: {
+          userId_roundId_challengeId: {
+            userId,
+            roundId: dto.roundId,
+            challengeId: challenge.id,
+          },
+        },
+        select: { openedAt: true },
+      });
+      late = isLate(opened?.openedAt ?? null, answeredAt, seconds);
+      elapsedMs = opened ? answeredAt.getTime() - opened.openedAt.getTime() : undefined;
+      if (late) rawScore = capLateScore(gradedScore, challenge.points, round.mcqLateCapPercent);
+    }
+
     const timeToSolveMs = round.startsAt
       ? answeredAt.getTime() - round.startsAt.getTime()
       : null;
@@ -126,6 +189,8 @@ export class McqService {
           questionVersion: challenge.version,
           correctOptionId: correctOption.id,
           answeredAt,
+          late,
+          elapsedMs,
         },
         select: { id: true, answeredAt: true },
       });

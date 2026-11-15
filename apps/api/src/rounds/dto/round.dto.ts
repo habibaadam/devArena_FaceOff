@@ -148,6 +148,21 @@ export class CreateRoundDto {
   @Max(28_800)
   debuggingDurationSeconds?: number | null;
 
+  /// Seconds allowed per question; null or absent means no per-question clock.
+  /// An answer given after it is still accepted but earns at most
+  /// `mcqLateCapPercent` of the question's points.
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(300)
+  mcqQuestionSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  mcqLateCapPercent?: number;
+
   /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
   /// or absent means uncapped.
   ///
@@ -312,6 +327,21 @@ export class UpdateRoundDto {
   @Min(60)
   @Max(28_800)
   debuggingDurationSeconds?: number | null;
+
+  /// Seconds allowed per question; null or absent means no per-question clock.
+  /// An answer given after it is still accepted but earns at most
+  /// `mcqLateCapPercent` of the question's points.
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(300)
+  mcqQuestionSeconds?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  mcqLateCapPercent?: number;
 
   /// How many MEMBERS OF A TEAM may attempt each challenge of this kind. Null
   /// or absent means uncapped.
