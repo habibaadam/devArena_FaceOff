@@ -23,6 +23,8 @@ import { McqStreakSummary } from '@/components/mcq-streak';
 import { useMcqSession, type McqFeedback } from '@/lib/use-mcq-session';
 import type { Challenge, McqSubmitResponse } from '@/lib/types';
 import { McqQuestion } from '@/components/round/mcq-question';
+import { QuestionClockBar } from '@/components/round/question-clock-bar';
+import { useQuestionClock } from '@/lib/use-question-clock';
 import { cn } from '@/lib/cn';
 
 
@@ -239,6 +241,8 @@ function McqRound({ roundId }: { roundId: string }) {
             isLast={current === challengeIds.length - 1}
             direction={direction}
             penalty={Number(round.negativeMarking ?? 0)}
+            questionSeconds={round.mcqQuestionSeconds ?? null}
+            lateCapPercent={round.mcqLateCapPercent ?? 50}
             onAnswered={(id, result) => {
               setJustAnswered((prev) => (prev.includes(id) ? prev : [...prev, id]));
               session.record(id, result);
@@ -420,6 +424,8 @@ function LoadedQuestion({
   isLast,
   direction,
   penalty,
+  questionSeconds,
+  lateCapPercent,
   onAnswered,
   onNext,
 }: {
@@ -432,10 +438,22 @@ function LoadedQuestion({
   isLast: boolean;
   direction: number;
   penalty: number;
+  /// Null on a round with no per-question clock.
+  questionSeconds: number | null;
+  lateCapPercent: number;
   onAnswered: (challengeId: string, result: McqSubmitResponse) => void;
   onNext: () => void;
 }) {
   const queryClient = useQueryClient();
+
+  // Started when the question is on screen, not when its body was prefetched,
+  // and stopped once it is answered.
+  const clock = useQuestionClock({
+    roundId,
+    challengeId,
+    seconds: questionSeconds,
+    active: !answered,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['challenge', challengeId, roundId],
@@ -472,6 +490,7 @@ function LoadedQuestion({
       submitting={submit.isPending}
       submitError={submit.error}
       onNext={onNext}
+      clockBar={<QuestionClockBar clock={clock} lateCapPercent={lateCapPercent} />}
     />
   );
 }

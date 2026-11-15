@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
@@ -28,6 +28,7 @@ export function McqQuestion({
   submitting,
   submitError,
   onNext,
+  clockBar,
 }: {
   challenge: Challenge;
   index: number;
@@ -49,6 +50,8 @@ export function McqQuestion({
   submitting: boolean;
   submitError: unknown;
   onNext: () => void;
+  /// The per-question clock, drawn under the header on a timed round.
+  clockBar?: ReactNode;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -81,6 +84,8 @@ export function McqQuestion({
           </span>
           <span className="font-mono text-[12px] text-ink-faint">{challenge.points} pts</span>
         </div>
+
+        {clockBar}
 
         <h2
           id={`q-${challenge.id}`}

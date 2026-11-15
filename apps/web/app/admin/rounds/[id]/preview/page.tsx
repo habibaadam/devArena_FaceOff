@@ -14,6 +14,8 @@ import { useCountdown, useCurrentUser } from '@/lib/hooks';
 import { useAutoSubmit } from '@/lib/use-round-clock';
 import { RoundRules } from '@/components/round-rules';
 import { McqQuestion } from '@/components/round/mcq-question';
+import { QuestionClockBar } from '@/components/round/question-clock-bar';
+import { useQuestionClock } from '@/lib/use-question-clock';
 import { ProblemView } from '@/components/round/problem-view';
 import { DebuggingView } from '@/components/round/debugging-view';
 import {
@@ -191,6 +193,16 @@ function McqPreview({
   const challenge = challenges[index];
   const penalty = Math.abs(Number(preview.negativeMarking ?? 0));
 
+  // The participant's clock, run locally: `remote: false` means nothing is
+  // posted, so previewing a timed round writes no open record.
+  const clock = useQuestionClock({
+    roundId: preview.id,
+    challengeId: challenge?.id ?? '',
+    seconds: preview.mcqQuestionSeconds ?? null,
+    active: Boolean(challenge) && !answers[challenge?.id ?? ''],
+    remote: false,
+  });
+
   if (!challenge) {
     return (
       <p className="panel p-6 text-center text-[14px] text-ink-dim">
@@ -246,6 +258,9 @@ function McqPreview({
           submitting={false}
           submitError={null}
           onNext={() => setIndex((i) => Math.min(i + 1, challenges.length - 1))}
+          clockBar={
+            <QuestionClockBar clock={clock} lateCapPercent={preview.mcqLateCapPercent ?? 50} />
+          }
         />
       </div>
 

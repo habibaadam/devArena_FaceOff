@@ -4,6 +4,7 @@ import { Bug, Code2, ListChecks } from 'lucide-react';
 import { Field } from '@/components/ui/input';
 import type { ChallengeType, RoundSummary } from '@/lib/types';
 import { cn } from '@/lib/cn';
+import { questionSecondsBody, questionSecondsText } from '@/lib/question-seconds';
 
 /// One planned part of a round: how many challenges, and how long it gets.
 export interface PlannedPart {
@@ -15,6 +16,9 @@ export interface PlannedPart {
   /// How many members of a team may attempt each challenge of this kind, as
   /// typed. Empty means uncapped.
   teamAttempts: string;
+  /// Seconds per question, as typed, on the questions part only. Empty means no
+  /// per-question clock. A late answer is still accepted but earns less.
+  questionSeconds?: string;
 }
 
 /// Which kinds of challenge a round is planned to hold, and the terms for each.
@@ -53,6 +57,7 @@ type PlannedFields = Pick<
   | 'mcqDurationSeconds'
   | 'codingDurationSeconds'
   | 'debuggingDurationSeconds'
+  | 'mcqQuestionSeconds'
   | 'mcqTeamAttempts'
   | 'codingTeamAttempts'
   | 'debuggingTeamAttempts'
@@ -78,6 +83,7 @@ export function planFromRound(round: PlannedFields): RoundPlan {
       count: round.plannedMcqCount,
       durationMinutes: minutesOf(round.mcqDurationSeconds),
       teamAttempts: numberOf(round.mcqTeamAttempts),
+      questionSeconds: questionSecondsText(round.mcqQuestionSeconds),
     };
   if (round.plannedCodingCount != null)
     declared.CODING = {
@@ -141,6 +147,7 @@ export function planBody(plan: RoundPlan) {
     plannedCodingCount: plan.CODING?.count ?? null,
     plannedDebuggingCount: plan.DEBUGGING?.count ?? null,
     mcqDurationSeconds: seconds('MCQ'),
+    mcqQuestionSeconds: plan.MCQ === undefined ? null : questionSecondsBody(plan.MCQ.questionSeconds),
     codingDurationSeconds: seconds('CODING'),
     debuggingDurationSeconds: seconds('DEBUGGING'),
     mcqTeamAttempts: attempts('MCQ'),
@@ -282,6 +289,18 @@ export function RoundComposition({
                     value={part.durationMinutes}
                     onChange={(e) => edit(kind, { durationMinutes: e.target.value })}
                   />
+                  {kind === 'MCQ' && (
+                    <Field
+                      label="Seconds per question"
+                      type="number"
+                      min={10}
+                      max={300}
+                      placeholder="No question clock"
+                      hint="An answer after this still counts, but earns at most half the points. Blank for none."
+                      value={part.questionSeconds ?? ''}
+                      onChange={(e) => edit(kind, { questionSeconds: e.target.value })}
+                    />
+                  )}
                   <Field
                     label="Team attempts"
                     type="number"

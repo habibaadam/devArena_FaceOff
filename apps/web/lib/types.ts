@@ -78,6 +78,10 @@ export interface RoundSummary {
   mcqDurationSeconds?: number | null;
   codingDurationSeconds?: number | null;
   debuggingDurationSeconds?: number | null;
+  /// Seconds allowed per question. Null means no per-question clock. A later
+  /// answer is still accepted but earns at most `mcqLateCapPercent` of the points.
+  mcqQuestionSeconds?: number | null;
+  mcqLateCapPercent?: number;
   /// How many members of a team may attempt each challenge of this kind. Null
   /// means uncapped. Counts people, not submissions — `attemptLimit` already
   /// bounds one person's retries. TEAM rounds only.
