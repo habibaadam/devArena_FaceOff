@@ -20,6 +20,8 @@ export function RoundRules({
     RoundSummary,
     | 'attemptLimit'
     | 'negativeMarking'
+    | 'mcqQuestionSeconds'
+    | 'mcqLateCapPercent'
     | 'participationMode'
     | 'mcqTeamAttempts'
     | 'codingTeamAttempts'
@@ -51,6 +53,15 @@ export function RoundRules({
   if (penalty > 0 && kinds.includes('MCQ')) {
     rules.push(
       `A wrong answer costs ${penalty} point${penalty === 1 ? '' : 's'}. Your round score will not go below zero.`,
+    );
+  }
+
+  // The per-question clock. Stated where the questions are, with what being late
+  // costs, so the first a participant hears of it is not a shrunken score.
+  if (round.mcqQuestionSeconds && kinds.includes('MCQ')) {
+    const cap = round.mcqLateCapPercent ?? 50;
+    rules.push(
+      `Each question has ${round.mcqQuestionSeconds} seconds. An answer after that is still accepted but earns at most ${cap}% of the points.`,
     );
   }
 

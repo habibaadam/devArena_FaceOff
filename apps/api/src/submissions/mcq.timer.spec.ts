@@ -115,7 +115,21 @@ describe('MCQ per-question timer', () => {
         roundId: 'round-1',
         challengeId: 'challenge-1',
       });
-      expect(result).toEqual({ openedAt: '2026-11-21T10:00:00.000Z' });
+      expect(result.openedAt).toBe('2026-11-21T10:00:00.000Z');
+    });
+
+    it('also returns the server time, so a client can place the open on its own clock', async () => {
+      const { service } = build();
+
+      const before = Date.now();
+      const result = await service.openQuestion('user-1', {
+        roundId: 'round-1',
+        challengeId: 'challenge-1',
+      });
+
+      const serverNow = Date.parse(result.serverNow);
+      expect(serverNow).toBeGreaterThanOrEqual(before);
+      expect(serverNow).toBeLessThanOrEqual(Date.now());
     });
 
     it('writes nothing on an untimed round', async () => {

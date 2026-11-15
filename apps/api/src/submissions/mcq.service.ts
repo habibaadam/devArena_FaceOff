@@ -53,7 +53,8 @@ export class McqService {
     }
 
     if ((round.mcqQuestionSeconds ?? null) === null) {
-      return { openedAt: new Date().toISOString() };
+      const now = new Date().toISOString();
+      return { openedAt: now, serverNow: now };
     }
 
     const row = await this.prisma.mCQQuestionOpen.upsert({
@@ -68,7 +69,9 @@ export class McqService {
       update: {},
       select: { openedAt: true },
     });
-    return { openedAt: row.openedAt.toISOString() };
+    // The server's own time rides along so a client can place the open on its
+    // own clock without trusting that the two clocks agree.
+    return { openedAt: row.openedAt.toISOString(), serverNow: new Date().toISOString() };
   }
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
