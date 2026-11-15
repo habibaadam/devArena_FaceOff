@@ -46,3 +46,12 @@ export function penaltyFraction(
   if (!percent || percent <= 0 || strikes <= 0) return 0;
   return Math.min(strikes * percent, capPercent) / 100;
 }
+
+/// What a team loses to strikes in one round, in weighted score units. Each
+/// member's own loss is already capped; the team's total is capped too, at the
+/// same share of the round's weight, so a bigger team is never charged more for
+/// the same round than a smaller one. The standings SQL mirrors this.
+export function teamPenalty(memberPenalties: number[], roundWeight: number): number {
+  const sum = memberPenalties.reduce((a, b) => a + b, 0);
+  return Math.min(sum, (MAX_PENALTY_PERCENT / 100) * roundWeight);
+}

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ParticipationMode } from '@prisma/client';
-import { weightedPenalty } from '../integrity/integrity';
+import { teamPenalty, weightedPenalty } from '../integrity/integrity';
 import { PrismaService } from '../prisma/prisma.service';
 import { teamsInCompetition } from '../teams/team-scope';
 import { validatePairings } from './matchup-validation';
@@ -62,39 +62,39 @@ export class MatchupsService {
     });
     if (rounds.length === 0) return out;
 
-    const members = await this.prisma.teamMember.findMany({
-      where: { teamId: { in: teamIds } },
-      select: { teamId: true, userId: true },
-    });
-    const teamOf = new Map(members.map((m) => [m.userId, m.teamId]));
-
+    // The team stamped on each event when it was recorded, never today's
+    // membership, so a published score cannot move because someone later left.
     const counts = await this.prisma.integrityEvent.groupBy({
-      by: ['userId', 'roundId'],
+      by: ['teamId', 'userId', 'roundId'],
       where: {
         competitionId,
         roundId: { in: rounds.map((r) => r.id) },
-        userId: { in: [...teamOf.keys()] },
+        teamId: { in: teamIds },
         waivedAt: null,
       },
       _count: { _all: true },
     });
 
     const roundBy = new Map(rounds.map((r) => [r.id, r]));
+    const members = new Map<string, number[]>();
     for (const c of counts) {
-      const teamId = teamOf.get(c.userId);
-      const round = roundBy.get(c.roundId);
-      if (!teamId || !round) continue;
-      const key = `${teamId}:${round.id}`;
-      out.set(
-        key,
-        (out.get(key) ?? 0) +
-          weightedPenalty(
-            c._count._all,
-            round.integrityFreeWarnings,
-            round.integrityPenaltyPercent,
-            round.weight.toNumber(),
-          ),
+      const round = c.teamId ? roundBy.get(c.roundId) : undefined;
+      if (!c.teamId || !round) continue;
+      const key = `${c.teamId}:${round.id}`;
+      const list = members.get(key) ?? [];
+      list.push(
+        weightedPenalty(
+          c._count._all,
+          round.integrityFreeWarnings,
+          round.integrityPenaltyPercent,
+          round.weight.toNumber(),
+        ),
       );
+      members.set(key, list);
+    }
+    for (const [key, list] of members) {
+      const round = roundBy.get(key.slice(key.indexOf(':') + 1));
+      if (round) out.set(key, teamPenalty(list, round.weight.toNumber()));
     }
     return out;
   }

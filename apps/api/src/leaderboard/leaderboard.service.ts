@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CompetitionState, ParticipationMode, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { integrityPenaltySql } from '../integrity/penalty-sql';
+import { integrityPenaltySql, teamPenaltySql } from '../integrity/penalty-sql';
 import { prefersTeamBoard } from './team-focus';
 
 export interface TeamLeaderboardRow {
@@ -343,20 +343,7 @@ export class LeaderboardService {
       -- The team's work in one round, floored at zero -- the same promise the
       -- individual board keeps, for the same reason: a round of negative
       -- marking must not reach back into rounds already banked.
-      -- What a team's members lost to strikes in each round, for rounds that
-      -- score teams. Membership is read as it stands now, because an event
-      -- records a person and not the team they were on at the time.
-      team_penalty AS (
-        SELECT
-          m."teamId"                AS team_id,
-          ip.round_id               AS round_id,
-          SUM(ip.penalty)           AS penalty
-        FROM integrity_penalty ip
-        JOIN team_members m ON m."userId" = ip.user_id
-        JOIN rounds rr ON rr.id = ip.round_id
-          AND rr."participationMode" <> 'INDIVIDUAL'::"ParticipationMode"
-        GROUP BY m."teamId", ip.round_id
-      ),
+      ${teamPenaltySql(competitionId)},
       per_round AS (
         SELECT
           b.team_id,

@@ -1,4 +1,4 @@
-import { capLateScore, isLate, lateCapPoints } from './mcq-timing';
+import { capLateScore, isLate, LATE_GRACE_MS, lateCapPoints } from './mcq-timing';
 
 const at = (s: number) => new Date(Date.UTC(2026, 10, 21, 10, 0, s));
 
@@ -27,8 +27,13 @@ describe('isLate', () => {
     expect(isLate(at(0), at(40), 40)).toBe(false);
   });
 
-  it('is late after the allowance', () => {
-    expect(isLate(at(0), at(41), 40)).toBe(true);
+  it('forgives network delay up to the grace, so an honest answer is not late', () => {
+    expect(isLate(at(0), at(41), 40)).toBe(false);
+    expect(isLate(at(0), new Date(at(0).getTime() + 40_000 + LATE_GRACE_MS), 40)).toBe(false);
+  });
+
+  it('is late once the allowance and the grace have passed', () => {
+    expect(isLate(at(0), at(42), 40)).toBe(true);
   });
 
   it('is late on a timed round when the question was never opened', () => {

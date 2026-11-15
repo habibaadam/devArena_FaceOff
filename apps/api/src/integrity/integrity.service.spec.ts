@@ -11,6 +11,9 @@ interface Setup {
   free?: number;
   enrolled?: boolean;
   counted?: number;
+  /// A timed round has attempts; with none running nothing should be recorded.
+  timed?: boolean;
+  attemptRunning?: boolean;
 }
 
 function build({
@@ -19,6 +22,8 @@ function build({
   free = 1,
   enrolled = true,
   counted = 0,
+  timed = true,
+  attemptRunning = true,
 }: Setup = {}) {
   const prisma = {
     round: {
@@ -28,8 +33,15 @@ function build({
         state,
         integrityPenaltyPercent: percent,
         integrityFreeWarnings: free,
+        mcqDurationSeconds: timed ? 1800 : null,
+        codingDurationSeconds: null,
+        debuggingDurationSeconds: null,
       }),
     },
+    roundAttempt: {
+      findFirst: jest.fn().mockResolvedValue(attemptRunning ? { id: 'attempt-1' } : null),
+    },
+    teamMember: { findUnique: jest.fn().mockResolvedValue({ teamId: 'team-1' }) },
     competitionParticipant: {
       findUnique: jest.fn().mockResolvedValue(enrolled ? { id: 'cp-1' } : null),
     },
@@ -104,13 +116,52 @@ describe('IntegrityService.record', () => {
     expect(rows.map((r: { clientEventId: string }) => r.clientEventId)).toEqual(['evt-long']);
   });
 
-  it('ignores an event stamped in the future', async () => {
+  it('keeps an absence that began more than thirty minutes ago', async () => {
     const { service, prisma } = build();
+    const old = new Date(Date.now() - 45 * 60_000).toISOString();
+
+    await service.record('user-1', 'round-1', [event({ occurredAt: old, awayMs: 45 * 60_000 })]);
+
+    expect(prisma.integrityEvent.createMany).toHaveBeenCalled();
+  });
+
+  it('keeps an event from a device clock that runs fast, stored at the server time', async () => {
+    const { service, prisma } = build();
+    const before = Date.now();
     const future = new Date(Date.now() + 10 * 60_000).toISOString();
 
     await service.record('user-1', 'round-1', [event({ occurredAt: future })]);
 
+    const row = (prisma.integrityEvent.createMany as jest.Mock).mock.calls[0][0].data[0];
+    expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(row.occurredAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('stamps the team the participant is on, so a later move cannot shift the penalty', async () => {
+    const { service, prisma } = build();
+
+    await service.record('user-1', 'round-1', [event()]);
+
+    const row = (prisma.integrityEvent.createMany as jest.Mock).mock.calls[0][0].data[0];
+    expect(row.teamId).toBe('team-1');
+  });
+
+  it('records nothing once no part of a timed round is running for them', async () => {
+    const { service, prisma } = build({ attemptRunning: false, counted: 2 });
+
+    const result = await service.record('user-1', 'round-1', [event()]);
+
     expect(prisma.integrityEvent.createMany).not.toHaveBeenCalled();
+    expect(result.recorded).toBe(false);
+  });
+
+  it('still records on a round that has no timed part', async () => {
+    const { service, prisma } = build({ timed: false, attemptRunning: false });
+
+    const result = await service.record('user-1', 'round-1', [event()]);
+
+    expect(prisma.integrityEvent.createMany).toHaveBeenCalled();
+    expect(result.recorded).toBe(true);
   });
 
   it('reports strikes after the free warning and the penalty they cost', async () => {
@@ -118,7 +169,7 @@ describe('IntegrityService.record', () => {
 
     const result = await service.record('user-1', 'round-1', [event()]);
 
-    expect(result).toEqual({ counted: 4, strikes: 3, penaltyPercent: 6 });
+    expect(result).toEqual({ counted: 4, strikes: 3, penaltyPercent: 6, recorded: true });
   });
 
   it('caps the penalty at ten percent', async () => {

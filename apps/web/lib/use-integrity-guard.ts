@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import {
   GUARD_START,
   nextAwayEvent,
+  resumeEvent,
   type AwaySignal,
   type IntegrityEventInput,
   type IntegrityStatus,
@@ -48,7 +49,10 @@ export function useIntegrityGuard({
         body: { events: batch },
       });
       queue.current = queue.current.slice(batch.length);
-      setWarning({ status, awayMs: batch[batch.length - 1].awayMs });
+      // Not counted (their part had ended): nothing to warn about.
+      if (status.recorded !== false) {
+        setWarning({ status, awayMs: batch[batch.length - 1].awayMs });
+      }
     } catch {
       // Kept for the next event.
     } finally {
@@ -58,10 +62,38 @@ export function useIntegrityGuard({
 
   useEffect(() => {
     if (!enabled) return;
+    state.current = GUARD_START;
+    const key = `integrity-hidden:${roundId}`;
+
+    // The hidden time is kept across page loads, so leaving by going to another
+    // address, reloading or closing the tab is still reported when they return.
+    const remember = (value: number | null) => {
+      try {
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, String(value));
+      } catch {
+        // Storage can be unavailable; the in-page path still works.
+      }
+    };
+
+    try {
+      const stored = sessionStorage.getItem(key);
+      const resumed = resumeEvent(stored === null ? null : Number(stored), Date.now(), newId());
+      if (stored !== null) remember(null);
+      if (resumed) {
+        queue.current.push(resumed);
+        void flush();
+      }
+    } catch {
+      // See above.
+    }
 
     const signal = (kind: AwaySignal['kind']) => {
-      const next = nextAwayEvent(state.current, { kind, at: Date.now(), id: newId() });
+      const at = Date.now();
+      const next = nextAwayEvent(state.current, { kind, at, id: newId() });
       state.current = next.state;
+      if (kind === 'hidden') remember(at);
+      if (kind === 'visible') remember(null);
       if (next.event) {
         queue.current.push(next.event);
         void flush();
@@ -80,7 +112,7 @@ export function useIntegrityGuard({
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
-  }, [enabled, flush]);
+  }, [enabled, flush, roundId]);
 
   return { warning, acknowledge: () => setWarning(null) };
 }

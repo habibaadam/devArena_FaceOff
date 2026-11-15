@@ -28,8 +28,8 @@ const TICK_MS = 250;
 /// whatever the two clocks say. Without `remote`, which is the organizer
 /// preview, nothing is posted and the clock starts when the question mounts.
 ///
-/// If every attempt to record the open fails, the server will treat the answer
-/// as late, so the clock says so rather than showing time that is not there.
+/// If every attempt to sync the open fails, the bar is hidden: the server's own
+/// stamp, taken when it served the question, decides lateness either way.
 export function useQuestionClock({
   roundId,
   challengeId,
@@ -101,7 +101,9 @@ export function useQuestionClock({
     return { remainingMs: null, late: false, status: 'off', seconds };
   }
   if (status === 'failed') {
-    return { remainingMs: 0, late: true, status, seconds };
+    // The server stamps a question when it serves it, so a failed open only
+    // means this bar has no start time. It must not claim the answer is late.
+    return { remainingMs: null, late: false, status, seconds };
   }
   return { ...questionClock(openedAtMs, now, seconds), status, seconds };
 }

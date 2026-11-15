@@ -5,10 +5,11 @@ import type { PrismaService } from '../prisma/prisma.service';
 interface Setup {
   best?: number;
   events?: number;
+  members?: number;
   roundsWithDetection?: boolean;
 }
 
-function build({ best = 0.25, events = 3, roundsWithDetection = true }: Setup = {}) {
+function build({ best = 0.25, events = 3, members = 1, roundsWithDetection = true }: Setup = {}) {
   const prisma = {
     matchup: {
       findMany: jest.fn().mockResolvedValue([
@@ -47,7 +48,14 @@ function build({ best = 0.25, events = 3, roundsWithDetection = true }: Setup = 
       ),
     },
     integrityEvent: {
-      groupBy: jest.fn().mockResolvedValue([{ userId: 'u1', roundId: 'r1', _count: { _all: events } }]),
+      groupBy: jest.fn().mockResolvedValue(
+        Array.from({ length: members }, (_, i) => ({
+          teamId: 'team-a',
+          userId: `u${i + 1}`,
+          roundId: 'r1',
+          _count: { _all: events },
+        })),
+      ),
     },
   } as unknown as PrismaService;
 
@@ -99,5 +107,27 @@ describe('matchup scores and integrity strikes', () => {
     const where = (prisma.round.findMany as jest.Mock).mock.calls[0][0].where;
     expect(where.participationMode).toEqual({ not: ParticipationMode.INDIVIDUAL });
     expect(where.integrityPenaltyPercent).toEqual({ not: null });
+  });
+
+  it('reads the team stamped on the event, never today\'s membership', async () => {
+    const { service, prisma } = build();
+
+    await service.list('comp-1');
+
+    const args = (prisma.integrityEvent.groupBy as jest.Mock).mock.calls[0][0];
+    expect(args.by).toContain('teamId');
+    expect(args.where.teamId).toEqual({ in: ['team-a', 'team-b'] });
+    expect(prisma.teamMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('caps the whole team at ten percent of the round weight, however many members lose points', async () => {
+    // Four members, 21 events each: each is at the 10% cap (0.025), and the
+    // team's total is capped at 0.025 as well, not 0.1.
+    const { service } = build({ best: 0.25, events: 21, members: 4 });
+
+    const [fixture] = await service.list('comp-1');
+
+    // 0.225 shows as 0.23 (the card rounds to two places). Uncapped it would be 0.15.
+    expect(fixture.a.score).toBe(0.23);
   });
 });

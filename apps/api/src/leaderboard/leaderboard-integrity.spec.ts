@@ -48,6 +48,8 @@ describe('standings and integrity strikes', () => {
     expect(sql).toContain('team_penalty');
     expect(sql).toContain('COALESCE(tp.penalty, 0)');
     expect(sql).toContain('COALESCE(MAX(ip.penalty), 0)');
+    // The team is the one stamped on the event, not today's membership.
+    expect(sql).not.toContain('JOIN team_members m ON m."userId" = ip.user_id');
   });
 
   it('only charges a team for strikes in rounds that count for teams', async () => {
