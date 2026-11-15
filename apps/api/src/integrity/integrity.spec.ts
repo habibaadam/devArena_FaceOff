@@ -3,6 +3,7 @@ import {
   MAX_PENALTY_PERCENT,
   penaltyFraction,
   strikesAfterFree,
+  teamPenalty,
   weightedPenalty,
 } from './integrity';
 
@@ -86,5 +87,19 @@ describe('weightedPenalty', () => {
 
   it('is zero for a round that carries no weight', () => {
     expect(weightedPenalty(9, 1, 2, 0)).toBe(0);
+  });
+});
+
+describe('teamPenalty', () => {
+  it('adds up the members', () => {
+    expect(teamPenalty([0.01, 0.02], 0.5)).toBeCloseTo(0.03);
+  });
+
+  it('caps the whole team at ten percent of the round weight, however many members lose points', () => {
+    expect(teamPenalty([0.05, 0.05, 0.05, 0.05], 0.5)).toBeCloseTo(0.05);
+  });
+
+  it('is zero for nobody', () => {
+    expect(teamPenalty([], 0.5)).toBe(0);
   });
 });

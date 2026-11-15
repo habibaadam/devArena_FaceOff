@@ -895,6 +895,9 @@ model IntegrityEvent {
   clientEventId String
   waivedAt      DateTime?
   waivedById    String?            @db.Uuid
+  /// The team the participant was on when this was recorded, as score events
+  /// carry theirs, so a team's penalty does not move if a member later leaves.
+  teamId        String?            @db.Uuid
   createdAt     DateTime           @default(now())
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)

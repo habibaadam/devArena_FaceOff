@@ -37,6 +37,7 @@ function McqRound({ roundId }: { roundId: string }) {
     enabled: round?.integrityPenaltyPercent != null && round?.state === 'LIVE',
   });
   const { data: progress } = useMcqProgress(roundId);
+  const timedQuestions = round?.mcqQuestionSeconds != null;
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
@@ -119,12 +120,15 @@ function McqRound({ roundId }: { roundId: string }) {
   useEffect(() => {
     const nextId = challengeIds[current + 1];
     if (!nextId) return;
+    // Serving a question starts its clock on a timed round, so the next one
+    // must not be fetched until it is the one on screen.
+    if (timedQuestions) return;
 
     void queryClient.prefetchQuery({
       queryKey: ['challenge', nextId, roundId],
       queryFn: () => api<Challenge>(`/challenges/${nextId}/in-round/${roundId}`),
     });
-  }, [challengeIds, current, queryClient, roundId]);
+  }, [challengeIds, current, queryClient, roundId, timedQuestions]);
 
   // Arrow keys page through, which matters most under a clock. Deliberately no
   // shortcut for choosing or submitting an answer: there is one attempt per

@@ -22,8 +22,11 @@ export interface IntegrityEventInput {
   awayMs?: number;
 }
 
-const FUTURE_SLACK_MS = 60_000;
-const MAX_AGE_MS = 30 * 60_000;
+/// An absence is never dropped for its timestamp: a device clock can be wrong,
+/// and the longest absences are exactly the ones that began longest ago. The
+/// client's time is kept only as information and clamped into the last day, up
+/// to now.
+const MAX_AGE_MS = 24 * 60 * 60_000;
 
 const percentFor = (strikes: number, percent: number | null) =>
   !percent || strikes <= 0 ? 0 : Math.min(strikes * percent, MAX_PENALTY_PERCENT);
@@ -47,6 +50,9 @@ export class IntegrityService {
         state: true,
         integrityPenaltyPercent: true,
         integrityFreeWarnings: true,
+        mcqDurationSeconds: true,
+        codingDurationSeconds: true,
+        debuggingDurationSeconds: true,
       },
     });
     if (!round) throw new NotFoundException('Round not found');
@@ -64,14 +70,36 @@ export class IntegrityService {
     if (!enrolled) throw new ForbiddenException('You are not in this competition');
 
     const now = Date.now();
+
+    // Leaving only counts while a part of the round is running for them. After
+    // they have finished, or their time has run out, the page is just waiting.
+    // A round with no timed part has no attempts, so it always counts.
+    const timed = [
+      round.mcqDurationSeconds,
+      round.codingDurationSeconds,
+      round.debuggingDurationSeconds,
+    ].some((seconds) => seconds !== null);
+    if (timed) {
+      const running = await this.prisma.roundAttempt.findFirst({
+        where: { roundId, userId, endedAt: null, expiresAt: { gt: new Date(now) } },
+        select: { id: true },
+      });
+      if (!running) return { ...(await this.status(userId, roundId, round)), recorded: false };
+    }
+
+    const team = await this.prisma.teamMember.findUnique({
+      where: { userId },
+      select: { teamId: true },
+    });
     const seen = new Set<string>();
     const rows = [];
     for (const e of events) {
       if (seen.has(e.clientEventId)) continue;
       seen.add(e.clientEventId);
 
-      const at = Date.parse(e.occurredAt);
-      if (Number.isNaN(at) || at > now + FUTURE_SLACK_MS || at < now - MAX_AGE_MS) continue;
+      const claimed = Date.parse(e.occurredAt);
+      if (Number.isNaN(claimed)) continue;
+      const at = Math.min(now, Math.max(claimed, now - MAX_AGE_MS));
       if (!isCountableAway(e.type, e.awayMs)) continue;
 
       rows.push({
@@ -82,6 +110,7 @@ export class IntegrityService {
         occurredAt: new Date(at),
         awayMs: e.awayMs ?? null,
         clientEventId: e.clientEventId,
+        teamId: team?.teamId ?? null,
       });
     }
 
@@ -89,6 +118,14 @@ export class IntegrityService {
       await this.prisma.integrityEvent.createMany({ data: rows, skipDuplicates: true });
     }
 
+    return { ...(await this.status(userId, roundId, round)), recorded: true };
+  }
+
+  private async status(
+    userId: string,
+    roundId: string,
+    round: { integrityPenaltyPercent: number | null; integrityFreeWarnings: number },
+  ) {
     const counted = await this.prisma.integrityEvent.count({
       where: { userId, roundId, waivedAt: null },
     });

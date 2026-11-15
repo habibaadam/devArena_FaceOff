@@ -339,6 +339,7 @@ export class ChallengesService {
             state: true,
             startsAt: true,
             endsAt: true,
+            mcqQuestionSeconds: true,
           },
         },
       },
@@ -374,6 +375,18 @@ export class ChallengesService {
     });
 
     if (!challenge) throw new NotFoundException('Challenge not found');
+
+    // On a timed round the clock starts when the question is SERVED, not when a
+    // client says it opened it: otherwise every body can be fetched up front and
+    // the late cap dodged by answering each one straight away. First serve wins,
+    // so fetching again never restarts it.
+    if (challenge.type === ChallengeType.MCQ && round.mcqQuestionSeconds != null) {
+      await this.prisma.mCQQuestionOpen.upsert({
+        where: { userId_roundId_challengeId: { userId, roundId, challengeId } },
+        create: { userId, roundId, challengeId },
+        update: {},
+      });
+    }
 
     return withShuffledOptions(challenge, userId);
   }

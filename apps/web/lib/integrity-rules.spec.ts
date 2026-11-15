@@ -4,6 +4,7 @@ import {
   integrityText,
   startTerms,
   nextAwayEvent,
+  resumeEvent,
   warningText,
   type GuardState,
 } from './integrity-rules';
@@ -103,5 +104,28 @@ describe('startTerms', () => {
   it('says every time costs when there is no free warning', () => {
     expect(startTerms(0, 2).join(' ')).toContain('each time');
     expect(startTerms(0, 2).join(' ')).not.toContain('first');
+  });
+});
+
+describe('resumeEvent', () => {
+  it('reports an absence that was cut short by leaving the page, on the next load', () => {
+    expect(resumeEvent(1000, 1000 + 8000, 'evt-00000009')).toEqual({
+      clientEventId: 'evt-00000009',
+      type: 'TAB_HIDDEN',
+      occurredAt: new Date(1000).toISOString(),
+      awayMs: 8000,
+    });
+  });
+
+  it('reports nothing when nothing was stored', () => {
+    expect(resumeEvent(null, 5000, 'evt-00000009')).toBeUndefined();
+  });
+
+  it('ignores a flicker', () => {
+    expect(resumeEvent(1000, 1000 + 500, 'evt-00000009')).toBeUndefined();
+  });
+
+  it('ignores a stored time in the future', () => {
+    expect(resumeEvent(9000, 1000, 'evt-00000009')).toBeUndefined();
   });
 });

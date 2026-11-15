@@ -12,6 +12,9 @@ export interface IntegrityStatus {
   counted: number;
   strikes: number;
   penaltyPercent: number;
+  /// False when the server did not count the event, for example because the
+  /// participant's part of the round had ended. No warning is shown for it.
+  recorded?: boolean;
 }
 
 export interface GuardState {
@@ -121,4 +124,24 @@ export function startTerms(free: number, percent: number): string[] {
       ? `Leaving this page is detected. The first ${free === 1 ? 'time is a warning' : `${free} times are warnings`}; after that, each time costs ${percent}% of this round's score.`
       : `Leaving this page is detected, and each time costs ${percent}% of this round's score.`;
   return [leaving, 'The text of the problems cannot be selected or copied.'];
+}
+
+/// An absence that ended with the page itself: the participant went to another
+/// address, reloaded or closed the tab, so no "visible again" ever fired in that
+/// page. The hidden time was saved when the tab hid, and the next load reports
+/// how long it had been by then.
+export function resumeEvent(
+  storedHiddenAt: number | null,
+  now: number,
+  id: string,
+): IntegrityEventInput | undefined {
+  if (storedHiddenAt === null || !Number.isFinite(storedHiddenAt)) return undefined;
+  const awayMs = now - storedHiddenAt;
+  if (awayMs < MIN_HIDDEN_MS) return undefined;
+  return {
+    clientEventId: id,
+    type: 'TAB_HIDDEN',
+    occurredAt: new Date(storedHiddenAt).toISOString(),
+    awayMs,
+  };
 }

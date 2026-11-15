@@ -12,7 +12,7 @@ export function QuestionClockBar({
   clock: QuestionClockView;
   lateCapPercent: number;
 }) {
-  if (clock.status === 'off' || clock.seconds === null) return null;
+  if (clock.status === 'off' || clock.status === 'failed' || clock.seconds === null) return null;
 
   const total = clock.seconds * 1000;
   const remaining = clock.remainingMs ?? total;

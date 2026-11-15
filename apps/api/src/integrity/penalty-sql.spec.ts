@@ -1,4 +1,4 @@
-import { integrityPenaltySql } from './penalty-sql';
+import { integrityPenaltySql, teamPenaltySql } from './penalty-sql';
 
 describe('integrityPenaltySql', () => {
   const fragment = integrityPenaltySql('comp-1');
@@ -25,5 +25,30 @@ describe('integrityPenaltySql', () => {
     expect(fragment.sql).toContain('user_id');
     expect(fragment.sql).toContain('round_id');
     expect(fragment.sql).toContain('penalty');
+  });
+});
+
+describe('teamPenaltySql', () => {
+  const fragment = teamPenaltySql('comp-1');
+
+  it('reads the team stamped on the event, not who is on the team now', () => {
+    expect(fragment.sql).toContain('ie."teamId" IS NOT NULL');
+    expect(fragment.sql).not.toContain('team_members');
+  });
+
+  it('caps the whole team at ten percent of the round weight', () => {
+    expect(fragment.sql).toContain('LEAST(SUM(');
+    expect(fragment.values.filter((v) => v === 10).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('leaves waived events and individual rounds out', () => {
+    expect(fragment.sql).toContain('"waivedAt" IS NULL');
+    expect(fragment.sql).toContain(`<> 'INDIVIDUAL'::"ParticipationMode"`);
+  });
+
+  it('is named team_penalty with the columns the team query joins on', () => {
+    expect(fragment.sql).toContain('team_penalty AS');
+    expect(fragment.sql).toContain('team_id');
+    expect(fragment.sql).toContain('round_id');
   });
 });
