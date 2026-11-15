@@ -20,6 +20,8 @@ import type {
   RoundSummary,
 } from '@/lib/types';
 import { cn } from '@/lib/cn';
+import { integrityText } from '@/lib/integrity-rules';
+import { RoundIntegrityPanel } from '@/components/admin/round-integrity-panel';
 import { CHALLENGE_TYPE_NAME, describeContents } from '@/lib/taxonomy';
 import { ROUND_ACTIONS, TRANSITION_TOAST } from '@/lib/round-actions';
 import {
@@ -615,6 +617,11 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
     // A null attemptLimit means unlimited, which is an empty box — not a "0".
     attemptLimit: round.attemptLimit == null ? '' : String(round.attemptLimit),
     difficulty: round.difficulty ?? '',
+    integrityPenaltyPercent: integrityText(round.integrityPenaltyPercent),
+    integrityFreeWarnings:
+      round.integrityPenaltyPercent == null || round.integrityFreeWarnings == null
+        ? ''
+        : String(round.integrityFreeWarnings),
     negativeMarking:
       round.negativeMarking == null || Number(round.negativeMarking) === 0
         ? ''
@@ -753,6 +760,7 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
   const [pending, setPending] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [weighting, setWeighting] = useState(false);
+  const [showStrikes, setShowStrikes] = useState(false);
   const [weight, setWeight] = useState(String(round.weight ?? ''));
 
   // DRAFT and SCHEDULED are both the states a round can still be edited in and
@@ -854,6 +862,12 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
             </Link>
           )}
 
+          {round.integrityPenaltyPercent != null && (
+            <Button size="sm" variant="secondary" onClick={() => setShowStrikes((v) => !v)}>
+              {showStrikes ? 'Hide strikes' : 'Strikes'}
+            </Button>
+          )}
+
           {editable && (
             <>
               <Button
@@ -919,6 +933,8 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
           ))}
         </div>
       </div>
+
+      {showStrikes && <RoundIntegrityPanel roundId={round.id} />}
 
       {weighting && (
         <form

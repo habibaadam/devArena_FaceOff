@@ -1,0 +1,107 @@
+import {
+  GUARD_START,
+  integrityBody,
+  integrityText,
+  startTerms,
+  nextAwayEvent,
+  warningText,
+  type GuardState,
+} from './integrity-rules';
+
+const step = (state: GuardState, kind: 'hidden' | 'visible' | 'blur' | 'focus', at: number, id = 'evt-00000001') =>
+  nextAwayEvent(state, { kind, at, id });
+
+describe('nextAwayEvent', () => {
+  it('ignores a tab hidden for less than the minimum', () => {
+    const a = step(GUARD_START, 'hidden', 1000);
+    const b = step(a.state, 'visible', 1000 + 1499);
+
+    expect(b.event).toBeUndefined();
+  });
+
+  it('records a tab hidden for long enough, once, with how long it was', () => {
+    const a = step(GUARD_START, 'hidden', 1000);
+    const b = step(a.state, 'visible', 1000 + 6000);
+
+    expect(b.event).toEqual({
+      clientEventId: 'evt-00000001',
+      type: 'TAB_HIDDEN',
+      occurredAt: new Date(1000).toISOString(),
+      awayMs: 6000,
+    });
+    expect(step(b.state, 'visible', 9000).event).toBeUndefined();
+  });
+
+  it('records a window blur only when it lasts two seconds or more', () => {
+    const short = step(step(GUARD_START, 'blur', 0).state, 'focus', 1999);
+    expect(short.event).toBeUndefined();
+
+    const long = step(step(GUARD_START, 'blur', 0).state, 'focus', 2000);
+    expect(long.event).toMatchObject({ type: 'WINDOW_BLUR', awayMs: 2000 });
+  });
+
+  it('does not count a tab switch twice when the browser fires blur as well', () => {
+    // Switching tabs fires blur, then the page is hidden, then on return it is
+    // visible again and focus fires.
+    let s = step(GUARD_START, 'blur', 0).state;
+    s = step(s, 'hidden', 5).state;
+    const back = step(s, 'visible', 8000);
+    const focus = step(back.state, 'focus', 8001);
+
+    expect(back.event?.type).toBe('TAB_HIDDEN');
+    expect(focus.event).toBeUndefined();
+  });
+
+  it('ignores a signal with no matching start', () => {
+    expect(step(GUARD_START, 'visible', 5000).event).toBeUndefined();
+    expect(step(GUARD_START, 'focus', 5000).event).toBeUndefined();
+  });
+});
+
+describe('warningText', () => {
+  it('says the first warning is free', () => {
+    const text = warningText({ counted: 1, strikes: 0, penaltyPercent: 0 }, 1, 2);
+
+    expect(text).toMatch(/warning/i);
+    expect(text).toContain('costs nothing');
+    // A free warning must never claim a penalty has already been charged.
+    expect(text).not.toContain('has cost you');
+  });
+
+  it('states the penalty once strikes begin', () => {
+    const text = warningText({ counted: 3, strikes: 2, penaltyPercent: 4 }, 1, 2);
+
+    expect(text).toContain('4%');
+  });
+});
+
+describe('integrity form helpers', () => {
+  it('sends null for a blank penalty, which turns the check off', () => {
+    expect(integrityBody('', '').integrityPenaltyPercent).toBeNull();
+    expect(integrityBody('2', '1')).toEqual({ integrityPenaltyPercent: 2, integrityFreeWarnings: 1 });
+  });
+
+  it('leaves the free warnings out when the check is off', () => {
+    expect(integrityBody('', '3')).toEqual({ integrityPenaltyPercent: null });
+  });
+
+  it('turns stored values back into form text', () => {
+    expect(integrityText(null)).toBe('');
+    expect(integrityText(2)).toBe('2');
+  });
+});
+
+describe('startTerms', () => {
+  it('states the rule before anyone starts', () => {
+    const terms = startTerms(1, 2);
+
+    expect(terms.join(' ')).toContain('first time');
+    expect(terms.join(' ')).toContain('2%');
+    expect(terms.join(' ')).toMatch(/cannot be selected or copied/);
+  });
+
+  it('says every time costs when there is no free warning', () => {
+    expect(startTerms(0, 2).join(' ')).toContain('each time');
+    expect(startTerms(0, 2).join(' ')).not.toContain('first');
+  });
+});

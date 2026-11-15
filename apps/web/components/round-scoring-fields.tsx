@@ -4,6 +4,7 @@ import { Field } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { asOptions, DIFFICULTIES } from '@/lib/taxonomy';
 import { plansCode, plansQuestions, type RoundPlan } from '@/components/round-composition';
+import { integrityBody } from '@/lib/integrity-rules';
 
 /// The two optional scoring rules a round can carry.
 ///
@@ -20,6 +21,11 @@ export interface RoundScoringValues {
   negativeMarking: string;
   /// Empty means no tier.
   difficulty: string;
+  /// Percent of the round's score lost each time a participant leaves the page.
+  /// Empty means leaving is not checked at all.
+  integrityPenaltyPercent?: string;
+  /// How many times they are warned for free before it costs anything.
+  integrityFreeWarnings?: string;
 }
 
 /// Only sends a key when the organizer actually typed something, so clearing a
@@ -40,6 +46,7 @@ export function scoringBody(values: RoundScoringValues, plan: RoundPlan) {
       ? { negativeMarking: Number(values.negativeMarking) }
       : {}),
     ...(values.difficulty ? { difficulty: values.difficulty } : {}),
+    ...integrityBody(values.integrityPenaltyPercent, values.integrityFreeWarnings),
   };
 }
 
@@ -114,6 +121,29 @@ export function RoundScoringFields({
           onChange={(e) => onChange({ ...values, negativeMarking: e.target.value })}
         />
         )}
+      </div>
+
+      <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+        <Field
+          label="Penalty for leaving the page (%)"
+          type="number"
+          min={1}
+          max={10}
+          placeholder="Not checked"
+          hint="Percent of this round's score lost each time a participant leaves the page, up to 10% in all. Blank turns the check off. Also stops problem text being copied."
+          value={values.integrityPenaltyPercent ?? ''}
+          onChange={(e) => onChange({ ...values, integrityPenaltyPercent: e.target.value })}
+        />
+        <Field
+          label="Free warnings"
+          type="number"
+          min={0}
+          max={5}
+          placeholder="1"
+          hint="Times they are warned before it costs anything."
+          value={values.integrityFreeWarnings ?? ''}
+          onChange={(e) => onChange({ ...values, integrityFreeWarnings: e.target.value })}
+        />
       </div>
       </fieldset>
     )}

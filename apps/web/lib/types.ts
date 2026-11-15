@@ -82,6 +82,10 @@ export interface RoundSummary {
   /// answer is still accepted but earns at most `mcqLateCapPercent` of the points.
   mcqQuestionSeconds?: number | null;
   mcqLateCapPercent?: number;
+  /// Percent of the round's score lost per strike for leaving the page. Null means
+  /// leaving is not checked. The first `integrityFreeWarnings` times are free.
+  integrityPenaltyPercent?: number | null;
+  integrityFreeWarnings?: number;
   /// How many members of a team may attempt each challenge of this kind. Null
   /// means uncapped. Counts people, not submissions — `attemptLimit` already
   /// bounds one person's retries. TEAM rounds only.

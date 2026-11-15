@@ -13,6 +13,8 @@ import { useToast } from '@/components/ui/toast';
 import { useCurrentUser, useRound } from '@/lib/hooks';
 import { brokenFor, useProblemEditor } from '@/lib/use-problem-editor';
 import { useAutoSubmit, useRoundClock } from '@/lib/use-round-clock';
+import { IntegrityWarning } from '@/components/round/integrity-warning';
+import { useIntegrityGuard } from '@/lib/use-integrity-guard';
 import { RoundRules } from '@/components/round-rules';
 import { RoundClosed, RoundExitLinks, isRoundClosed } from '@/components/round-exit';
 import { FinishPart } from '@/components/round/finish-part';
@@ -33,10 +35,13 @@ function DebuggingWorkspace({
   roundId,
   challengeId,
   languages,
+  protectText = false,
 }: {
   roundId: string;
   challengeId: string;
   languages: Language[];
+  /// The round checks for leaving the page, so the bug report is not copyable.
+  protectText?: boolean;
 }) {
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [runResults, setRunResults] = useState<RunResult[] | null>(null);
@@ -119,6 +124,7 @@ function DebuggingWorkspace({
 
   return (
     <DebuggingView
+      protectText={protectText}
       challenge={challenge}
       languages={languages}
       language={language}
@@ -157,6 +163,12 @@ function DebuggingWorkspace({
 
 function DebuggingRound({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
+  // Whether leaving this page is checked for, which is a setting of the round.
+  const integrityOn = round?.integrityPenaltyPercent != null;
+  const integrity = useIntegrityGuard({
+    roundId,
+    enabled: integrityOn && round?.state === 'LIVE',
+  });
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
   // they pressed Start.
@@ -200,6 +212,12 @@ function DebuggingRound({ roundId }: { roundId: string }) {
 
   return (
     <>
+      <IntegrityWarning
+        warning={integrity.warning}
+        freeWarnings={round.integrityFreeWarnings ?? 1}
+        penaltyPercent={round.integrityPenaltyPercent ?? 0}
+        onAcknowledge={integrity.acknowledge}
+      />
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -250,6 +268,7 @@ function DebuggingRound({ roundId }: { roundId: string }) {
         <DebuggingWorkspace
           key={activeId}
           roundId={roundId}
+          protectText={integrityOn}
           challengeId={activeId}
           languages={round.allowedLanguages.length > 0 ? round.allowedLanguages : ['PYTHON']}
         />

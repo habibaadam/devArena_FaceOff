@@ -24,12 +24,18 @@ import { useMcqSession, type McqFeedback } from '@/lib/use-mcq-session';
 import type { Challenge, McqSubmitResponse } from '@/lib/types';
 import { McqQuestion } from '@/components/round/mcq-question';
 import { QuestionClockBar } from '@/components/round/question-clock-bar';
+import { IntegrityWarning } from '@/components/round/integrity-warning';
+import { useIntegrityGuard } from '@/lib/use-integrity-guard';
 import { useQuestionClock } from '@/lib/use-question-clock';
 import { cn } from '@/lib/cn';
 
 
 function McqRound({ roundId }: { roundId: string }) {
   const { data: round, isLoading, error } = useRound(roundId);
+  const integrity = useIntegrityGuard({
+    roundId,
+    enabled: round?.integrityPenaltyPercent != null && round?.state === 'LIVE',
+  });
   const { data: progress } = useMcqProgress(roundId);
   // This participant's clock, not the round's. `round.endsAt` is only ever an
   // organizer's scheduled close; the time that bounds THIS person started when
@@ -175,6 +181,12 @@ function McqRound({ roundId }: { roundId: string }) {
 
   return (
     <>
+      <IntegrityWarning
+        warning={integrity.warning}
+        freeWarnings={round.integrityFreeWarnings ?? 1}
+        penaltyPercent={round.integrityPenaltyPercent ?? 0}
+        onAcknowledge={integrity.acknowledge}
+      />
       <header className="mb-5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-3xl">{round.name}</h1>

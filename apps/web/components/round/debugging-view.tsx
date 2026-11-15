@@ -6,6 +6,7 @@ import { CodeEditor } from '@/components/code-editor';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { protectedProps } from '@/components/round/protected-text';
 import { categoryLabel, LANGUAGE_LABELS } from '@/lib/taxonomy';
 import type { Challenge, Language } from '@/lib/types';
 
@@ -34,6 +35,7 @@ export function DebuggingView({
   verdict,
   notice,
   timeLabel,
+  protectText = false,
 }: {
   challenge: Challenge;
   languages: Language[];
@@ -55,6 +57,9 @@ export function DebuggingView({
   /// round header scrolls away, and on a long bug report that happens exactly
   /// when the clock starts to matter.
   timeLabel?: string | null;
+  /// True on a round that checks for leaving the page: the bug report and the
+  /// failing output cannot be selected or copied.
+  protectText?: boolean;
 }) {
   const bug = challenge.debuggingChallenge;
   if (!bug) return null;
@@ -97,7 +102,13 @@ export function DebuggingView({
           Stacked on a phone this created a nested scroll area: flicking inside
           moved the bug report, flicking just outside moved the page, and
           reaching the editor meant scrolling the whole report first. */}
-      <section className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel">
+      <section
+        className={cn(
+          'min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel',
+          protectText && 'select-none',
+        )}
+        {...protectedProps(protectText)}
+      >
         <div>
           <h2 className="text-lg leading-snug">{challenge.title}</h2>
           {/* A rule rather than a box. The report is the complaint; the evidence

@@ -1,0 +1,124 @@
+export type AwayKind = 'TAB_HIDDEN' | 'WINDOW_BLUR';
+
+export interface IntegrityEventInput {
+  clientEventId: string;
+  type: AwayKind;
+  occurredAt: string;
+  awayMs: number;
+}
+
+/// What the server reports back after recording an event.
+export interface IntegrityStatus {
+  counted: number;
+  strikes: number;
+  penaltyPercent: number;
+}
+
+export interface GuardState {
+  hiddenAt: number | null;
+  blurAt: number | null;
+}
+
+export const GUARD_START: GuardState = { hiddenAt: null, blurAt: null };
+
+/// The server applies the same floors, so a flicker is dropped on both sides.
+export const MIN_HIDDEN_MS = 1500;
+export const MIN_BLUR_MS = 2000;
+
+export type AwaySignal = {
+  kind: 'hidden' | 'visible' | 'blur' | 'focus';
+  at: number;
+  /// Chosen by the caller so a retried batch is counted once by the server.
+  id: string;
+};
+
+/// Turns the browser's visibility and focus signals into events worth reporting.
+///
+/// Switching tabs fires blur, then the page is hidden, then on return it is
+/// visible again and focus fires. Counting each would charge one absence twice,
+/// so hiding the page cancels a pending blur and only the hidden event is kept.
+export function nextAwayEvent(
+  state: GuardState,
+  signal: AwaySignal,
+): { state: GuardState; event?: IntegrityEventInput } {
+  switch (signal.kind) {
+    case 'hidden':
+      return { state: { hiddenAt: signal.at, blurAt: null } };
+
+    case 'visible': {
+      if (state.hiddenAt === null) return { state };
+      const awayMs = signal.at - state.hiddenAt;
+      const next = { ...state, hiddenAt: null };
+      return awayMs >= MIN_HIDDEN_MS
+        ? {
+            state: next,
+            event: {
+              clientEventId: signal.id,
+              type: 'TAB_HIDDEN',
+              occurredAt: new Date(state.hiddenAt).toISOString(),
+              awayMs,
+            },
+          }
+        : { state: next };
+    }
+
+    case 'blur':
+      // A blur while the page is already hidden is the same absence.
+      return { state: state.hiddenAt === null ? { ...state, blurAt: signal.at } : state };
+
+    case 'focus': {
+      if (state.blurAt === null) return { state };
+      const awayMs = signal.at - state.blurAt;
+      const next = { ...state, blurAt: null };
+      return awayMs >= MIN_BLUR_MS
+        ? {
+            state: next,
+            event: {
+              clientEventId: signal.id,
+              type: 'WINDOW_BLUR',
+              occurredAt: new Date(state.blurAt).toISOString(),
+              awayMs,
+            },
+          }
+        : { state: next };
+    }
+  }
+}
+
+/// What the participant is told when they come back.
+export function warningText(status: IntegrityStatus, free: number, percent: number): string {
+  if (status.strikes <= 0) {
+    return free > 0
+      ? `You left the round. This is a warning and it costs nothing. After ${free === 1 ? 'this one' : `these ${free}`}, each time you leave costs ${percent}% of this round's score.`
+      : `You left the round. Each time you leave costs ${percent}% of this round's score.`;
+  }
+  return `You left the round again. That has cost you ${status.penaltyPercent}% of this round's score so far, and each further time costs another ${percent}%.`;
+}
+
+/// The two form fields for the round settings, as the API body.
+///
+/// A blank penalty turns the check off (null), and then the free warnings are
+/// meaningless, so they are left out rather than sent for a check that is off.
+export function integrityBody(percent: string | undefined, free: string | undefined) {
+  const p = Number(percent?.trim());
+  if (!percent?.trim() || !Number.isFinite(p) || p <= 0) return { integrityPenaltyPercent: null };
+  const f = Number(free?.trim());
+  return {
+    integrityPenaltyPercent: p,
+    integrityFreeWarnings: free?.trim() && Number.isFinite(f) && f >= 0 ? f : 1,
+  };
+}
+
+/// A stored setting as form text.
+export function integrityText(value: number | null | undefined): string {
+  return value ? String(value) : '';
+}
+
+/// The rule as it is stated at the start gate, before anyone begins.
+export function startTerms(free: number, percent: number): string[] {
+  const leaving =
+    free > 0
+      ? `Leaving this page is detected. The first ${free === 1 ? 'time is a warning' : `${free} times are warnings`}; after that, each time costs ${percent}% of this round's score.`
+      : `Leaving this page is detected, and each time costs ${percent}% of this round's score.`;
+  return [leaving, 'The text of the problems cannot be selected or copied.'];
+}

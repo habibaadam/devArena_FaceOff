@@ -421,6 +421,9 @@ function CodePreview({
     );
 
   const shared = {
+    // Mirrors the participant: the problem text is protected when the round checks
+    // for leaving the page. The guard itself is not run, so previewing records nothing.
+    protectText: preview.integrityPenaltyPercent != null,
     challenge,
     languages,
     language,

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { startTerms } from '@/lib/integrity-rules';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SoloTeamNotice } from '@/components/solo-team-notice';
 import {
@@ -266,6 +267,9 @@ export function RoundSegmentGate({
             'Keeps running whether or not this page is open.',
             'At zero, whatever you have is submitted.',
             'Other parts have their own clocks.',
+            ...(round?.integrityPenaltyPercent
+              ? startTerms(round.integrityFreeWarnings ?? 1, round.integrityPenaltyPercent)
+              : []),
           ].map((term) => (
             <li key={term} className="flex gap-3 text-[13.5px] leading-relaxed text-ink-dim">
               <span aria-hidden className="mt-[0.55em] size-1 shrink-0 rounded-full bg-brand" />
