@@ -123,7 +123,12 @@ export function startTerms(free: number, percent: number): string[] {
     free > 0
       ? `Leaving this page is detected. The first ${free === 1 ? 'time is a warning' : `${free} times are warnings`}; after that, each time costs ${percent}% of this round's score.`
       : `Leaving this page is detected, and each time costs ${percent}% of this round's score.`;
-  return [leaving, 'The text of the problems cannot be selected or copied.'];
+  return [
+    leaving,
+    'Reloading this page, closing it or switching to another app also counts as leaving.',
+    'The text of the problems cannot be selected or copied.',
+    'Taking screenshots or photos of the problems is not allowed.',
+  ];
 }
 
 /// An absence that ended with the page itself: the participant went to another

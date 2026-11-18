@@ -101,6 +101,14 @@ describe('startTerms', () => {
     expect(terms.join(' ')).toMatch(/cannot be selected or copied/);
   });
 
+  it('says reloading and other apps count, and that screenshots are not allowed', () => {
+    const text = startTerms(1, 2).join(' ');
+
+    expect(text).toMatch(/reload/i);
+    expect(text).toMatch(/another app/i);
+    expect(text).toMatch(/screenshots/i);
+  });
+
   it('says every time costs when there is no free warning', () => {
     expect(startTerms(0, 2).join(' ')).toContain('each time');
     expect(startTerms(0, 2).join(' ')).not.toContain('first');

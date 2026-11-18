@@ -41,11 +41,17 @@ export function IntegrityWarning({
       aria-describedby="integrity-body"
       className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4"
     >
-      <div className="panel w-full max-w-md p-6">
-        <h2 id="integrity-title" className="font-display text-xl">
+      <div className="panel w-full max-w-md border-2 border-warn p-6">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-warn">
+          {warning.status.strikes > 0 ? 'Penalty applied' : 'Warning'}
+        </p>
+        <h2 id="integrity-title" className="mt-1 font-display text-2xl font-bold">
           You left the round
         </h2>
-        <p id="integrity-body" className="mt-3 text-[14px] leading-relaxed text-ink-dim">
+        <p className="mt-4 font-display text-5xl font-bold tabular-nums text-warn" aria-hidden>
+          {warning.status.strikes > 0 ? `-${warning.status.penaltyPercent}%` : `-${penaltyPercent}% next time`}
+        </p>
+        <p id="integrity-body" className="mt-3 text-[14px] font-medium leading-relaxed text-ink">
           {warningText(warning.status, freeWarnings, penaltyPercent)}
         </p>
         <p className="mt-3 font-mono text-[12px] text-ink-faint">
