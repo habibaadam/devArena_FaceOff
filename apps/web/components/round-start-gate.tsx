@@ -203,6 +203,10 @@ export function RoundSegmentGate({
   // way of.
   if (!part?.durationSeconds) return <>{children}</>;
 
+  const penaltyTerms = round?.integrityPenaltyPercent
+    ? startTerms(round.integrityFreeWarnings ?? 1, round.integrityPenaltyPercent)
+    : [];
+
   if (blockedBy) {
     return (
       <div className="flex min-h-[62vh] items-center justify-center py-8">
@@ -267,15 +271,27 @@ export function RoundSegmentGate({
             'Keeps running whether or not this page is open.',
             'At zero, whatever you have is submitted.',
             'Other parts have their own clocks.',
-            ...(round?.integrityPenaltyPercent
-              ? startTerms(round.integrityFreeWarnings ?? 1, round.integrityPenaltyPercent)
-              : []),
-          ].map((term) => (
-            <li key={term} className="flex gap-3 text-[13.5px] leading-relaxed text-ink-dim">
-              <span aria-hidden className="mt-[0.55em] size-1 shrink-0 rounded-full bg-brand" />
-              {term}
-            </li>
-          ))}
+            ...penaltyTerms,
+          ].map((term) => {
+            // The penalty is the term that costs points, so it is set apart.
+            const costs = term === penaltyTerms[0];
+            return (
+              <li
+                key={term}
+                className={
+                  costs
+                    ? 'flex gap-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-[14px] font-semibold leading-relaxed text-warn'
+                    : 'flex gap-3 text-[13.5px] leading-relaxed text-ink-dim'
+                }
+              >
+                <span
+                  aria-hidden
+                  className={`mt-[0.55em] size-1 shrink-0 rounded-full ${costs ? 'bg-warn' : 'bg-brand'}`}
+                />
+                {term}
+              </li>
+            );
+          })}
         </ul>
 
         {teamless && round && (
