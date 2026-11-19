@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import {
   GUARD_START,
+  newEventId,
   nextAwayEvent,
   resumeEvent,
+  simulatedStatus,
   type AwaySignal,
   type IntegrityEventInput,
   type IntegrityStatus,
@@ -16,31 +18,45 @@ export interface IntegrityWarningState {
   awayMs: number;
 }
 
-const newId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-
 /// Reports the participant leaving the round and holds the warning to show when
-/// they are back. Turned on only for a live round that checks for it, and never
-/// in the organizer preview, so previewing records nothing.
+/// they are back. Turned on only for a live round that checks for it.
+///
+/// With `simulate` it detects and warns exactly the same way but sends nothing
+/// and counts in the page, so an organizer can feel the rule without being
+/// recorded. A reload starts the count again.
 ///
 /// The server decides what an event costs; this only reports it. If a report
 /// fails it stays queued and goes with the next one.
 export function useIntegrityGuard({
   roundId,
   enabled,
+  simulate,
 }: {
   roundId: string;
   enabled: boolean;
+  simulate?: { free: number; percent: number };
 }) {
   const [warning, setWarning] = useState<IntegrityWarningState | null>(null);
   const state = useRef(GUARD_START);
   const queue = useRef<IntegrityEventInput[]>([]);
   const sending = useRef(false);
+  const simulatedCount = useRef(0);
+  const simulation = useRef(simulate);
+  simulation.current = simulate;
 
   const flush = useCallback(async () => {
     if (sending.current || queue.current.length === 0) return;
+    if (simulation.current) {
+      const { free, percent } = simulation.current;
+      const batch = queue.current;
+      queue.current = [];
+      simulatedCount.current += batch.length;
+      setWarning({
+        status: simulatedStatus(simulatedCount.current, free, percent),
+        awayMs: batch[batch.length - 1].awayMs,
+      });
+      return;
+    }
     sending.current = true;
     const batch = queue.current.slice(0, 20);
     try {
@@ -63,6 +79,7 @@ export function useIntegrityGuard({
   useEffect(() => {
     if (!enabled) return;
     state.current = GUARD_START;
+    simulatedCount.current = 0;
     const key = `integrity-hidden:${roundId}`;
 
     // The hidden time is kept across page loads, so leaving by going to another
@@ -78,7 +95,7 @@ export function useIntegrityGuard({
 
     try {
       const stored = sessionStorage.getItem(key);
-      const resumed = resumeEvent(stored === null ? null : Number(stored), Date.now(), newId());
+      const resumed = resumeEvent(stored === null ? null : Number(stored), Date.now(), newEventId());
       if (stored !== null) remember(null);
       if (resumed) {
         queue.current.push(resumed);
@@ -90,7 +107,7 @@ export function useIntegrityGuard({
 
     const signal = (kind: AwaySignal['kind']) => {
       const at = Date.now();
-      const next = nextAwayEvent(state.current, { kind, at, id: newId() });
+      const next = nextAwayEvent(state.current, { kind, at, id: newEventId() });
       state.current = next.state;
       if (kind === 'hidden') remember(at);
       if (kind === 'visible') remember(null);

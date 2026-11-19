@@ -2,9 +2,11 @@ import {
   GUARD_START,
   integrityBody,
   integrityText,
+  newEventId,
   startTerms,
   nextAwayEvent,
   resumeEvent,
+  simulatedStatus,
   warningText,
   type GuardState,
 } from './integrity-rules';
@@ -135,5 +137,50 @@ describe('resumeEvent', () => {
 
   it('ignores a stored time in the future', () => {
     expect(resumeEvent(9000, 1000, 'evt-00000009')).toBeUndefined();
+  });
+});
+
+describe('simulatedStatus', () => {
+  it('is a free warning, with no cost, while the free warnings last', () => {
+    expect(simulatedStatus(1, 1, 2)).toEqual({ counted: 1, strikes: 0, penaltyPercent: 0 });
+  });
+
+  it('charges the percent for each time beyond the free warnings', () => {
+    expect(simulatedStatus(2, 1, 2)).toEqual({ counted: 2, strikes: 1, penaltyPercent: 2 });
+    expect(simulatedStatus(4, 1, 2)).toEqual({ counted: 4, strikes: 3, penaltyPercent: 6 });
+  });
+
+  it('stops at the most the server will ever take from one round', () => {
+    expect(simulatedStatus(20, 1, 2).penaltyPercent).toBe(10);
+  });
+
+  it('charges every time when there is no free warning', () => {
+    expect(simulatedStatus(1, 0, 3)).toEqual({ counted: 1, strikes: 1, penaltyPercent: 3 });
+  });
+});
+
+describe('newEventId', () => {
+  it('uses a random UUID when the browser provides one', () => {
+    const id = newEventId({ randomUUID: () => 'abc-uuid' } as unknown as Crypto);
+    expect(id).toBe('abc-uuid');
+  });
+
+  it('falls back to secure random bytes where randomUUID is missing (a plain http page)', () => {
+    const fake = {
+      getRandomValues: (a: Uint8Array) => {
+        a.fill(171);
+        return a;
+      },
+    } as unknown as Crypto;
+
+    const id = newEventId(fake);
+
+    expect(id).toBe('ab'.repeat(16));
+    expect(id.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('still returns distinct ids with no crypto at all', () => {
+    const ids = new Set(Array.from({ length: 50 }, () => newEventId(undefined)));
+    expect(ids.size).toBe(50);
   });
 });
