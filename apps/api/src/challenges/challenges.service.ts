@@ -382,7 +382,13 @@ export class ChallengesService {
     // the late cap dodged by answering each one straight away. First serve wins,
     // so fetching again never restarts it.
     if (challenge.type === ChallengeType.MCQ && round.mcqQuestionSeconds != null) {
-      await stampQuestionOpen(this.prisma, { userId, roundId, challengeId });
+      const openedAt = await stampQuestionOpen(this.prisma, { userId, roundId, challengeId });
+      // Handed back with the question, so the page has the start time the moment
+      // it has the question and never waits on a second request for it.
+      return {
+        ...withShuffledOptions(challenge, userId),
+        clock: { openedAt: openedAt.toISOString(), serverNow: new Date().toISOString() },
+      };
     }
 
     return withShuffledOptions(challenge, userId);
