@@ -20,3 +20,14 @@ export function questionClock(
   const elapsed = nowMs - openedAtMs;
   return { remainingMs: Math.max(0, allowance - elapsed), late: elapsed > allowance };
 }
+
+/// Where the server's open time falls on this device's clock. The server's own
+/// time at the moment it replied is the reference, and `receivedAt` is when this
+/// device got that reply, so the two clocks never need to agree.
+export function openedOnThisDevice(
+  openedAt: string,
+  serverNow: string,
+  receivedAt: number,
+): number {
+  return Date.parse(openedAt) - (Date.parse(serverNow) - receivedAt);
+}

@@ -176,6 +176,9 @@ export interface DebuggingChallenge {
 }
 
 export interface Challenge {
+  /// Sent with a question on a round that has a per-question clock: when the
+  /// server first served it, and the server's time when it replied.
+  clock?: { openedAt: string; serverNow: string };
   id: string;
   type: 'MCQ' | 'CODING' | 'DEBUGGING';
   title: string;
