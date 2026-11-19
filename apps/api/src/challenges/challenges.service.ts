@@ -7,6 +7,7 @@ import {
 import { ChallengeType, Prisma, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { withShuffledOptions } from '../common/shuffle';
+import { stampQuestionOpen } from '../submissions/mcq-open';
 import {
   ORGANIZER_CHALLENGE_SELECT,
   PARTICIPANT_CHALLENGE_SELECT,
@@ -381,11 +382,7 @@ export class ChallengesService {
     // the late cap dodged by answering each one straight away. First serve wins,
     // so fetching again never restarts it.
     if (challenge.type === ChallengeType.MCQ && round.mcqQuestionSeconds != null) {
-      await this.prisma.mCQQuestionOpen.upsert({
-        where: { userId_roundId_challengeId: { userId, roundId, challengeId } },
-        create: { userId, roundId, challengeId },
-        update: {},
-      });
+      await stampQuestionOpen(this.prisma, { userId, roundId, challengeId });
     }
 
     return withShuffledOptions(challenge, userId);
