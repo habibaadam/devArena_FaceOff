@@ -1,4 +1,4 @@
-import { openedOnThisDevice, questionClock } from './question-clock';
+import { clockPlan, lateCappedScore, openedOnThisDevice, questionClock } from './question-clock';
 
 const OPENED = 1_000_000;
 
@@ -51,5 +51,51 @@ describe('openedOnThisDevice', () => {
     expect(openedOnThisDevice('2026-11-21T10:00:00Z', '2026-11-21T10:00:05Z', received)).toBe(
       received - 5000,
     );
+  });
+});
+
+describe('lateCappedScore', () => {
+  // Mirrors capLateScore in apps/api/src/submissions/mcq-timing.ts.
+  it('caps a late correct answer at the stated percent of the points', () => {
+    expect(lateCappedScore(10, 10, 50)).toBe(5);
+    expect(lateCappedScore(20, 20, 25)).toBe(5);
+  });
+
+  it('never lowers an answer that earned less than the cap', () => {
+    expect(lateCappedScore(3, 10, 50)).toBe(3);
+  });
+
+  it('never softens a wrong answer or turns a zero into something else', () => {
+    expect(lateCappedScore(-3, 10, 50)).toBe(-3);
+    expect(lateCappedScore(0, 10, 50)).toBe(0);
+  });
+
+  it('keeps the percent between 0 and 100', () => {
+    expect(lateCappedScore(10, 10, 150)).toBe(10);
+    expect(lateCappedScore(10, 10, -20)).toBe(0);
+  });
+});
+
+describe('clockPlan', () => {
+  const served = { openedAt: 'a', serverNow: 'b', receivedAt: 1 };
+
+  it('is off when the question has no clock or is already answered', () => {
+    expect(clockPlan({ timed: false, remote: true, served })).toBe('off');
+  });
+
+  it('runs locally in the organizer preview, never asking a server', () => {
+    expect(clockPlan({ timed: true, remote: false, served: undefined })).toBe('local');
+  });
+
+  it('waits while the question is still loading, and sends no request', () => {
+    expect(clockPlan({ timed: true, remote: true, served: undefined })).toBe('wait');
+  });
+
+  it('uses the clock that arrived with the question', () => {
+    expect(clockPlan({ timed: true, remote: true, served })).toBe('served');
+  });
+
+  it('falls back to asking the server only when the reply carried no clock', () => {
+    expect(clockPlan({ timed: true, remote: true, served: null })).toBe('fetch');
   });
 });

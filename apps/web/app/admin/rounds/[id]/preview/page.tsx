@@ -16,6 +16,7 @@ import { RoundRules } from '@/components/round-rules';
 import { McqQuestion } from '@/components/round/mcq-question';
 import { QuestionClockBar } from '@/components/round/question-clock-bar';
 import { useQuestionClock } from '@/lib/use-question-clock';
+import { lateCappedScore } from '@/lib/question-clock';
 import { ProblemView } from '@/components/round/problem-view';
 import { DebuggingView } from '@/components/round/debugging-view';
 import {
@@ -47,10 +48,20 @@ import type {
 
 /// Mirrors gradeMcq in apps/api/src/scoring/scoring.ts. Three lines, and it only
 /// ever decorates a preview — nothing computed here is recorded.
-function previewMcqScore(correct: boolean, points: number, penalty: number): number {
-  if (correct) return points;
-  const deducted = Math.min(Math.abs(penalty), points);
-  return deducted === 0 ? 0 : -deducted;
+function previewMcqScore(
+  correct: boolean,
+  points: number,
+  penalty: number,
+  late = false,
+  lateCapPercent = 50,
+): number {
+  let raw: number;
+  if (correct) raw = points;
+  else {
+    const deducted = Math.min(Math.abs(penalty), points);
+    raw = deducted === 0 ? 0 : -deducted;
+  }
+  return late ? lateCappedScore(raw, points, lateCapPercent) : raw;
 }
 
 /// One clock per PART of the round, run entirely in the browser.
@@ -227,7 +238,13 @@ function McqPreview({
             isCorrect: correct,
             correctOptionId: key?.correctOptionId ?? '',
             explanation: key?.explanation ?? null,
-            pointsAwarded: previewMcqScore(correct, challenge.points, penalty),
+            pointsAwarded: previewMcqScore(
+              correct,
+              challenge.points,
+              penalty,
+              clock.late,
+              preview.mcqLateCapPercent ?? 50,
+            ),
           }
         : { recorded: true, answeredAt: new Date().toISOString(), revealed: false };
 

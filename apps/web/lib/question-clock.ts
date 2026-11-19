@@ -31,3 +31,31 @@ export function openedOnThisDevice(
 ): number {
   return Date.parse(openedAt) - (Date.parse(serverNow) - receivedAt);
 }
+
+/// The most a late answer earns, as the server scores it: only a positive score
+/// is capped, and a wrong answer under negative marking is never made lighter.
+/// Mirrors capLateScore in apps/api/src/submissions/mcq-timing.ts.
+export function lateCappedScore(rawScore: number, points: number, percent: number): number {
+  if (rawScore <= 0) return rawScore === 0 ? 0 : rawScore;
+  const cap = (points * Math.min(100, Math.max(0, percent))) / 100;
+  return Math.min(rawScore, cap);
+}
+
+export type ClockPlan = 'off' | 'local' | 'wait' | 'served' | 'fetch';
+
+/// Where a question's start time comes from. `served` is what arrived with the
+/// question: undefined while it is loading, null if the reply carried no clock.
+export function clockPlan({
+  timed,
+  remote,
+  served,
+}: {
+  timed: boolean;
+  remote: boolean;
+  served: unknown;
+}): ClockPlan {
+  if (!timed) return 'off';
+  if (!remote) return 'local';
+  if (served === undefined) return 'wait';
+  return served ? 'served' : 'fetch';
+}
