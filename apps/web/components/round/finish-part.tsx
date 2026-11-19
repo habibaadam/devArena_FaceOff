@@ -9,6 +9,7 @@ import { useRoundClock } from '@/lib/use-round-clock';
 import { useToast } from '@/components/ui/toast';
 import { describeError } from '@/lib/api';
 import { SEGMENT_LABEL } from '@/lib/taxonomy';
+import { unansweredNote } from '@/lib/unanswered';
 import type { ChallengeType } from '@/lib/types';
 
 /// Closes this part of the round, so the next one can be started.
@@ -26,9 +27,13 @@ import type { ChallengeType } from '@/lib/types';
 export function FinishPart({
   roundId,
   segment,
+  unanswered,
 }: {
   roundId: string;
   segment: ChallengeType;
+  /// Questions not yet answered, for the question set. Said in the confirmation
+  /// so finishing early is a decision made with the number in front of them.
+  unanswered?: number;
 }) {
   const [confirming, setConfirming] = useState(false);
   const clock = useRoundClock(roundId, segment);
@@ -58,11 +63,12 @@ export function FinishPart({
         // The cost stated in the units they are looking at. "You will lose your
         // remaining time" is true but abstract; "22 minutes" is the decision.
         description={
-          left && left > 0
+          unansweredNote(unanswered) +
+          (left && left > 0
             ? `This closes the ${name} and gives up the ${left} ${
                 left === 1 ? 'minute' : 'minutes'
               } you have left on it. You cannot reopen it, and anything not submitted is not counted. The other parts of this round become startable.`
-            : `This closes the ${name}. You cannot reopen it, and anything not submitted is not counted.`
+            : `This closes the ${name}. You cannot reopen it, and anything not submitted is not counted.`)
         }
         confirmLabel="Finish this part"
         // Not destructive styling: this is a deliberate step forward in the
