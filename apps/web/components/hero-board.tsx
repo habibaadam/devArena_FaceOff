@@ -26,14 +26,17 @@ export function HeroBoard() {
 
   return (
     <div className="glass-panel">
-      <div className="flex items-baseline justify-between gap-4 border-b border-line pb-4">
-        <span className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-brand-bright uppercase">
+      {/* Stacked on a phone, side by side from `sm`: the label and the
+          competition name do not both fit on one line at that width, and
+          letting them wrap split each into two ragged lines. */}
+      <div className="flex flex-col items-start gap-1 border-b border-line pb-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+        <span className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.16em] whitespace-nowrap text-brand-bright uppercase sm:tracking-[0.2em]">
           {live && (
             <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-brand-bright" />
           )}
           {live ? 'Happening now' : 'Team standings'}
         </span>
-        <span className="font-mono text-[12.5px] tabular-nums text-ink-dim">
+        <span className="max-w-full truncate font-mono text-[12.5px] tabular-nums text-ink-dim">
           {live ? label.replace(/^LIVE · /, '') : 'Example'}
         </span>
       </div>
@@ -46,7 +49,7 @@ export function HeroBoard() {
           <li
             key={team.id}
             style={{ height: ROW_PX, transform: `translateY(${index * ROW_PX}px)` }}
-            className="absolute inset-x-0 top-0 grid grid-cols-[28px_1fr_auto] items-center gap-4 border-b border-line transition-transform duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+            className="absolute inset-x-0 top-0 grid grid-cols-[28px_minmax(0,1fr)_4.5rem] items-center gap-4 border-b border-line transition-transform duration-900 ease-out-expo motion-reduce:transition-none"
           >
             <span
               className={cn(
@@ -66,10 +69,10 @@ export function HeroBoard() {
               >
                 {team.name}
               </span>
-              <span className="mt-2 block h-[3px] overflow-hidden rounded-full bg-line">
+              <span className="mt-2 block h-0.75 overflow-hidden rounded-full bg-line">
                 <span
                   className={cn(
-                    'block h-full origin-left rounded-full transition-transform duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+                    'block h-full origin-left rounded-full transition-transform duration-900 ease-out-expo motion-reduce:transition-none',
                     index === 0 ? 'bg-brand-bright' : 'bg-ink-faint',
                   )}
                   style={{ transform: `scaleX(${top > 0 ? Math.max(0.04, (team.score / top) * 0.94) : 0})` }}
@@ -79,7 +82,9 @@ export function HeroBoard() {
 
             <span
               className={cn(
-                'font-mono text-[18px] tabular-nums tracking-[-0.03em]',
+                // A fixed-width column, right-aligned, so every row's bar ends
+                // at the same place however many digits a score has.
+                'text-right font-mono text-[18px] tabular-nums tracking-[-0.03em]',
                 index === 0 ? 'text-ink' : 'text-ink-dim',
               )}
             >
