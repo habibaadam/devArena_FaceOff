@@ -2,6 +2,7 @@ import {
   GUARD_START,
   integrityBody,
   integrityText,
+  newEventId,
   startTerms,
   nextAwayEvent,
   resumeEvent,
@@ -155,5 +156,31 @@ describe('simulatedStatus', () => {
 
   it('charges every time when there is no free warning', () => {
     expect(simulatedStatus(1, 0, 3)).toEqual({ counted: 1, strikes: 1, penaltyPercent: 3 });
+  });
+});
+
+describe('newEventId', () => {
+  it('uses a random UUID when the browser provides one', () => {
+    const id = newEventId({ randomUUID: () => 'abc-uuid' } as unknown as Crypto);
+    expect(id).toBe('abc-uuid');
+  });
+
+  it('falls back to secure random bytes where randomUUID is missing (a plain http page)', () => {
+    const fake = {
+      getRandomValues: (a: Uint8Array) => {
+        a.fill(171);
+        return a;
+      },
+    } as unknown as Crypto;
+
+    const id = newEventId(fake);
+
+    expect(id).toBe('ab'.repeat(16));
+    expect(id.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('still returns distinct ids with no crypto at all', () => {
+    const ids = new Set(Array.from({ length: 50 }, () => newEventId(undefined)));
+    expect(ids.size).toBe(50);
   });
 });

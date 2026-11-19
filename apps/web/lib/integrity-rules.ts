@@ -106,12 +106,14 @@ export function simulatedStatus(counted: number, free: number, percent: number):
 
 /// What the participant is told when they come back.
 export function warningText(status: IntegrityStatus, free: number, percent: number): string {
-  if (status.strikes <= 0) {
-    return free > 0
-      ? `You left the round. This is a warning and it costs nothing. After ${free === 1 ? 'this one' : `these ${free}`}, each time you leave costs ${percent}% of this round's score.`
-      : `You left the round. Each time you leave costs ${percent}% of this round's score.`;
+  if (status.strikes > 0) {
+    return `You left the round again. That has cost you ${status.penaltyPercent}% of this round's score so far, and each further time costs another ${percent}%.`;
   }
-  return `You left the round again. That has cost you ${status.penaltyPercent}% of this round's score so far, and each further time costs another ${percent}%.`;
+  if (free <= 0) {
+    return `You left the round. Each time you leave costs ${percent}% of this round's score.`;
+  }
+  const these = free === 1 ? 'this one' : `these ${free}`;
+  return `You left the round. This is a warning and it costs nothing. After ${these}, each time you leave costs ${percent}% of this round's score.`;
 }
 
 /// The two form fields for the round settings, as the API body.
@@ -135,10 +137,11 @@ export function integrityText(value: number | null | undefined): string {
 
 /// The rule as it is stated at the start gate, before anyone begins.
 export function startTerms(free: number, percent: number): string[] {
-  const leaving =
-    free > 0
-      ? `Leaving this page is detected. The first ${free === 1 ? 'time is a warning' : `${free} times are warnings`}; after that, each time costs ${percent}% of this round's score.`
-      : `Leaving this page is detected, and each time costs ${percent}% of this round's score.`;
+  let leaving = `Leaving this page is detected, and each time costs ${percent}% of this round's score.`;
+  if (free > 0) {
+    const warnings = free === 1 ? 'time is a warning' : `${free} times are warnings`;
+    leaving = `Leaving this page is detected. The first ${warnings}; after that, each time costs ${percent}% of this round's score.`;
+  }
   return [
     leaving,
     'Reloading this page, closing it or switching to another app also counts as leaving.',
@@ -165,4 +168,24 @@ export function resumeEvent(
     occurredAt: new Date(storedHiddenAt).toISOString(),
     awayMs,
   };
+}
+
+/// A fresh id for one reported absence, so a retried batch is counted once.
+///
+/// Uses the browser's secure random source, never `Math.random`: the id is what
+/// the server de-duplicates on, so it should not be guessable or collide.
+/// `randomUUID` exists only on secure pages, so a plain-http page falls back to
+/// random bytes. With no crypto at all it is a timestamp and a counter, which is
+/// unique within one page.
+let fallbackCounter = 0;
+export function newEventId(source: Crypto | undefined = globalThis.crypto): string {
+  if (source && 'randomUUID' in source && typeof source.randomUUID === 'function') {
+    return source.randomUUID();
+  }
+  if (source && typeof source.getRandomValues === 'function') {
+    const bytes = source.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  fallbackCounter += 1;
+  return `${Date.now().toString(36)}-${fallbackCounter.toString(36)}`;
 }

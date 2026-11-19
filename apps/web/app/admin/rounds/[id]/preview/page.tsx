@@ -169,7 +169,7 @@ function PreviewStartGate({
 /// Not a toast. An organizer will screenshot this page to show someone a
 /// question, and a screenshot of a preview must not be mistakable for a
 /// screenshot of a live round.
-function PreviewNotice({ leavingChecked }: { leavingChecked?: boolean }) {
+function PreviewNotice({ leavingChecked }: Readonly<{ leavingChecked?: boolean }>) {
   return (
     <p className="rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-2.5 text-[13px] text-warn">
       Preview. Code runs on the real judge, but nothing here is recorded: no attempt, no

@@ -16,7 +16,7 @@ export interface HowStep {
 /// progress made rather than as a highlight that jumps around. Observing with
 /// IntersectionObserver keeps this off the scroll event. Without it (or before
 /// it runs) every step is still fully readable: only the dots are unlit.
-export function HowItWorks({ steps }: { steps: HowStep[] }) {
+export function HowItWorks({ steps }: Readonly<{ steps: HowStep[] }>) {
   const items = useRef<(HTMLLIElement | null)[]>([]);
   const [lit, setLit] = useState<boolean[]>(() => steps.map(() => false));
 

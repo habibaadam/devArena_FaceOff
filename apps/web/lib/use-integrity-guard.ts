@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import {
   GUARD_START,
+  newEventId,
   nextAwayEvent,
   resumeEvent,
   simulatedStatus,
@@ -16,11 +17,6 @@ export interface IntegrityWarningState {
   status: IntegrityStatus;
   awayMs: number;
 }
-
-const newId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 /// Reports the participant leaving the round and holds the warning to show when
 /// they are back. Turned on only for a live round that checks for it.
@@ -99,7 +95,7 @@ export function useIntegrityGuard({
 
     try {
       const stored = sessionStorage.getItem(key);
-      const resumed = resumeEvent(stored === null ? null : Number(stored), Date.now(), newId());
+      const resumed = resumeEvent(stored === null ? null : Number(stored), Date.now(), newEventId());
       if (stored !== null) remember(null);
       if (resumed) {
         queue.current.push(resumed);
@@ -111,7 +107,7 @@ export function useIntegrityGuard({
 
     const signal = (kind: AwaySignal['kind']) => {
       const at = Date.now();
-      const next = nextAwayEvent(state.current, { kind, at, id: newId() });
+      const next = nextAwayEvent(state.current, { kind, at, id: newEventId() });
       state.current = next.state;
       if (kind === 'hidden') remember(at);
       if (kind === 'visible') remember(null);
