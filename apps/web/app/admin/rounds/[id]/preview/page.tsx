@@ -12,6 +12,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/api';
 import { useCountdown, useCurrentUser } from '@/lib/hooks';
 import { useAutoSubmit } from '@/lib/use-round-clock';
+import { IntegrityWarning } from '@/components/round/integrity-warning';
+import { useIntegrityGuard } from '@/lib/use-integrity-guard';
 import { RoundRules } from '@/components/round-rules';
 import { McqQuestion } from '@/components/round/mcq-question';
 import { QuestionClockBar } from '@/components/round/question-clock-bar';
@@ -167,11 +169,13 @@ function PreviewStartGate({
 /// Not a toast. An organizer will screenshot this page to show someone a
 /// question, and a screenshot of a preview must not be mistakable for a
 /// screenshot of a live round.
-function PreviewNotice() {
+function PreviewNotice({ leavingChecked }: { leavingChecked?: boolean }) {
   return (
     <p className="rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-2.5 text-[13px] text-warn">
       Preview. Code runs on the real judge, but nothing here is recorded: no attempt, no
       submission, no score.
+      {leavingChecked &&
+        ' Leaving this page shows the warning a participant would get, counted here only and reset by a reload.'}
     </p>
   );
 }
@@ -255,7 +259,7 @@ function McqPreview({
 
   return (
     <>
-      <PreviewNotice />
+      <PreviewNotice leavingChecked={preview.integrityPenaltyPercent != null} />
 
       <div className="mt-4">
         <McqQuestion
@@ -458,7 +462,7 @@ function CodePreview({
     verdict,
     notice: (
       <>
-        <PreviewNotice />
+        <PreviewNotice leavingChecked={preview.integrityPenaltyPercent != null} />
         {missingStarter && (
           <p className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger">
             No {debugging ? 'code' : 'starter code'} for {language} on this challenge. A
@@ -512,6 +516,18 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
   });
 
   const clocks = usePreviewClocks(data);
+
+  // The same detection and the same warning a participant gets, counted in this
+  // page and sent nowhere. Without it an organizer could never see the rule they
+  // set, and the first person to meet it would be a competitor.
+  const integrity = useIntegrityGuard({
+    roundId,
+    enabled: data?.integrityPenaltyPercent != null,
+    simulate: {
+      free: data?.integrityFreeWarnings ?? 1,
+      percent: data?.integrityPenaltyPercent ?? 0,
+    },
+  });
 
   // Memoised, not `data?.challenges ?? []` inline: the fallback array is a new
   // identity on every render, which silently defeated both memos below.
@@ -579,6 +595,12 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
 
   return (
     <>
+      <IntegrityWarning
+        warning={integrity.warning}
+        freeWarnings={data.integrityFreeWarnings ?? 1}
+        penaltyPercent={data.integrityPenaltyPercent ?? 0}
+        onAcknowledge={integrity.acknowledge}
+      />
       <header className="mb-5">
         <Link
           href={`/admin/competitions/${data.competitionId}`}
@@ -640,7 +662,7 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
       ) : view === null ? (
         <>
           <RoundRules round={data} kinds={kinds} />
-          <PreviewNotice />
+          <PreviewNotice leavingChecked={data.integrityPenaltyPercent != null} />
           <div className="mt-4">
             <RoundManifest
               entries={entries}

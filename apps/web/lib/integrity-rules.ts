@@ -88,6 +88,22 @@ export function nextAwayEvent(
   }
 }
 
+/// The most one round can take, as a percent. The server's own cap
+/// (`MAX_PENALTY_PERCENT`), repeated here so a preview shows the same figure.
+export const MAX_PENALTY_PERCENT = 10;
+
+/// What the server would report after `counted` events, worked out locally. The
+/// organizer preview uses it so the warning reads as a participant's does while
+/// nothing is sent. It mirrors `strikesAfterFree` and `percentFor` in the API.
+export function simulatedStatus(counted: number, free: number, percent: number): IntegrityStatus {
+  const strikes = Math.max(0, counted - free);
+  return {
+    counted,
+    strikes,
+    penaltyPercent: strikes <= 0 || percent <= 0 ? 0 : Math.min(strikes * percent, MAX_PENALTY_PERCENT),
+  };
+}
+
 /// What the participant is told when they come back.
 export function warningText(status: IntegrityStatus, free: number, percent: number): string {
   if (status.strikes <= 0) {

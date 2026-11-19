@@ -5,6 +5,7 @@ import {
   startTerms,
   nextAwayEvent,
   resumeEvent,
+  simulatedStatus,
   warningText,
   type GuardState,
 } from './integrity-rules';
@@ -135,5 +136,24 @@ describe('resumeEvent', () => {
 
   it('ignores a stored time in the future', () => {
     expect(resumeEvent(9000, 1000, 'evt-00000009')).toBeUndefined();
+  });
+});
+
+describe('simulatedStatus', () => {
+  it('is a free warning, with no cost, while the free warnings last', () => {
+    expect(simulatedStatus(1, 1, 2)).toEqual({ counted: 1, strikes: 0, penaltyPercent: 0 });
+  });
+
+  it('charges the percent for each time beyond the free warnings', () => {
+    expect(simulatedStatus(2, 1, 2)).toEqual({ counted: 2, strikes: 1, penaltyPercent: 2 });
+    expect(simulatedStatus(4, 1, 2)).toEqual({ counted: 4, strikes: 3, penaltyPercent: 6 });
+  });
+
+  it('stops at the most the server will ever take from one round', () => {
+    expect(simulatedStatus(20, 1, 2).penaltyPercent).toBe(10);
+  });
+
+  it('charges every time when there is no free warning', () => {
+    expect(simulatedStatus(1, 0, 3)).toEqual({ counted: 1, strikes: 1, penaltyPercent: 3 });
   });
 });
