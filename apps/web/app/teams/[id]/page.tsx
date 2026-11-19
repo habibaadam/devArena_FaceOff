@@ -10,8 +10,7 @@ import { Button } from '@/components/ui/button';
 import { TeamFixtures } from '@/components/team-fixtures';
 import { TeamJoinRequests } from '@/components/team-join-requests';
 import { TeamContribution } from '@/components/team-contribution';
-import { PageHeader } from '@/components/ui/page-header';
-import { Badge } from '@/components/ui/badge';
+import { MemberDisc, TeamList, TeamSection } from '@/components/team-section';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
@@ -19,13 +18,6 @@ import { api, ApiError } from '@/lib/api';
 import { useCurrentUser } from '@/lib/hooks';
 import type { Team, TeamMemberSummary } from '@/lib/types';
 import { cn } from '@/lib/cn';
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
 
 const message = (error: unknown, fallback: string) =>
   error instanceof ApiError ? error.displayMessage : fallback;
@@ -38,7 +30,7 @@ function MemberRow({
   onRemove,
   onPromote,
   promoting,
-}: {
+}: Readonly<{
   member: TeamMemberSummary;
   team: Team;
   isCaptain: boolean;
@@ -46,47 +38,52 @@ function MemberRow({
   onRemove: (member: TeamMemberSummary) => void;
   onPromote: (member: TeamMemberSummary) => void;
   promoting: boolean;
-}) {
+}>) {
   const name = member.user.profile?.displayName ?? 'Participant';
   const isTheCaptain = member.userId === team.captainId;
   const isMe = member.userId === meId;
 
   return (
-    <li className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <span
-        aria-hidden
-        className={cn(
-          'grid size-9 shrink-0 place-items-center rounded-full border text-[13px] font-medium',
-          isTheCaptain
-            ? 'border-brand/50 bg-brand/15 text-brand-bright'
-            : 'border-line bg-surface-2 text-ink-dim',
-        )}
-      >
-        {initials(name)}
-      </span>
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5">
+      <MemberDisc name={name} captain={isTheCaptain} />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px]">
+        <p className="truncate text-[15px] font-semibold tracking-[-0.01em]">
           {name}
           {isMe && (
-            <span className="ml-2 rounded bg-brand/20 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-brand-bright">
+            <span className="ml-2 rounded-md bg-brand/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-brand-bright uppercase">
               You
             </span>
           )}
         </p>
         {member.user.profile?.country && (
-          <p className="text-[13px] text-ink-faint">{member.user.profile.country}</p>
+          <p className="text-[12.5px] text-ink-faint">{member.user.profile.country}</p>
         )}
       </div>
 
-      {isTheCaptain && <Badge tone="brand">Captain</Badge>}
+      {isTheCaptain && (
+        <span className="rounded-full border border-brand-bright bg-brand/10 px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-brand-bright uppercase">
+          Captain
+        </span>
+      )}
 
       {isCaptain && !isTheCaptain && (
         <div className="flex gap-2">
-          <Button size="sm" variant="ghost" loading={promoting} onClick={() => onPromote(member)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="rounded-full!"
+            loading={promoting}
+            onClick={() => onPromote(member)}
+          >
             Make captain
           </Button>
-          <Button size="sm" variant="danger" onClick={() => onRemove(member)}>
+          <Button
+            size="sm"
+            variant="danger"
+            className="rounded-full!"
+            onClick={() => onRemove(member)}
+          >
             Remove
           </Button>
         </div>
@@ -95,7 +92,7 @@ function MemberRow({
   );
 }
 
-function TeamView({ id }: { id: string }) {
+function TeamView({ id }: Readonly<{ id: string }>) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -236,135 +233,175 @@ function TeamView({ id }: { id: string }) {
   // let an undefined id through to a prop declared as a string.
   const competition: Team['competitions'][number] | undefined = team.competitions[0];
 
+  const hasInvite = isMember && Boolean(team.code);
+
   return (
     <>
-      <PageHeader
-        title={team.name}
-        badge={isCaptain ? <Badge tone="brand">You captain this team</Badge> : undefined}
-        subtitle={`${team.members.length} ${team.members.length === 1 ? 'member' : 'members'}`}
-        actions={
-          <>
-            {competition && (
-              <Link href={`/leaderboard/${competition.id}`}>
-                <Button variant="secondary">Leaderboard</Button>
-              </Link>
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+        <div className="min-w-0">
+          <h1 className="font-display text-[clamp(2rem,4.4vw,3.2rem)] leading-none font-extrabold tracking-[-0.045em] break-words">
+            {team.name}
+          </h1>
+          <p className="mt-3 flex flex-wrap items-center gap-3 text-[15px] text-ink-dim">
+            {isCaptain && (
+              <span className="rounded-full border border-brand-bright bg-brand/10 px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-brand-bright uppercase">
+                You captain this team
+              </span>
             )}
-            {/* A lone captain leaving IS a disband, so say so — searching for
-                "delete" and finding only "leave" reads as no option at all. */}
-            {isMember && isCaptain && team.members.length === 1 && (
-              <Button variant="danger" onClick={() => setConfirmLeave(true)}>
+            {`${team.members.length} ${team.members.length === 1 ? 'member' : 'members'}`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          {competition && (
+            <Link href={`/leaderboard/${competition.id}`}>
+              <Button variant="secondary" className="rounded-full!">
+                Leaderboard
+              </Button>
+            </Link>
+          )}
+          {/* A lone captain leaving IS a disband, so say so — searching for
+              "delete" and finding only "leave" reads as no option at all. */}
+          {isMember && isCaptain && team.members.length === 1 && (
+            <Button variant="danger" className="rounded-full!" onClick={() => setConfirmLeave(true)}>
+              Disband team
+            </Button>
+          )}
+
+          {/* A captain with members gets both: step out, or end the team. */}
+          {isMember && isCaptain && team.members.length > 1 && (
+            <>
+              <Button
+                variant="danger"
+                className="rounded-full!"
+                onClick={() => setConfirmLeave(true)}
+              >
+                Leave team
+              </Button>
+              <Button
+                variant="danger"
+                className="rounded-full!"
+                onClick={() => setConfirmDisband(true)}
+              >
                 Disband team
               </Button>
-            )}
+            </>
+          )}
 
-            {/* A captain with members gets both: step out, or end the team. */}
-            {isMember && isCaptain && team.members.length > 1 && (
-              <>
-                <Button variant="secondary" onClick={() => setConfirmLeave(true)}>
-                  Leave team
-                </Button>
-                <Button variant="danger" onClick={() => setConfirmDisband(true)}>
-                  Disband team
-                </Button>
-              </>
-            )}
-
-              {isMember && !isCaptain && (
-                <Button variant="danger" onClick={() => setConfirmLeave(true)}>
-                  Leave team
-                </Button>
-              )}
-          </>
-        }
-      />
+          {isMember && !isCaptain && (
+            <Button variant="danger" className="rounded-full!" onClick={() => setConfirmLeave(true)}>
+              Leave team
+            </Button>
+          )}
+        </div>
+      </header>
 
       {/* Which competitions this team is in, which is new information: a team
           used to belong to exactly one, so there was nothing to list. Shown
           only when there is more than one, because with one the fixtures and
           leaderboard below already say which. */}
       {team.competitions.length > 1 && (
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <span className="font-mono text-[11px] tracking-[0.16em] text-ink-faint uppercase">
             Competing in
           </span>
           {team.competitions.map((entry) => (
-            <Link key={entry.id} href={`/competitions/${entry.id}`}>
-              <Badge tone={entry.state === 'LIVE' ? 'live' : 'neutral'}>{entry.name}</Badge>
+            <Link
+              key={entry.id}
+              href={`/competitions/${entry.id}`}
+              className={cn(
+                'rounded-full border px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] uppercase transition-colors',
+                entry.state === 'LIVE'
+                  ? 'border-brand-bright bg-brand/10 text-brand-bright'
+                  : 'border-line-bright text-ink-dim hover:border-brand-bright',
+              )}
+            >
+              {entry.name}
             </Link>
           ))}
         </div>
       )}
 
-      {/* Members only, enforced server-side. Shown above the fixtures because
-          "who is pulling their weight" is a question a captain has while the
-          competition is running, not afterwards. */}
-      {isMember && <TeamContribution teamId={team.id} />}
+      {/* The questions a team asks, in order, with the invite code beside them
+          from `xl` up. */}
+      <div
+        className={cn(
+          'mt-9 grid gap-x-14 gap-y-11',
+          hasInvite && 'xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start',
+        )}
+      >
+        <div className="grid min-w-0 gap-12">
+          {/* Members only, enforced server-side. First, because "who is pulling
+              their weight" is a question a captain has while the competition is
+              running, not afterwards. */}
+          {isMember && <TeamContribution teamId={team.id} />}
 
-      {/* Who the team is up against is the question people open this page to
-          answer, and it holds whether or not anything is running. */}
-      {isMember && competition && (
-        <TeamFixtures teamId={team.id} competitionId={competition.id} />
-      )}
+          {/* Who the team is up against is the question people open this page
+              to answer, and it holds whether or not anything is running. */}
+          {isMember && competition && <TeamFixtures teamId={team.id} competitionId={competition.id} />}
 
-      {/* Above the invite code: a captain with people waiting should answer them
-          before reaching for the code. */}
-      <TeamJoinRequests
-        teamId={team.id}
-        competitionId={competition?.id}
-        isCaptain={isCaptain}
-      />
+          {/* Before the roster: a captain with people waiting should answer
+              them before anything else. */}
+          <TeamJoinRequests
+            teamId={team.id}
+            competitionId={competition?.id}
+            isCaptain={isCaptain}
+          />
 
-      {isMember && team.code && (
-        <section className="panel hairline bracketed mb-5 flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-              Invite code
-            </p>
-            <p className="mt-1.5 font-mono text-3xl tracking-[0.24em]">{team.code}</p>
-            <p className="mt-1.5 text-[13px] text-ink-faint">
-              Share this so others can join. Case and spacing do not matter.
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void navigator.clipboard.writeText(team.code!);
-              setCopied(true);
-              toast.success('Invite code copied');
-              setTimeout(() => setCopied(false), 2000);
-            }}
-          >
-            {copied ? 'Copied' : 'Copy code'}
-          </Button>
-        </section>
-      )}
+          <TeamSection id="team-roster" title="Roster">
+            <TeamList>
+              {team.members.map((member) => (
+                <MemberRow
+                  key={member.userId}
+                  member={member}
+                  team={team}
+                  isCaptain={isCaptain}
+                  meId={me?.id}
+                  promoting={transfer.isPending}
+                  onRemove={setPendingRemoval}
+                  onPromote={(m) => transfer.mutate(m.userId)}
+                />
+              ))}
+            </TeamList>
 
-      <section className="panel hairline overflow-hidden">
-        <h2 className="border-b border-line px-4 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-          Roster
-        </h2>
-        <ul className="divide-y divide-line/60">
-          {team.members.map((member) => (
-            <MemberRow
-              key={member.userId}
-              member={member}
-              team={team}
-              isCaptain={isCaptain}
-              meId={me?.id}
-              promoting={transfer.isPending}
-              onRemove={setPendingRemoval}
-              onPromote={(m) => transfer.mutate(m.userId)}
-            />
-          ))}
-        </ul>
-      </section>
+            {isCaptain && team.members.length > 1 && (
+              <p className="mt-4 max-w-[62ch] text-[13px] text-ink-faint">
+                As captain you must hand over captaincy before you can leave, so the team is never
+                left without one.
+              </p>
+            )}
+          </TeamSection>
+        </div>
 
-      {isCaptain && team.members.length > 1 && (
-        <p className="mt-4 text-[13px] text-ink-faint">
-          As captain you must hand over captaincy before you can leave, so the team is never left
-          without one.
-        </p>
-      )}
+        {hasInvite && (
+          <aside className="xl:sticky xl:top-6 xl:border-l xl:border-line xl:pl-10">
+            <TeamSection id="team-invite" title="Invite code">
+              <div className="glass-panel mt-4">
+                <p className="font-mono text-[11px] tracking-[0.16em] text-ink-faint uppercase">
+                  Share this to add people
+                </p>
+                <p className="mt-2.5 font-mono text-[clamp(1.6rem,3vw,2.1rem)] font-medium tracking-[0.2em] break-all">
+                  {team.code}
+                </p>
+                <p className="mt-2.5 mb-5 text-[13.5px] text-ink-dim">
+                  Share this so others can join. Case and spacing do not matter.
+                </p>
+                <Button
+                  className="w-full rounded-full!"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(team.code!);
+                    setCopied(true);
+                    toast.success('Invite code copied');
+                    setTimeout(() => setCopied(false), 2000);
+                  }}
+                >
+                  {copied ? 'Copied' : 'Copy code'}
+                </Button>
+              </div>
+            </TeamSection>
+          </aside>
+        )}
+      </div>
 
       <ConfirmDialog
         open={pendingRemoval !== null}
@@ -405,7 +442,7 @@ function TeamView({ id }: { id: string }) {
   );
 }
 
-export default function TeamPage({ params }: { params: Promise<{ id: string }> }) {
+export default function TeamPage({ params }: Readonly<{ params: Promise<{ id: string }> }>) {
   const { id } = use(params);
   return (
     <AuthGate>
