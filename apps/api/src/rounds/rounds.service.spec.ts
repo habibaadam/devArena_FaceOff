@@ -675,13 +675,31 @@ describe('RoundsService — per-participant, per-part attempts', () => {
       );
     });
 
-    it('refuses when nothing is running for that part', async () => {
+    it('refuses someone who never started that part', async () => {
       const { service, roundAttempt } = build();
       (roundAttempt.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+      (roundAttempt.findUnique as jest.Mock).mockResolvedValue(null);
 
       await expect(service.finishSegment('r1', 'u1', ChallengeType.MCQ)).rejects.toThrow(
-        /No running clock/i,
+        /not started/i,
       );
+    });
+
+    it('is a success, not an error, when that part has already finished', async () => {
+      // Answering the last question closes the clock by itself, and the page may
+      // not have heard yet. Telling them there is no running clock helps nobody.
+      const { service, roundAttempt } = build();
+      (roundAttempt.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+      (roundAttempt.findUnique as jest.Mock).mockResolvedValue({
+        id: 'a1',
+        segment: ChallengeType.MCQ,
+        endedAt: new Date(),
+      });
+
+      await expect(service.finishSegment('r1', 'u1', ChallengeType.MCQ)).resolves.toEqual({
+        finished: true,
+        segment: ChallengeType.MCQ,
+      });
     });
   });
 

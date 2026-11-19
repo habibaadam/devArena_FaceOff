@@ -30,7 +30,7 @@ function build({ seconds = 40, type = ChallengeType.MCQ }: { seconds?: number | 
     },
     mCQQuestionOpen: { createMany: upsert, findUnique: findOpen },
   } as unknown as PrismaService;
-  return { service: new ChallengesService(prisma), upsert };
+  return { service: new ChallengesService(prisma), upsert, findOpen };
 }
 
 describe('serving a question starts its clock', () => {
@@ -42,6 +42,29 @@ describe('serving a question starts its clock', () => {
     const call = upsert.mock.calls[0][0];
     expect(call.skipDuplicates).toBe(true);
     expect(call.data[0]).toMatchObject({ userId: 'user-1', roundId: 'round-1', challengeId: 'challenge-1' });
+  });
+
+  it('returns the open time and the server time with the question, so the page needs no second request', async () => {
+    const first = new Date('2026-11-21T10:00:00Z');
+    const { service, findOpen } = build();
+    findOpen.mockResolvedValue({ openedAt: first });
+
+    const served = (await service.findOneForParticipant('challenge-1', 'round-1', 'user-1')) as {
+      clock?: { openedAt: string; serverNow: string };
+    };
+
+    expect(served.clock?.openedAt).toBe(first.toISOString());
+    expect(Date.parse(served.clock?.serverNow ?? '')).not.toBeNaN();
+  });
+
+  it('carries no clock on a round with no per-question clock', async () => {
+    const { service } = build({ seconds: null });
+
+    const served = (await service.findOneForParticipant('challenge-1', 'round-1', 'user-1')) as {
+      clock?: unknown;
+    };
+
+    expect(served.clock).toBeUndefined();
   });
 
   it('writes nothing on a round with no per-question clock', async () => {

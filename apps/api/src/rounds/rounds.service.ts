@@ -426,7 +426,16 @@ export class RoundsService {
         })
 
         if (count === 0) {
-            throw new NotFoundException('No running clock for that part of the round')
+            // Nothing was running. If the part was started and has already ended
+            // (the last answer closes it by itself) the participant's goal is met,
+            // so it is not an error. Only a part they never started is refused.
+            const attempt = await this.prisma.roundAttempt.findUnique({
+                where: { roundId_userId_segment: { roundId, userId, segment } },
+                select: { id: true },
+            })
+            if (!attempt) {
+                throw new NotFoundException('You have not started that part of the round')
+            }
         }
 
         return { finished: true, segment }
