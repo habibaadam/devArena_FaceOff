@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { playTick, tickSecond } from '@/lib/tick';
+import { playTick, shouldTick, tickSecond } from '@/lib/tick';
 import type { QuestionClockView } from '@/lib/use-question-clock';
 
 const MUTE_KEY = 'faceoff:tick-muted';
@@ -36,9 +36,9 @@ export function QuestionClockBar({
       lastTicked.current = null;
       return;
     }
-    if (lastTicked.current === ticking) return;
+    const play = shouldTick(lastTicked.current, ticking, muted);
     lastTicked.current = ticking;
-    if (!muted) playTick(ticking <= 3);
+    if (play) playTick(ticking <= 3);
   }, [ticking, muted]);
 
   if (clock.status === 'off' || clock.status === 'failed' || clock.seconds === null) return null;
@@ -85,7 +85,7 @@ export function QuestionClockBar({
             className={cn(
               'tabular-nums',
               urgent ? 'text-warn' : 'text-ink-faint',
-              final && 'animate-pulse text-base font-bold',
+              final && 'text-base font-bold motion-safe:animate-pulse',
             )}
           >
             {clock.late ? '0s' : `${left}s`}

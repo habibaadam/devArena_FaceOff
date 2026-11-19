@@ -9,6 +9,11 @@ export function tickSecond(remainingMs: number | null, late: boolean): number | 
   return second <= TICK_FROM_SECONDS ? second : null;
 }
 
+/// Tick once for each new second in the final stretch, and never when muted.
+export function shouldTick(last: number | null, ticking: number | null, muted: boolean): boolean {
+  return ticking !== null && ticking !== last && !muted;
+}
+
 let context: AudioContext | null = null;
 
 /// One short click. Browsers allow audio only after the person has interacted

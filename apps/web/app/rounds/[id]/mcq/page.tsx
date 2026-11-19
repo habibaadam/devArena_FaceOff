@@ -27,6 +27,7 @@ import { QuestionClockBar } from '@/components/round/question-clock-bar';
 import { IntegrityWarning } from '@/components/round/integrity-warning';
 import { useIntegrityGuard } from '@/lib/use-integrity-guard';
 import { useQuestionClock } from '@/lib/use-question-clock';
+import { failedAfterServe, shouldRetryLoad } from '@/lib/question-load';
 import { cn } from '@/lib/cn';
 
 
@@ -471,10 +472,10 @@ function LoadedQuestion({
   // Fetching the same question again is safe: the first serve fixes its clock.
   // So a failed load is retried, rather than leaving the participant on a blank
   // page with a clock running.
-  const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useQuery({
+  const { data, error, isLoading, isFetching, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['challenge', challengeId, roundId],
     queryFn: () => api<Challenge>(`/challenges/${challengeId}/in-round/${roundId}`),
-    retry: 2,
+    retry: shouldRetryLoad,
     retryDelay: 700,
   });
 
@@ -514,7 +515,7 @@ function LoadedQuestion({
   if (!data) {
     return (
       <QuestionLoadFailed
-        timed={questionSeconds !== null}
+        timed={questionSeconds !== null && failedAfterServe(error)}
         retrying={isFetching}
         onRetry={() => void refetch()}
       />

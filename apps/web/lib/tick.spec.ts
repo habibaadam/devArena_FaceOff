@@ -1,4 +1,4 @@
-import { tickSecond } from './tick';
+import { shouldTick, tickSecond } from './tick';
 
 describe('tickSecond', () => {
   it('stays silent until 10 seconds are left', () => {
@@ -19,5 +19,18 @@ describe('tickSecond', () => {
     expect(tickSecond(-300, false)).toBeNull();
     expect(tickSecond(5_000, true)).toBeNull();
     expect(tickSecond(null, false)).toBeNull();
+  });
+});
+
+describe('shouldTick', () => {
+  it('ticks once for each new second', () => {
+    expect(shouldTick(null, 10, false)).toBe(true);
+    expect(shouldTick(10, 9, false)).toBe(true);
+    expect(shouldTick(9, 9, false)).toBe(false);
+  });
+
+  it('stays silent when muted, outside the final seconds, or late', () => {
+    expect(shouldTick(null, 10, true)).toBe(false);
+    expect(shouldTick(null, null, false)).toBe(false);
   });
 });

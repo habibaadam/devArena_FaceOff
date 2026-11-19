@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { openedOnThisDevice, questionClock, type QuestionClock } from '@/lib/question-clock';
+import {
+  clockPlan,
+  openedOnThisDevice,
+  questionClock,
+  type QuestionClock,
+} from '@/lib/question-clock';
 
 interface OpenResponse {
   openedAt: string;
@@ -61,23 +66,23 @@ export function useQuestionClock({
   const timed = seconds !== null && active;
 
   useEffect(() => {
-    if (!timed) {
+    const plan = clockPlan({ timed, remote, served });
+    if (plan === 'off') {
       setStatus('off');
       return;
     }
-    if (!remote) {
+    if (plan === 'local') {
       setOpenedAtMs(Date.now());
       setStatus('running');
       return;
     }
-
     // The server stamps a question when it serves it and says so in the same
     // reply, so there is nothing to wait for or to race: use it.
-    if (served === undefined) {
+    if (plan === 'wait') {
       setStatus('opening');
       return;
     }
-    if (served) {
+    if (plan === 'served' && served) {
       setOpenedAtMs(openedOnThisDevice(served.openedAt, served.serverNow, served.receivedAt));
       setNow(Date.now());
       setStatus('running');
