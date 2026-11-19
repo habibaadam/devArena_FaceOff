@@ -3,7 +3,9 @@ import { ChallengesService } from './challenges.service';
 import type { PrismaService } from '../prisma/prisma.service';
 
 function build({ seconds = 40, type = ChallengeType.MCQ }: { seconds?: number | null; type?: ChallengeType } = {}) {
-  const upsert = jest.fn().mockResolvedValue({ openedAt: new Date() });
+  // The stamp is an insert that skips duplicates, then a read of the stored row.
+  const upsert = jest.fn().mockResolvedValue({ count: 1 });
+  const findOpen = jest.fn().mockResolvedValue({ openedAt: new Date() });
   const prisma = {
     roundChallenge: {
       findUnique: jest.fn().mockResolvedValue({
@@ -26,7 +28,7 @@ function build({ seconds = 40, type = ChallengeType.MCQ }: { seconds?: number | 
         mcqQuestion: { id: 'mq-1', prompt: 'p', codeSnippet: null, options: [{ id: 'o1', label: 'A', text: 'x' }] },
       }),
     },
-    mCQQuestionOpen: { upsert },
+    mCQQuestionOpen: { createMany: upsert, findUnique: findOpen },
   } as unknown as PrismaService;
   return { service: new ChallengesService(prisma), upsert };
 }
@@ -38,8 +40,8 @@ describe('serving a question starts its clock', () => {
     await service.findOneForParticipant('challenge-1', 'round-1', 'user-1');
 
     const call = upsert.mock.calls[0][0];
-    expect(call.update).toEqual({});
-    expect(call.create).toMatchObject({ userId: 'user-1', roundId: 'round-1', challengeId: 'challenge-1' });
+    expect(call.skipDuplicates).toBe(true);
+    expect(call.data[0]).toMatchObject({ userId: 'user-1', roundId: 'round-1', challengeId: 'challenge-1' });
   });
 
   it('writes nothing on a round with no per-question clock', async () => {

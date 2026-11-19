@@ -74,7 +74,7 @@ function build({
     },
     mCQQuestionOpen: {
       findUnique: jest.fn().mockResolvedValue(opened),
-      upsert: jest.fn().mockResolvedValue({ openedAt: new Date('2026-11-21T10:00:00Z') }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     round: { findUnique: jest.fn().mockResolvedValue({ ...round, name: 'Round 2' }) },
   } as unknown as PrismaService;
@@ -108,14 +108,17 @@ describe('MCQ per-question timer', () => {
         challengeId: 'challenge-1',
       });
 
-      const call = (prisma.mCQQuestionOpen.upsert as jest.Mock).mock.calls[0][0];
-      expect(call.update).toEqual({});
-      expect(call.create).toMatchObject({
+      const call = (prisma.mCQQuestionOpen.createMany as jest.Mock).mock.calls[0][0];
+      expect(call.skipDuplicates).toBe(true);
+      expect(call.data[0]).toMatchObject({
         userId: 'user-1',
         roundId: 'round-1',
         challengeId: 'challenge-1',
       });
-      expect(result.openedAt).toBe('2026-11-21T10:00:00.000Z');
+      // The time returned is the stored row's, so a request that lost the
+      // insert still reports the first open.
+      const stored = await prisma.mCQQuestionOpen.findUnique({} as never);
+      expect(result.openedAt).toBe(stored?.openedAt.toISOString());
     });
 
     it('also returns the server time, so a client can place the open on its own clock', async () => {
@@ -137,7 +140,7 @@ describe('MCQ per-question timer', () => {
 
       await service.openQuestion('user-1', { roundId: 'round-1', challengeId: 'challenge-1' });
 
-      expect(prisma.mCQQuestionOpen.upsert).not.toHaveBeenCalled();
+      expect(prisma.mCQQuestionOpen.createMany).not.toHaveBeenCalled();
     });
 
     it('refuses a question that is not in this round', async () => {

@@ -19,6 +19,7 @@ import { hasClosed } from '../rounds/round-state';
 import { ScoringService } from '../scoring/scoring.service';
 import { gradeMcq } from '../scoring/scoring';
 import { capLateScore, isLate } from './mcq-timing';
+import { stampQuestionOpen } from './mcq-open';
 import { assertTeamAttemptsRemain } from './team-attempts';
 import type { SubmitMcqAnswerDto } from './dto/mcq-answer.dto';
 import type { OpenMcqQuestionDto } from './dto/mcq-open.dto';
@@ -57,21 +58,14 @@ export class McqService {
       return { openedAt: now, serverNow: now };
     }
 
-    const row = await this.prisma.mCQQuestionOpen.upsert({
-      where: {
-        userId_roundId_challengeId: {
-          userId,
-          roundId: dto.roundId,
-          challengeId: dto.challengeId,
-        },
-      },
-      create: { userId, roundId: dto.roundId, challengeId: dto.challengeId },
-      update: {},
-      select: { openedAt: true },
+    const openedAt = await stampQuestionOpen(this.prisma, {
+      userId,
+      roundId: dto.roundId,
+      challengeId: dto.challengeId,
     });
     // The server's own time rides along so a client can place the open on its
     // own clock without trusting that the two clocks agree.
-    return { openedAt: row.openedAt.toISOString(), serverNow: new Date().toISOString() };
+    return { openedAt: openedAt.toISOString(), serverNow: new Date().toISOString() };
   }
 
   async submitAnswer(userId: string, dto: SubmitMcqAnswerDto) {
