@@ -276,7 +276,11 @@ function McqRound({ roundId }: { roundId: string }) {
               question closes this part by itself, so this is for somebody
               leaving questions unanswered to go and do another part. */}
           <div className="mt-6 flex justify-center">
-            <FinishPart roundId={roundId} segment="MCQ" />
+            <FinishPart
+              roundId={roundId}
+              segment="MCQ"
+              unanswered={Math.max(0, challengeIds.length - answeredIds.length)}
+            />
           </div>
 
           <RoundExitLinks competitionId={round.competitionId} roundId={roundId} />
@@ -471,10 +475,14 @@ function LoadedQuestion({
     active: !answered,
   });
 
-  const { data, isLoading } = useQuery({
+  // Fetching the same question again is safe: the first serve fixes its clock.
+  // So a failed load is retried, rather than leaving the participant on a blank
+  // page with a clock running.
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['challenge', challengeId, roundId],
     queryFn: () => api<Challenge>(`/challenges/${challengeId}/in-round/${roundId}`),
-    retry: false,
+    retry: 2,
+    retryDelay: 700,
   });
 
   const submit = useMutation({
@@ -489,8 +497,16 @@ function LoadedQuestion({
     },
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
-  if (!data) return null;
+  if (isLoading) return <QuestionLoading />;
+  if (!data) {
+    return (
+      <QuestionLoadFailed
+        timed={questionSeconds !== null}
+        retrying={isFetching}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <McqQuestion
@@ -508,6 +524,46 @@ function LoadedQuestion({
       onNext={onNext}
       clockBar={<QuestionClockBar clock={clock} lateCapPercent={lateCapPercent} />}
     />
+  );
+}
+
+/// What the page shows while a question's body is on its way: a moving bar and
+/// a line of text, so a slow load reads as loading and not as a broken page.
+function QuestionLoading() {
+  return (
+    <div role="status" aria-live="polite" className="space-y-3">
+      <div className="h-1 overflow-hidden rounded-full bg-surface-3">
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-brand" />
+      </div>
+      <p className="font-mono text-[12px] text-ink-dim">Loading the question…</p>
+      <Skeleton className="h-64 w-full rounded-xl" />
+    </div>
+  );
+}
+
+/// The load failed even after retrying. Says so, and says what is true about the
+/// clock, instead of rendering nothing.
+function QuestionLoadFailed({
+  timed,
+  retrying,
+  onRetry,
+}: {
+  timed: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div role="alert" className="panel space-y-3 p-6 text-center">
+      <p className="font-display text-lg">This question did not load</p>
+      <p className="text-[13.5px] leading-relaxed text-ink-dim">
+        {timed
+          ? 'Your clock for this question is already running. Try again now.'
+          : 'Check your connection and try again.'}
+      </p>
+      <Button onClick={onRetry} loading={retrying}>
+        Try again
+      </Button>
+    </div>
   );
 }
 
