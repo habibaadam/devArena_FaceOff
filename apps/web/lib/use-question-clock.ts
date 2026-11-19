@@ -2,11 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { questionClock, type QuestionClock } from '@/lib/question-clock';
+import { openedOnThisDevice, questionClock, type QuestionClock } from '@/lib/question-clock';
 
 interface OpenResponse {
   openedAt: string;
   serverNow: string;
+}
+
+/// The clock the server sent along with the question, and when this device got it.
+export interface ServedClock {
+  openedAt: string;
+  serverNow: string;
+  receivedAt: number;
 }
 
 export type QuestionClockStatus = 'off' | 'opening' | 'running' | 'failed';
@@ -36,12 +43,16 @@ export function useQuestionClock({
   seconds,
   active,
   remote = true,
+  served,
 }: {
   roundId: string;
   challengeId: string;
   seconds: number | null;
   active: boolean;
   remote?: boolean;
+  /// What came with the question: `undefined` while it is still loading, `null`
+  /// when it arrived without a clock (the older server), else the clock itself.
+  served?: ServedClock | null;
 }): QuestionClockView {
   const [openedAtMs, setOpenedAtMs] = useState<number | null>(null);
   const [status, setStatus] = useState<QuestionClockStatus>('off');
@@ -56,6 +67,19 @@ export function useQuestionClock({
     }
     if (!remote) {
       setOpenedAtMs(Date.now());
+      setStatus('running');
+      return;
+    }
+
+    // The server stamps a question when it serves it and says so in the same
+    // reply, so there is nothing to wait for or to race: use it.
+    if (served === undefined) {
+      setStatus('opening');
+      return;
+    }
+    if (served) {
+      setOpenedAtMs(openedOnThisDevice(served.openedAt, served.serverNow, served.receivedAt));
+      setNow(Date.now());
       setStatus('running');
       return;
     }
@@ -89,7 +113,7 @@ export function useQuestionClock({
     return () => {
       cancelled = true;
     };
-  }, [timed, remote, roundId, challengeId]);
+  }, [timed, remote, roundId, challengeId, served]);
 
   useEffect(() => {
     if (status !== 'running') return;

@@ -1,4 +1,4 @@
-import { questionClock } from './question-clock';
+import { openedOnThisDevice, questionClock } from './question-clock';
 
 const OPENED = 1_000_000;
 
@@ -28,5 +28,28 @@ describe('questionClock', () => {
 
   it('is late once the allowance has passed, and the remaining time stops at zero', () => {
     expect(questionClock(OPENED, OPENED + 41_000, 40)).toEqual({ remainingMs: 0, late: true });
+  });
+});
+
+describe('openedOnThisDevice', () => {
+  it('places the server open time on this device clock, whatever the two clocks say', () => {
+    // Server says it is 10:00:05 and the question opened at 10:00:00. This device
+    // received that reply at 12:34:56 on its own clock, five seconds after the open.
+    const server = Date.parse('2026-11-21T10:00:05Z');
+    const received = Date.parse('2026-11-21T12:34:56Z');
+
+    expect(openedOnThisDevice('2026-11-21T10:00:00Z', '2026-11-21T10:00:05Z', received)).toBe(
+      received - 5000,
+    );
+    expect(server).toBeLessThan(received);
+  });
+
+  it('is not thrown off by an old reply that is shown later', () => {
+    // The offset is measured when the reply arrived, so showing the same reply a
+    // minute later still leaves the open five seconds before the arrival.
+    const received = 5_000_000;
+    expect(openedOnThisDevice('2026-11-21T10:00:00Z', '2026-11-21T10:00:05Z', received)).toBe(
+      received - 5000,
+    );
   });
 });

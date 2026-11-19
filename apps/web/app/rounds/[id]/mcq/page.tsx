@@ -275,7 +275,9 @@ function McqRound({ roundId }: { roundId: string }) {
           {/* Only one part of a round is timed at a time. Answering the last
               question closes this part by itself, so this is for somebody
               leaving questions unanswered to go and do another part. */}
-          <div className="mt-6 flex justify-center">
+          {/* Once every question is answered the part has already closed, so
+              there is nothing left to finish. */}
+          <div className={complete ? 'hidden' : 'mt-6 flex justify-center'}>
             <FinishPart
               roundId={roundId}
               segment="MCQ"
@@ -466,23 +468,34 @@ function LoadedQuestion({
 }) {
   const queryClient = useQueryClient();
 
-  // Started when the question is on screen, not when its body was prefetched,
-  // and stopped once it is answered.
+  // Fetching the same question again is safe: the first serve fixes its clock.
+  // So a failed load is retried, rather than leaving the participant on a blank
+  // page with a clock running.
+  const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useQuery({
+    queryKey: ['challenge', challengeId, roundId],
+    queryFn: () => api<Challenge>(`/challenges/${challengeId}/in-round/${roundId}`),
+    retry: 2,
+    retryDelay: 700,
+  });
+
+  // The server stamps the question when it serves it and sends that time with
+  // it, so the clock needs no second request. Measured from when this reply
+  // arrived, so showing cached data again cannot skew it.
+  const served = useMemo(
+    () =>
+      data === undefined
+        ? undefined
+        : data.clock
+          ? { ...data.clock, receivedAt: dataUpdatedAt }
+          : null,
+    [data, dataUpdatedAt],
+  );
   const clock = useQuestionClock({
     roundId,
     challengeId,
     seconds: questionSeconds,
     active: !answered,
-  });
-
-  // Fetching the same question again is safe: the first serve fixes its clock.
-  // So a failed load is retried, rather than leaving the participant on a blank
-  // page with a clock running.
-  const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['challenge', challengeId, roundId],
-    queryFn: () => api<Challenge>(`/challenges/${challengeId}/in-round/${roundId}`),
-    retry: 2,
-    retryDelay: 700,
+    served,
   });
 
   const submit = useMutation({
