@@ -1006,8 +1006,14 @@
   white-space: nowrap;
   /* The track travels half its width per cycle, so this is the only number
      that sets the speed. Slow enough to read as a ticker, not a banner. */
-  animation: band-slide var(--band-speed, 38s) linear infinite;
+  animation: band-slide var(--band-speed, 24s) linear infinite;
   will-change: transform;
+}
+
+/* The same distance covered in the same time looks slower on a narrow screen,
+   because less of the strip is in view. A shorter cycle keeps the pace. */
+@media (max-width: 640px) {
+  .band-track { animation-duration: 16s; }
 }
 
 @keyframes band-slide {
