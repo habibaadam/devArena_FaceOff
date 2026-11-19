@@ -1,19 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { CompetitionRulesDialog } from '@/components/competition-rules-dialog';
 import { cn } from '@/lib/cn';
 import type { CompetitionListItem } from '@/lib/types';
 
 const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-
-/// For words printed straight onto the cover, where the photograph underneath
-/// is whatever the organizer uploaded and may be light exactly where the text
-/// falls. Applied per element rather than to the overlay: inherited, it also
-/// landed behind the buttons, and a dark shadow under near-black text on an
-/// orange fill reads as a smudge.
 
 /// Counts down to a moment, or returns null when there is nothing to count to.
 ///
@@ -109,21 +103,22 @@ function stance(competition: CompetitionListItem, joined: boolean) {
 
 /// The competition, at the top of the dashboard.
 ///
-/// A full-bleed cover with the words on the photograph and the detail beneath
-/// it. The scrim is bottom-weighted rather than drawn in from one side: cover
-/// art is usually a composition, and a side scrim deletes half of whatever it
-/// was. Darkening only the strip the text sits on leaves the picture intact.
+/// A cover with the words under it rather than on it, in one rounded panel. The
+/// cover is whatever the organizer uploaded, so nothing is laid over it:
+/// contrast is a property of the surface the words sit on, and the artwork is
+/// never darkened to make them legible.
 ///
 /// Works without a cover, without a description and without dates, because
 /// that is what a competition looks like for most of its life.
 export function CompetitionHero({
   competition,
   joined = false,
-}: {
+}: Readonly<{
   competition: CompetitionListItem;
   joined?: boolean;
-}) {
+}>) {
   const [rulesOpen, setRulesOpen] = useState(false);
+  const titleId = useId();
   const here = stance(competition, joined);
   const countdown = useCountdownTo(here.countdownTo);
 
@@ -141,8 +136,8 @@ export function CompetitionHero({
   ].filter(Boolean) as string[];
 
   return (
-    <section className="mb-6">
-      <div className="relative overflow-hidden border border-line bg-surface-2">
+    <section aria-labelledby={titleId} className="mb-10">
+      <div className="feature-card">
         {competition.coverUrl ? (
           /* The cover is an organizer-supplied URL, not a bundled asset, so
              next/image would need every possible host allow-listed at build
@@ -160,125 +155,118 @@ export function CompetitionHero({
             decoding="async"
             /* Two viewports, two opposite problems, so two behaviours.
                On a phone the box is near-square and a wide cover lost about
-               46% of its WIDTH to object-cover — the subject itself. Intrinsic
-               height there costs nothing: a 2.39:1 cover is only ~163px tall
-               at 390px wide. From sm up the box is far wider than it is tall,
-               so a capped height crops the top and bottom instead, which a
-               landscape cover survives — and it keeps the band from running to
-               ~460px on a desktop. Centred, with no per-image magic number. */
-            className="block h-auto w-full object-cover object-center sm:h-[300px] lg:h-[340px]"
+               46% of its WIDTH to object-cover, which is the subject itself.
+               Intrinsic height there costs nothing: a 2.39:1 cover is only
+               ~163px tall at 390px wide. From sm up the box is far wider than
+               it is tall, so a capped height crops the top and bottom instead,
+               which a landscape cover survives, and it keeps the band from
+               running to ~460px on a desktop. Centred, with no per-image magic
+               number. */
+            className="block h-auto w-full object-cover object-center sm:h-[260px] lg:h-[300px]"
           />
         ) : (
-          // No artwork yet. The brand's own geometry rather than a grey box, so
-          // a competition looks deliberate from the day it is created.
+          // No artwork yet. Soft light and a dot grid in the brand's colour
+          // rather than a grey box, so a competition looks deliberate from the
+          // day it is created.
           <div
             aria-hidden
-            className="aspect-[1122/470] w-full bg-surface-2 sm:aspect-auto sm:h-[300px] lg:h-[340px]"
-            style={{
-              backgroundImage:
-                'linear-gradient(115deg, var(--color-brand-deep) 0%, var(--color-surface-2) 46%, var(--color-surface-2) 54%, color-mix(in srgb, var(--color-live) 30%, var(--color-surface-2)) 100%)',
-            }}
+            className="cover-placeholder aspect-[1122/470] w-full sm:aspect-auto sm:h-[260px] lg:h-[300px]"
           />
         )}
 
-        {/* Under the picture, not on it. Contrast is then a property of the
-            surface rather than something a gradient has to rescue — and the
-            artwork is never darkened to make the words legible. */}
-        <div className="border-t border-line bg-surface-1 p-5 sm:p-7">
-          <p
-            className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em]"
-          >
-            {here.hot && (
-              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-live-soft" />
-            )}
-            <span className={here.hot ? 'text-live' : 'text-ink-faint'}>{here.label}</span>
-          </p>
-
-          <h2
-            className="mt-2 max-w-[20ch] font-display text-[clamp(1.35rem,3vw,2.1rem)] leading-[1.02] font-black tracking-[-0.025em] text-balance uppercase"
-          >
-            {lead && <>{lead} </>}
-            <span className="text-live">{tail}</span>
-          </h2>
-
-          {competition.description && (
-            <p
-              className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-ink-dim"
-              >
-              {competition.description}
+        {/* Under the picture, not on it. */}
+        <div className="grid items-end gap-x-8 gap-y-6 border-t border-line p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-ink-dim uppercase">
+              {here.hot && (
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-brand-bright" />
+              )}
+              {here.label}
             </p>
-          )}
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
-            <div className="flex flex-wrap gap-2">
+            <h2
+              id={titleId}
+              className="mt-3 max-w-[20ch] font-display text-[clamp(1.7rem,3.6vw,2.7rem)] leading-[1.02] font-extrabold tracking-[-0.04em] text-balance"
+            >
+              {lead && <>{lead} </>}
+              <span className="text-live">{tail}</span>
+            </h2>
+
+            {competition.description && (
+              <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-ink-dim">
+                {competition.description}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-wrap gap-2">
               {facts.map((fact, i) => (
                 <span
                   key={fact}
                   className={cn(
-                    'inline-flex items-center border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.13em]',
+                    'inline-flex items-center rounded-full border px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] uppercase',
                     i === 0 && here.hot
-                      ? 'border-live/45 bg-live/10 text-live'
-                      : 'border-line bg-surface-2 text-ink-dim',
+                      ? 'border-brand-bright bg-brand/10 text-brand-bright'
+                      : 'border-line-bright text-ink-dim',
                   )}
                 >
                   {fact}
                 </span>
               ))}
             </div>
+          </div>
 
-            <div className="flex flex-wrap gap-2.5 sm:ml-auto">
-              {here.cta && (
-                <Link
-                  href={`/competitions/${competition.id}`}
-                  className="inline-flex items-center gap-2 border border-live bg-live px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-white transition-opacity hover:opacity-90"
-                >
-                  {here.cta}
-                  <ArrowRight aria-hidden size={14} strokeWidth={2.5} />
-                </Link>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setRulesOpen(true)}
-                className="inline-flex items-center border border-line bg-surface-2 px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] uppercase text-ink transition-colors hover:bg-surface-3"
+          <div className="flex flex-wrap gap-3 lg:justify-end">
+            {here.cta && (
+              <Link
+                href={`/competitions/${competition.id}`}
+                className="inline-flex h-12 items-center gap-2.5 rounded-full border border-brand bg-brand px-6 text-[15px] font-semibold text-white transition-[transform,background-color,border-color] duration-300 hover:border-brand-bright hover:bg-brand-bright active:translate-y-px active:scale-[0.98]"
               >
-                Read the rules
-              </button>
+                {here.cta}
+                <ArrowRight aria-hidden size={16} strokeWidth={2} />
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="inline-flex h-12 items-center rounded-full border border-line-bright px-6 text-[15px] font-semibold text-ink transition-[transform,border-color] duration-300 hover:border-brand-bright active:translate-y-px active:scale-[0.98]"
+            >
+              Read the rules
+            </button>
+          </div>
+        </div>
+
+        {countdown && !countdown.done && here.countdownLabel && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-5 py-4 sm:px-8">
+            <span className="font-mono text-[11px] tracking-[0.18em] text-ink-faint uppercase">
+              {here.countdownLabel}
+            </span>
+
+            <div className="flex" role="timer" aria-label={here.countdownLabel}>
+              {(
+                [
+                  [countdown.days, 'D'],
+                  [countdown.hours, 'H'],
+                  [countdown.minutes, 'M'],
+                  [countdown.seconds, 'S'],
+                ] as const
+              ).map(([value, unit], i) => (
+                <span
+                  key={unit}
+                  className={cn('min-w-16 px-4', i === 0 ? 'pl-0' : 'border-l border-line')}
+                >
+                  <b className="block font-mono text-[28px] leading-none font-medium tracking-[-0.05em] tabular-nums">
+                    {String(value).padStart(2, '0')}
+                  </b>
+                  <span className="font-mono text-[10px] tracking-[0.16em] text-ink-faint">
+                    {unit}
+                  </span>
+                </span>
+              ))}
             </div>
           </div>
-        </div>
+        )}
       </div>
-
-      {countdown && !countdown.done && here.countdownLabel && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border border-t-0 border-line bg-surface-1 px-5 py-3">
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-faint">
-            {here.countdownLabel}
-          </span>
-
-          <div className="flex gap-1.5">
-            {(
-              [
-                [countdown.days, 'D'],
-                [countdown.hours, 'H'],
-                [countdown.minutes, 'M'],
-                [countdown.seconds, 'S'],
-              ] as const
-            ).map(([value, unit]) => (
-              <span
-                key={unit}
-                className="min-w-[56px] border border-line bg-surface-2 px-1 py-1.5 text-center"
-              >
-                <b className="block font-display text-[22px] leading-none font-black tabular-nums">
-                  {String(value).padStart(2, '0')}
-                </b>
-                <span className="mt-0.5 block font-mono text-[9px] tracking-[0.16em] text-ink-faint">
-                  {unit}
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
 
       <CompetitionRulesDialog
         competition={competition}

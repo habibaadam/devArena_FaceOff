@@ -3,7 +3,14 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Trophy, Users, Wrench } from 'lucide-react';
+import { LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import {
+  DashboardIcon,
+  TeamIcon,
+  TrophyIcon,
+  WrenchIcon,
+  type NavIcon,
+} from '@/components/nav-icons';
 import { Monogram } from '@/components/brand-mark';
 import { NotificationBell } from '@/components/notification-bell';
 import { Avatar } from '@/components/ui/avatar';
@@ -12,8 +19,8 @@ import { useCurrentUser, useLogout, useMyTeams, useProfile } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 
 const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
-  { href: '/competitions', label: 'Competitions', icon: Trophy },
+  { href: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
+  { href: '/competitions', label: 'Competitions', icon: TrophyIcon },
 ];
 
 /// Survives reloads so the choice is made once, not every visit.
@@ -77,13 +84,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
             // findable; the phone bar does not.
             label: 'My team',
             longLabel: myTeam.name,
-            icon: Users,
+            icon: TeamIcon,
           },
         ]
       : []),
-    ...(isStaff ? [{ href: '/admin', label: 'Organizer', icon: Wrench }] : []),
-    ...(isSuperAdmin ? [{ href: '/admin/system', label: 'System', icon: Wrench }] : []),
-  ] as { href: string; label: string; longLabel?: string; icon: typeof Users }[];
+    ...(isStaff ? [{ href: '/admin', label: 'Organizer', icon: WrenchIcon }] : []),
+    ...(isSuperAdmin ? [{ href: '/admin/system', label: 'System', icon: WrenchIcon }] : []),
+  ] as { href: string; label: string; longLabel?: string; icon: NavIcon }[];
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const signOut = () => logout.mutate(undefined, { onSettled: () => router.push('/login') });

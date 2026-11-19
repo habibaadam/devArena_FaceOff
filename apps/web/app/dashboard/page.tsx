@@ -18,6 +18,9 @@ import { FaceOffRule } from '@/components/brand-mark'
 import { Section } from '@/components/ui/section'
 import { useCompetition, useCompetitions, useMyStats, useMyTeams } from '@/lib/hooks'
 import { useRoundProgress } from '@/components/round-progress'
+import { NextStep } from '@/components/dashboard-next-step'
+import { PerformanceStats } from '@/components/dashboard-performance'
+import { ordinal } from '@/lib/ordinal'
 import { Trophy } from 'lucide-react'
 import type { CompetitionListItem } from '@/lib/types'
 
@@ -196,19 +199,7 @@ function DashboardContent() {
         {
             label: 'Best placing',
             value: stats?.bestPlacing
-                ? `${stats.bestPlacing.rank}${
-                      ['st', 'nd', 'rd'][
-                          stats.bestPlacing.rank % 10 === 1 && stats.bestPlacing.rank % 100 !== 11
-                              ? 0
-                              : stats.bestPlacing.rank % 10 === 2 &&
-                                  stats.bestPlacing.rank % 100 !== 12
-                                ? 1
-                                : stats.bestPlacing.rank % 10 === 3 &&
-                                    stats.bestPlacing.rank % 100 !== 13
-                                  ? 2
-                                  : 3
-                      ] ?? 'th'
-                  } of ${stats.bestPlacing.outOf}`
+                ? `${ordinal(stats.bestPlacing.rank)} of ${stats.bestPlacing.outOf}`
                 : '-',
             detail: stats?.bestPlacing?.competitionName,
         },
@@ -255,59 +246,27 @@ function DashboardContent() {
                 merely taking registrations. */}
             {!isLoading && heroCompetition && <CompetitionHero competition={heroCompetition} />}
 
-            <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
-                <div className="mb-5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-faint">
-                        Your performance
-                    </p>
-                    <h2 className="mt-1 text-lg font-semibold">Your Progress</h2>
-                    <section className="mb-6 rounded-xl border border-line bg-surface-1 p-5 sm:p-6">
-                        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-faint">
-                            Your next step
-                        </p>
+            {/* One thing to do, then the record behind it. These used to be one
+                section with the next step nested inside its header. */}
+            <NextStep
+                title={nextAction.title}
+                description={nextAction.description}
+                href={nextAction.href}
+                label={nextAction.label}
+                secondary={
+                    liveCompetition && nextAction.href !== `/competitions/${liveCompetition.id}`
+                        ? { href: `/competitions/${liveCompetition.id}`, label: 'View competition' }
+                        : null
+                }
+                progress={
+                    liveCompetition && liveDetails?.joined && liveRound && !roundProgress.loading
+                        ? { attempted: roundProgress.attempted, total: roundProgress.total }
+                        : null
+                }
+                live={Boolean(liveCompetition && liveDetails?.joined && liveRound)}
+            />
 
-                        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <h2 className="text-lg font-semibold">{nextAction.title}</h2>
-                                <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink-dim">
-                                    {nextAction.description}
-                                </p>
-                            </div>
-
-                            <a
-                                href={nextAction.href}
-                                className="inline-flex shrink-0 items-center justify-center rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:opacity-90"
-                            >
-                                {nextAction.label}
-                            </a>
-                        </div>
-                    </section>
-                    <p className="mt-1 text-sm text-ink-dim">
-                        Your achievements across all competitions.
-                    </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                    {progressItems.map((item) => (
-                        <div
-                            key={item.label}
-                            className="rounded-lg border border-line bg-surface-2 p-4"
-                        >
-                            <p className="text-xs leading-relaxed text-ink-dim">{item.label}</p>
-
-                            <p className="mt-2 text-2xl font-semibold tracking-tight">
-                                {statsLoading ? '-' : (item.value ?? 0)}
-                            </p>
-
-                            {item.detail && (
-                                <p className="mt-1 truncate text-xs text-ink-faint">
-                                    {item.detail}
-                                </p>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            </section>
+            <PerformanceStats items={progressItems} loading={statsLoading} />
 
             {isLoading ? (
                 <SkeletonRows rows={3} />

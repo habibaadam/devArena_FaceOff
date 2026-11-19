@@ -984,20 +984,52 @@
    the way a bevel would, and the shadow is wide and low so it lifts without a
    glow. Elevation is the reason for the container, so it is the one boxed
    thing in the hero. */
-.glass-panel {
+.glass-panel,
+.feature-card {
   border-radius: 1.75rem;
   border: 1px solid var(--color-line-bright);
   background: linear-gradient(180deg, var(--color-surface-2), var(--color-surface-1));
-  padding: clamp(1.25rem, 2.4vw, 2rem);
   box-shadow:
     0 30px 60px -30px rgb(0 0 0 / 0.55),
     inset 0 1px 0 rgb(255 255 255 / 0.07);
 }
 
-[data-theme='light'] .glass-panel {
+.glass-panel {
+  padding: clamp(1.25rem, 2.4vw, 2rem);
+}
+
+/* The featured competition's container: the same raised look, but with no
+   padding of its own, because its cover runs to the edges. Clipped so the
+   cover takes the rounded corners. */
+.feature-card {
+  overflow: hidden;
+}
+
+[data-theme='light'] .glass-panel,
+[data-theme='light'] .feature-card {
   box-shadow:
     0 30px 60px -34px rgb(16 32 30 / 0.22),
     inset 0 1px 0 rgb(255 255 255 / 0.9);
+}
+
+/* The cover a competition has before an organizer uploads one: soft brand
+   light from two corners and a faint dot grid that fades out to the right. */
+.cover-placeholder {
+  position: relative;
+  background:
+    radial-gradient(70% 130% at 10% 0%, color-mix(in srgb, var(--color-brand) 16%, transparent), transparent 62%),
+    radial-gradient(55% 110% at 95% 100%, color-mix(in srgb, var(--color-brand) 12%, transparent), transparent 64%),
+    linear-gradient(180deg, var(--color-surface-2), var(--color-surface-1));
+}
+
+.cover-placeholder::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--color-line-bright) 1px, transparent 1.3px);
+  background-size: 22px 22px;
+  opacity: 0.7;
+  mask-image: linear-gradient(90deg, #000 10%, transparent 85%);
 }
 
 .band-track {
