@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 
 interface OpenKey {
@@ -10,20 +11,23 @@ interface OpenKey {
 ///
 /// Serving the question and the clock sync both stamp it, and the page fires
 /// them together. An upsert is a read then a write, so one of two concurrent
-/// callers lost with a unique-constraint error (P2002): either the question
-/// failed to load or the clock sync had to be retried. An insert that skips
-/// duplicates is one statement and cannot fail that way. Whoever gets there
-/// first wins, and both callers read the same stored time.
+/// callers lost with a unique-constraint error (P2002). This is one statement:
+/// the insert, and on a conflict an update that changes nothing, returning the
+/// stored time either way. It cannot fail that way, and it is a single round
+/// trip on the path every question is served through.
 export async function stampQuestionOpen(
-  prisma: Pick<PrismaService, 'mCQQuestionOpen'>,
+  prisma: Pick<PrismaService, '$queryRaw'>,
   key: OpenKey,
 ): Promise<Date> {
-  await prisma.mCQQuestionOpen.createMany({ data: [key], skipDuplicates: true });
+  const rows = await prisma.$queryRaw<{ openedAt: Date }[]>(Prisma.sql`
+    INSERT INTO "mcq_question_opens" ("id", "userId", "roundId", "challengeId")
+    VALUES (gen_random_uuid(), ${key.userId}::uuid, ${key.roundId}::uuid, ${key.challengeId}::uuid)
+    ON CONFLICT ("userId", "roundId", "challengeId")
+    DO UPDATE SET "openedAt" = "mcq_question_opens"."openedAt"
+    RETURNING "openedAt"
+  `);
 
-  const row = await prisma.mCQQuestionOpen.findUnique({
-    where: { userId_roundId_challengeId: key },
-    select: { openedAt: true },
-  });
+  const row = rows[0];
   if (!row) throw new Error('The question open time is missing after it was stamped');
   return row.openedAt;
 }
