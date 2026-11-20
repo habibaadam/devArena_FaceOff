@@ -8,6 +8,7 @@ import { WorkspaceFrame, type WorkspaceChrome } from '@/components/round/workspa
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { protectedProps } from '@/components/round/protected-text';
+import { reflowProse } from '@/lib/reflow-prose';
 import { categoryLabel } from '@/lib/taxonomy';
 import { useEditorInsert } from '@/lib/use-editor-insert';
 import type { Challenge, Language } from '@/lib/types';
@@ -100,7 +101,7 @@ function CaseFile({
           Reported
         </p>
         <p className="mt-1.5 text-[15px] leading-7 whitespace-pre-wrap text-ink-dim">
-          {bug.bugReport}
+          {reflowProse(bug.bugReport)}
         </p>
       </div>
 

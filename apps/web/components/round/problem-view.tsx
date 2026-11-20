@@ -8,6 +8,7 @@ import { WorkspaceFrame, type WorkspaceChrome } from '@/components/round/workspa
 import { describeError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { protectedProps } from '@/components/round/protected-text';
+import { reflowProse, tidyGrammar } from '@/lib/reflow-prose';
 import { categoryLabel } from '@/lib/taxonomy';
 import { useEditorInsert } from '@/lib/use-editor-insert';
 import type { Challenge, Language } from '@/lib/types';
@@ -76,7 +77,7 @@ function Brief({
           contract below reads as a separate kind of thing rather than more
           prose. */}
       <p className="mt-5 max-w-[68ch] border-l-2 border-brand pl-3.5 text-[15px] leading-7 whitespace-pre-wrap text-ink-dim">
-        {coding.statement}
+        {reflowProse(coding.statement)}
       </p>
 
       {/* Input and output format are LITERAL GRAMMARS, not narrative.
@@ -99,7 +100,7 @@ function Brief({
             </h3>
             <div className="mt-2 overflow-x-auto rounded-xl border border-line bg-surface-1 p-3.5">
               <pre className="font-mono text-[12.5px] leading-6 text-ink-dim">
-                <code>{value.trim()}</code>
+                <code>{tidyGrammar(value)}</code>
               </pre>
             </div>
           </div>
@@ -114,7 +115,7 @@ function Brief({
             Constraints
           </h3>
           <p className="mt-2 max-w-[68ch] text-[14px] leading-6 whitespace-pre-wrap text-ink-dim">
-            {coding.constraints.trim()}
+            {reflowProse(coding.constraints.trim())}
           </p>
         </div>
       )}
