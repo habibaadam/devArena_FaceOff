@@ -44,6 +44,12 @@ export function useIntegrityGuard({
   const simulation = useRef(simulate);
   simulation.current = simulate;
 
+  // The count belongs to the round, not to whether the guard is switched on. The
+  // preview turns it off between parts, and the first absence should stay free.
+  useEffect(() => {
+    simulatedCount.current = 0;
+  }, [roundId]);
+
   const flush = useCallback(async () => {
     if (sending.current || queue.current.length === 0) return;
     if (simulation.current) {
@@ -79,7 +85,6 @@ export function useIntegrityGuard({
   useEffect(() => {
     if (!enabled) return;
     state.current = GUARD_START;
-    simulatedCount.current = 0;
     const key = `integrity-hidden:${roundId}`;
 
     // The hidden time is kept across page loads, so leaving by going to another
