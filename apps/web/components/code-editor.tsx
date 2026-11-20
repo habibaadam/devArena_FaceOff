@@ -1,10 +1,11 @@
 'use client';
 
-import CodeMirror from '@uiw/react-codemirror';
+import CodeMirror, { type EditorView } from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { tokyoNight } from '@uiw/codemirror-theme-tokyo-night';
 import { useMemo } from 'react';
+import { cn } from '@/lib/cn';
 import type { Language } from '@/lib/types';
 
 export function CodeEditor({
@@ -12,12 +13,19 @@ export function CodeEditor({
   language,
   onChange,
   readOnly,
-}: {
+  fill = false,
+  onReady,
+}: Readonly<{
   value: string;
   language: Language;
   onChange: (next: string) => void;
   readOnly?: boolean;
-}) {
+  /// Fill the parent's height instead of using the fixed cap. The workspace
+  /// gives the editor a row of its own, so it takes whatever that row is.
+  fill?: boolean;
+  /// Hands the editor view to something that needs to type into it.
+  onReady?: (view: EditorView) => void;
+}>) {
   const extensions = useMemo(
     () => [language === 'PYTHON' ? python() : javascript()],
     [language],
@@ -35,7 +43,12 @@ export function CodeEditor({
     //
     // `dvh` rather than `vh` because mobile browser chrome shows and hides as
     // you scroll, and `vh` would leave the editor overlapping the address bar.
-    <div className="overflow-hidden rounded-xl border border-line">
+    <div
+      className={cn(
+        'overflow-hidden rounded-xl border border-line',
+        fill && 'editor-fill h-full min-h-0',
+      )}
+    >
       <CodeMirror
         value={value}
         height="100%"
@@ -60,6 +73,7 @@ export function CodeEditor({
         // writes into a contenteditable, so these are set on that element
         // directly rather than passed as props.
         onCreateEditor={(view) => {
+          onReady?.(view);
           view.contentDOM.setAttribute('autocapitalize', 'none');
           view.contentDOM.setAttribute('autocorrect', 'off');
           view.contentDOM.setAttribute('spellcheck', 'false');
