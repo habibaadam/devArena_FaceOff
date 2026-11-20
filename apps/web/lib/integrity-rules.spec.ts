@@ -2,6 +2,7 @@ import {
   GUARD_START,
   integrityBody,
   integrityText,
+  leavingIsWatched,
   newEventId,
   startTerms,
   nextAwayEvent,
@@ -182,5 +183,21 @@ describe('newEventId', () => {
   it('still returns distinct ids with no crypto at all', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newEventId(undefined)));
     expect(ids.size).toBe(50);
+  });
+});
+
+describe('leavingIsWatched', () => {
+  it('never watches the round hub or a start screen, where nothing has begun', () => {
+    expect(leavingIsWatched({ inWorkspace: false, timed: true, partRunning: true })).toBe(false);
+    expect(leavingIsWatched({ inWorkspace: false, timed: false, partRunning: false })).toBe(false);
+  });
+
+  it('watches an untimed round once a workspace is open, as there is no clock to wait for', () => {
+    expect(leavingIsWatched({ inWorkspace: true, timed: false, partRunning: false })).toBe(true);
+  });
+
+  it('watches a timed round only while one of its parts is running', () => {
+    expect(leavingIsWatched({ inWorkspace: true, timed: true, partRunning: false })).toBe(false);
+    expect(leavingIsWatched({ inWorkspace: true, timed: true, partRunning: true })).toBe(true);
   });
 });

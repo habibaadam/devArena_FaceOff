@@ -15,6 +15,7 @@ import { useAutoSubmit } from '@/lib/use-round-clock';
 import { IntegrityWarning } from '@/components/round/integrity-warning';
 import { useIntegrityGuard } from '@/lib/use-integrity-guard';
 import { summarizeRun } from '@/lib/workspace-state';
+import { leavingIsWatched } from '@/lib/integrity-rules';
 import { RoundRules } from '@/components/round-rules';
 import { McqQuestion } from '@/components/round/mcq-question';
 import { QuestionClockBar } from '@/components/round/question-clock-bar';
@@ -523,9 +524,22 @@ function RoundPreviewBody({ roundId }: { roundId: string }) {
   // The same detection and the same warning a participant gets, counted in this
   // page and sent nowhere. Without it an organizer could never see the rule they
   // set, and the first person to meet it would be a competitor.
+  //
+  // Watched only where a participant is: inside a workspace, and on a timed round
+  // only while a part is running. The hub and the start screens are not, or
+  // glancing at the question count from another window would raise a warning.
+  const timedRound = (['MCQ', 'CODING', 'DEBUGGING'] as const).some((kind) =>
+    Boolean(clocks.durationOf(kind)),
+  );
   const integrity = useIntegrityGuard({
     roundId,
-    enabled: data?.integrityPenaltyPercent != null,
+    enabled:
+      data?.integrityPenaltyPercent != null &&
+      leavingIsWatched({
+        inWorkspace: view !== null,
+        timed: timedRound,
+        partRunning: clocks.running !== null,
+      }),
     simulate: {
       free: data?.integrityFreeWarnings ?? 1,
       percent: data?.integrityPenaltyPercent ?? 0,
