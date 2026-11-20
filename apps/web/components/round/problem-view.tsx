@@ -3,20 +3,170 @@
 import { AnimatePresence } from 'framer-motion';
 import type { ReactNode } from 'react';
 import { CodeEditor } from '@/components/code-editor';
-import { Button } from '@/components/ui/button';
+import { LanguageSwitch } from '@/components/round/language-switch';
+import { WorkspaceFrame, type WorkspaceChrome } from '@/components/round/workspace-frame';
 import { describeError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { protectedProps } from '@/components/round/protected-text';
-import { LANGUAGE_LABELS } from '@/lib/taxonomy';
+import { categoryLabel } from '@/lib/taxonomy';
+import { useEditorInsert } from '@/lib/use-editor-insert';
 import type { Challenge, Language } from '@/lib/types';
 
-/// One coding problem: statement on the left, editor on the right.
+const STAGES = ['Brief', 'Build', 'Run', 'Submit'];
+
+/// Where you are in the problem. Dots on a phone, where the bar has no room for
+/// words, and the names from a container width of 56rem.
+function StageSteps({ index }: Readonly<{ index: number }>) {
+  return (
+    <ol className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tracking-[0.1em] uppercase">
+      {STAGES.map((stage, i) => (
+        <li
+          key={stage}
+          aria-current={i === index ? 'step' : undefined}
+          className={cn(
+            'flex items-center gap-1.5',
+            i < index && 'text-brand-bright',
+            i === index && 'text-ink',
+            i > index && 'text-ink-faint',
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              'size-1.5 rounded-full @4xl:hidden',
+              i <= index ? 'bg-brand-bright' : 'bg-line-bright',
+            )}
+          />
+          <span className={cn('@max-4xl:sr-only')}>{stage}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/// The brief itself: statement, the two literal grammars, constraints, and the
+/// worked examples. It scrolls as part of its pane and holds no scroll areas of
+/// its own, apart from a code block moving sideways inside itself.
+function Brief({
+  challenge,
+  protectText,
+}: Readonly<{ challenge: Challenge; protectText: boolean }>) {
+  const coding = challenge.codingChallenge;
+  if (!coding) return null;
+
+  return (
+    <div
+      className={cn('min-w-0', protectText && 'select-none')}
+      {...protectedProps(protectText)}
+    >
+      <div className="flex flex-wrap gap-2">
+        <span className="rounded-full border border-brand-bright bg-brand/10 px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-brand-bright uppercase">
+          {categoryLabel(challenge.category)}
+        </span>
+        <span className="rounded-full border border-line-bright px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-ink-dim uppercase">
+          {challenge.points} pts
+        </span>
+      </div>
+
+      <h2 className="mt-4 text-[clamp(1.4rem,5vw,1.9rem)] leading-tight">{challenge.title}</h2>
+
+      {/* leading-7 rather than leading-relaxed. A statement is mostly short
+          numbered rules, and loose leading makes each rule float as its own
+          island instead of reading as a list. A rule down the brief, so the
+          contract below reads as a separate kind of thing rather than more
+          prose. */}
+      <p className="mt-5 max-w-[68ch] border-l-2 border-brand pl-3.5 text-[15px] leading-7 whitespace-pre-wrap text-ink-dim">
+        {coding.statement}
+      </p>
+
+      {/* Input and output format are LITERAL GRAMMARS, not narrative.
+
+          `key|customer|amountCents` and `LEDGER <count> <total>` are the exact
+          shape the judge compares against: the pipe, the token names and the
+          spacing are the contract. Set in the body sans-serif at prose leading, a
+          pipe reads as a typographic artifact and `<key>` reads as markup. So
+          they are mono, bordered and tight, like the sample tests below, and a
+          long line scrolls sideways inside its own box instead of wrapping
+          mid-token. */}
+      {([
+        ['Input format', coding.inputFormat],
+        ['Output format', coding.outputFormat],
+      ] as const).map(([heading, value]) =>
+        value ? (
+          <div key={heading} className="mt-6">
+            <h3 className="font-mono text-[11px] tracking-[0.16em] text-ink-faint uppercase">
+              {heading}
+            </h3>
+            <div className="mt-2 overflow-x-auto rounded-xl border border-line bg-surface-1 p-3.5">
+              <pre className="font-mono text-[12.5px] leading-6 text-ink-dim">
+                <code>{value.trim()}</code>
+              </pre>
+            </div>
+          </div>
+        ) : null,
+      )}
+
+      {/* Constraints stay prose. They are statements about bounds rather than a
+          template to reproduce, and they are usually one line. */}
+      {coding.constraints && (
+        <div className="mt-6">
+          <h3 className="font-mono text-[11px] tracking-[0.16em] text-ink-faint uppercase">
+            Constraints
+          </h3>
+          <p className="mt-2 max-w-[68ch] text-[14px] leading-6 whitespace-pre-wrap text-ink-dim">
+            {coding.constraints.trim()}
+          </p>
+        </div>
+      )}
+
+      {/* The contract: what arrives and what to print, side by side, because
+          getting the output shape wrong is the commonest way to fail a scenario
+          question and the two are meant to be compared. */}
+      {coding.testCases.length > 0 && (
+        <div className="mt-6">
+          <h3 className="font-mono text-[11px] tracking-[0.16em] text-ink-faint uppercase">
+            The contract
+          </h3>
+          <div className="mt-2 overflow-hidden rounded-xl border border-line bg-surface-1">
+            {coding.testCases.map((tc, index) => (
+              <div
+                key={tc.id}
+                className={cn('grid min-[420px]:grid-cols-2', index > 0 && 'border-t border-line')}
+              >
+                <div className="min-w-0 border-b border-line p-3.5 min-[420px]:border-r min-[420px]:border-b-0">
+                  <p className="font-mono text-[10px] tracking-[0.13em] text-ink-faint uppercase">
+                    You receive
+                  </p>
+                  <pre className="mt-1.5 overflow-x-auto font-mono text-[12px] leading-6 whitespace-pre text-ink-dim">
+                    <code>{tc.stdin}</code>
+                  </pre>
+                </div>
+                <div className="min-w-0 p-3.5">
+                  <p className="font-mono text-[10px] tracking-[0.13em] text-brand-bright uppercase">
+                    You print
+                  </p>
+                  <pre className="mt-1.5 overflow-x-auto font-mono text-[12px] leading-6 whitespace-pre text-ink-dim">
+                    <code>{tc.expectedOutput}</code>
+                  </pre>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-[13px] text-ink-faint">Hidden tests also run against your submission.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/// One coding problem in the workspace: the brief, the editor, and where the
+/// results land.
 ///
 /// Presentation only. It fetches nothing, submits nothing and knows nothing
-/// about submissions — which is what lets the organizer preview render the
+/// about submissions, which is what lets the organizer preview render the
 /// identical screen a participant gets. Verdicts arrive through the `verdict`
-/// slot, so a real polled submission and a preview's dry-run result both land
-/// in the same place without this component learning the difference.
+/// slot, so a real polled submission and a preview's dry-run result land in the
+/// same place without this component learning the difference.
 export function ProblemView({
   challenge,
   languages,
@@ -36,7 +186,10 @@ export function ProblemView({
   progress,
   timeLabel,
   protectText = false,
-}: {
+  frame,
+  runSummary = null,
+  resultsVersion,
+}: Readonly<{
   challenge: Challenge;
   languages: Language[];
   language: Language;
@@ -54,243 +207,94 @@ export function ProblemView({
   verdict?: ReactNode;
   /// "Submit" when playing, "Submit fix" on a debugging round.
   submitLabel?: string;
-  /// Rendered above the editor. The preview uses it to say nothing is recorded.
+  /// Always in view, under the top bar. The preview uses it to say nothing is
+  /// recorded.
   notice?: ReactNode;
-  /// Drives the stage strip. Derived by the caller, because only the caller
-  /// knows whether a run or a submission has happened: the verdict arrives here
-  /// as an opaque node and cannot be inspected.
+  /// Drives the stage dots. Derived by the caller, because only the caller knows
+  /// whether a run or a submission has happened: the verdict arrives here as an
+  /// opaque node and cannot be inspected.
   progress?: { ran: boolean; submitted: boolean };
   /// Formatted time remaining, or null on an untimed round.
   timeLabel?: string | null;
   /// True on a round that checks for leaving the page: the problem text cannot be
   /// selected or copied.
   protectText?: boolean;
-}) {
-  const coding = challenge.codingChallenge;
-  if (!coding) return null;
+  /// The round's own header and what surrounds the problem. Absent in the
+  /// organizer preview, which sits in a page of its own.
+  frame?: WorkspaceChrome;
+  /// One line about the last run, shown above the phone dock.
+  runSummary?: string | null;
+  /// Changes each time there is a new result to look at.
+  resultsVersion?: unknown;
+}>) {
+  const editor = useEditorInsert();
+  if (!challenge.codingChallenge) return null;
 
   const busy = running || submitting;
 
   // Brief is always behind you once the problem has loaded. After that the
   // furthest thing you have done decides where you are.
   const stageIndex = progress?.submitted ? 3 : progress?.ran ? 2 : 1;
-  const stages = ['Brief', 'Build', 'Run', 'Submit'];
 
   return (
-    <div className="min-w-0 space-y-4">
-      {/* Where you are, and how long is left. Both were previously only in the
-          round header, which scrolls away: on a long problem a participant lost
-          sight of the clock exactly when it started to matter. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface-2 px-3.5 py-2.5 sm:px-4">
-        {stages.map((stage, index) => (
-          <span key={stage} className="flex items-center gap-3">
-            {index > 0 && (
-              <span aria-hidden className="text-[10px] text-line-bright">
-                /
-              </span>
-            )}
-            <span
-              className={cn(
-                'font-mono text-[10px] uppercase tracking-[0.1em]',
-                index < stageIndex && 'text-brand-bright',
-                index === stageIndex && 'text-ink',
-                index > stageIndex && 'text-ink-faint',
-              )}
-              aria-current={index === stageIndex ? 'step' : undefined}
-            >
-              {stage}
-            </span>
-          </span>
-        ))}
-
-        {timeLabel && (
-          <span className="ml-auto font-mono text-[11px] tabular-nums text-ink-dim">
-            {timeLabel} left
-          </span>
-        )}
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
-      {/* The scroll container is desktop-only.
-
-          On a phone the two panels stack, so capping the problem statement at a
-          viewport height and giving it its own scrollbar created a nested
-          scroll area: flicking inside it moved the statement, flicking just
-          outside moved the page, and reaching the editor meant scrolling
-          through the whole problem first. Stacked, it should simply be as tall
-          as it needs to be and let the page scroll. */}
-      <section
-        className={cn(
-          'panel hairline p-4 sm:p-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scroll-panel',
-          protectText && 'select-none',
-        )}
-        {...protectedProps(protectText)}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-xl leading-snug">{challenge.title}</h2>
-          <span className="shrink-0 text-[13px] text-ink-faint">{challenge.points} pts</span>
-        </div>
-
-        {/* leading-7 rather than leading-relaxed. A statement is mostly short
-            numbered rules, and loose leading makes each rule float as its own
-            island instead of reading as a list. */}
-        {/* A rule down the brief, so the contract below reads as a separate
-            kind of thing rather than more prose. */}
-        <p className="mt-3 border-l-2 border-brand pl-3.5 whitespace-pre-wrap text-[15px] leading-7 text-ink-dim">
-          {coding.statement}
-        </p>
-
-        {/* Input and output format are LITERAL GRAMMARS, not narrative, and
-            rendering them as prose was wrong in a way that looked merely ugly.
-
-            `key|customer|amountCents` and `LEDGER <count> <total>` are the exact
-            shape the judge compares against: the pipe, the token names and the
-            spacing are the contract. Set in the body sans-serif at prose
-            leading, a pipe reads as a typographic artifact and `<key>` reads as
-            markup, while preserved blank lines open voids that break one
-            specification into unrelated fragments.
-
-            So they get the same treatment as the sample tests directly below:
-            mono, bordered, tight. The two were side by side on screen and only
-            one of them looked like a specification. */}
-        {([
-          ['Input format', coding.inputFormat],
-          ['Output format', coding.outputFormat],
-        ] as const).map(([heading, value]) =>
-          value ? (
-            <div key={heading}>
-              <h3 className="mt-5 text-[12px] uppercase tracking-[0.1em] text-ink-faint">
-                {heading}
-              </h3>
-              <div className="mt-2 overflow-x-auto rounded-lg border border-line bg-surface-0 p-3">
-                {/* leading-6 and no wrapping of the grammar itself: a format
-                    line that soft-wraps mid-token is unreadable, so a long one
-                    scrolls horizontally inside its own box instead. */}
-                <pre className="font-mono text-[12.5px] leading-6 text-ink-dim">
-                  <code>{value.trim()}</code>
-                </pre>
-              </div>
-            </div>
-          ) : null,
-        )}
-
-        {/* Constraints stay prose. They are statements about bounds rather than
-            a template to reproduce, and they are usually one line. */}
-        {coding.constraints && (
+    <WorkspaceFrame
+      title={frame?.title ?? challenge.title}
+      backHref={frame?.backHref}
+      badge={frame?.badge}
+      problemTop={frame?.problemTop}
+      problemBottom={frame?.problemBottom}
+      resultsBottom={frame?.resultsBottom}
+      variant={frame?.variant}
+      subtitle={<StageSteps index={stageIndex} />}
+      timeLabel={timeLabel ?? null}
+      notice={notice}
+      problem={<Brief challenge={challenge} protectText={protectText} />}
+      toolbar={<LanguageSwitch languages={languages} language={language} onLanguage={onLanguage} />}
+      editor={
+        <CodeEditor
+          fill
+          value={code}
+          language={language}
+          onChange={onCode}
+          readOnly={busy}
+          onReady={editor.onReady}
+        />
+      }
+      onInsert={editor.insert}
+      results={
+        autoSubmitted || error || verdict ? (
           <>
-            <h3 className="mt-5 text-[12px] uppercase tracking-[0.1em] text-ink-faint">
-              Constraints
-            </h3>
-            <p className="mt-1.5 whitespace-pre-wrap text-[14px] leading-6 text-ink-dim">
-              {coding.constraints.trim()}
-            </p>
+            {/* Stays on the page, where a toast does not. Someone who looked away
+                at the buzzer needs to be able to come back and find out what
+                happened to their work. */}
+            {autoSubmitted && (
+              <p className="rounded-xl border border-brand/30 bg-brand/10 px-3.5 py-2.5 text-[13px] text-brand">
+                Time ran out, so we submitted what you had written. You do not need to do anything
+                else.
+              </p>
+            )}
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[14px] text-danger"
+              >
+                {describeError(error).detail}
+              </p>
+            ) : null}
+            <AnimatePresence mode="wait">{verdict}</AnimatePresence>
           </>
-        )}
-
-        {/* The contract: what arrives, and what to print, side by side.
-            Previously these were stacked inside one box per case, which read as
-            two unrelated blobs. Getting the output shape wrong is the commonest
-            way to fail a scenario question, so the two are put where they can
-            be compared. */}
-        {coding.testCases.length > 0 && (
-          <div className="mt-5 border border-line">
-            <p className="border-b border-line bg-surface-2 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.13em] text-ink-faint">
-              The contract
-            </p>
-
-            {coding.testCases.map((tc, index) => (
-              <div
-                key={tc.id}
-                className={cn(
-                  'grid sm:grid-cols-2',
-                  index > 0 && 'border-t border-line',
-                )}
-              >
-                <div className="min-w-0 border-b border-line p-3 sm:border-b-0 sm:border-r">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-ink-faint">
-                    You receive
-                  </p>
-                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre font-mono text-[11.5px] leading-6 text-ink-dim scroll-panel">
-                    <code>{tc.stdin}</code>
-                  </pre>
-                </div>
-                <div className="min-w-0 p-3">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-brand-bright">
-                    You print
-                  </p>
-                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre font-mono text-[11.5px] leading-6 text-ink-dim scroll-panel">
-                    <code>{tc.expectedOutput}</code>
-                  </pre>
-                </div>
-              </div>
-            ))}
-
-            <p className="border-t border-line px-3 py-2 text-[12.5px] text-ink-faint">
-              Hidden tests also run against your submission.
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="group"
-            aria-label="Language"
-            className="inline-flex rounded-lg border border-line bg-surface-1 p-0.5"
-          >
-            {languages.map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                aria-pressed={language === lang}
-                onClick={() => onLanguage(lang)}
-                className={cn(
-                  'rounded-md px-3 py-1.5 text-[13px] transition-colors duration-150',
-                  language === lang ? 'bg-surface-3 text-ink' : 'text-ink-dim hover:text-ink',
-                )}
-              >
-                {LANGUAGE_LABELS[lang] ?? lang}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex gap-2">
-            <Button variant="secondary" loading={running} disabled={busy} onClick={onRun}>
-              Run
-            </Button>
-            <Button loading={submitting} disabled={busy} onClick={onSubmit}>
-              {submitLabel}
-            </Button>
-          </div>
-        </div>
-
-        {notice}
-
-        {/* Stays on the page, where a toast does not. Someone who looked away
-            at the buzzer needs to be able to come back and find out what
-            happened to their work. */}
-        {autoSubmitted && (
-          <p className="rounded-lg border border-brand/30 bg-brand/10 px-3.5 py-2.5 text-[13px] text-brand">
-            Time ran out, so we submitted what you had written. You do not need to do anything
-            else.
-          </p>
-        )}
-
-        <CodeEditor value={code} language={language} onChange={onCode} readOnly={busy} />
-
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[14px] text-danger"
-          >
-            {describeError(error).detail}
-          </p>
-        ) : null}
-
-        <AnimatePresence mode="wait">{verdict}</AnimatePresence>
-        </section>
-      </div>
-    </div>
+        ) : null
+      }
+      emptyResults="Run your code to see how it does against the visible cases. Hidden tests run when you submit."
+      onRun={onRun}
+      onSubmit={onSubmit}
+      running={running}
+      submitting={submitting}
+      submitLabel={submitLabel}
+      noun="solution"
+      resultsKind={progress?.submitted ? 'submit' : progress?.ran ? 'run' : null}
+      resultsVersion={resultsVersion}
+      runSummary={runSummary}
+    />
   );
 }

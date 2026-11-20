@@ -14,6 +14,7 @@ import { useCountdown, useCurrentUser } from '@/lib/hooks';
 import { useAutoSubmit } from '@/lib/use-round-clock';
 import { IntegrityWarning } from '@/components/round/integrity-warning';
 import { useIntegrityGuard } from '@/lib/use-integrity-guard';
+import { summarizeRun } from '@/lib/workspace-state';
 import { RoundRules } from '@/components/round-rules';
 import { McqQuestion } from '@/components/round/mcq-question';
 import { QuestionClockBar } from '@/components/round/question-clock-bar';
@@ -458,6 +459,8 @@ function CodePreview({
     error: run.error ?? submit.error,
     autoSubmitted,
     progress: { ran: runResults !== null, submitted: graded !== null },
+    runSummary: summarizeRun(runResults, debugging ? 'reproductions' : 'cases'),
+    resultsVersion: graded ?? runResults,
     timeLabel,
     verdict,
     notice: (

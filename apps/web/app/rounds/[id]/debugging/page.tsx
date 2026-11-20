@@ -24,6 +24,8 @@ import {
   SubmissionPanel,
 } from '@/components/round/coding-results';
 import { DebuggingView } from '@/components/round/debugging-view';
+import type { WorkspaceChrome } from '@/components/round/workspace-frame';
+import { summarizeRun } from '@/lib/workspace-state';
 import type { Challenge, Language, RunResult } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
@@ -35,14 +37,17 @@ function DebuggingWorkspace({
   roundId,
   challengeId,
   languages,
+  chrome,
   protectText = false,
-}: {
+}: Readonly<{
   roundId: string;
   challengeId: string;
   languages: Language[];
+  /// The round's own header and what surrounds the case.
+  chrome: WorkspaceChrome;
   /// The round checks for leaving the page, so the bug report is not copyable.
   protectText?: boolean;
-}) {
+}>) {
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [runResults, setRunResults] = useState<RunResult[] | null>(null);
   const queryClient = useQueryClient();
@@ -137,6 +142,10 @@ function DebuggingWorkspace({
       submitting={submit.isPending}
       error={run.error ?? submit.error}
       autoSubmitted={autoSubmitted}
+      progress={{ ran: runResults !== null, submitted: submissionId !== null }}
+      frame={{ ...chrome, variant: 'screen' }}
+      runSummary={summarizeRun(runResults, 'reproductions')}
+      resultsVersion={submissionId ?? runResults}
       timeLabel={remainingMs !== null && remainingMs > 0 ? timeLabel : null}
       verdict={
         submissionId ? (
@@ -210,6 +219,85 @@ function DebuggingRound({ roundId }: { roundId: string }) {
 
   if (!round) return null;
 
+  const closed = isRoundClosed(round.state);
+
+  // The workspace takes the whole screen. Everything the round puts around a bug
+  // moves into it: the header into its top bar, the rules and the switch between
+  // bugs above the case file, the way out below it, and finishing the part under
+  // the results.
+  if (!closed && activeId) {
+    const chrome: WorkspaceChrome = {
+      title: round.name,
+      backHref: `/rounds/${roundId}`,
+      badge: <RoundStateBadge state={round.state} />,
+      problemTop: (
+        <>
+          <p className="mb-4 text-[14px] text-ink-faint">
+            Read the report, find the cause, make the tests pass.
+          </p>
+
+          <details className="mb-5 rounded-xl border border-line bg-surface-1">
+            <summary className="min-h-11 cursor-pointer px-4 py-3 text-[13px] text-ink-dim">
+              Round rules
+            </summary>
+            <div className="border-t border-line p-4">
+              <RoundRules round={round} kinds={['DEBUGGING']} />
+            </div>
+          </details>
+
+          {ids && ids.challengeIds.length > 1 && (
+            <nav aria-label="Bugs" className="mb-5 flex flex-wrap gap-2">
+              {ids.challengeIds.map((id, index) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={activeId === id ? 'true' : undefined}
+                  onClick={() => setActiveId(id)}
+                  className={cn(
+                    'min-h-11 rounded-full border px-4 text-[13px] transition-colors duration-150',
+                    activeId === id
+                      ? 'border-brand bg-brand/10 text-ink'
+                      : 'border-line bg-surface-1 text-ink-dim hover:border-line-bright hover:text-ink',
+                  )}
+                >
+                  Bug {index + 1}
+                </button>
+              ))}
+            </nav>
+          )}
+        </>
+      ),
+      problemBottom: <RoundExitLinks competitionId={round.competitionId} roundId={roundId} />,
+      // Only one part of a round is timed at a time, so finishing this one is
+      // how a participant reaches the next without waiting out its clock.
+      resultsBottom: (
+        <div className="flex justify-center">
+          <FinishPart roundId={roundId} segment="DEBUGGING" />
+        </div>
+      ),
+    };
+
+    return (
+      <>
+        <IntegrityWarning
+          warning={integrity.warning}
+          freeWarnings={round.integrityFreeWarnings ?? 1}
+          penaltyPercent={round.integrityPenaltyPercent ?? 0}
+          onAcknowledge={integrity.acknowledge}
+        />
+        <DebuggingWorkspace
+          key={activeId}
+          roundId={roundId}
+          protectText={integrityOn}
+          challengeId={activeId}
+          chrome={chrome}
+          languages={round.allowedLanguages.length > 0 ? round.allowedLanguages : ['PYTHON']}
+        />
+      </>
+    );
+  }
+
+  // No workspace: the round has closed, or has no bug to show yet.
   return (
     <>
       <IntegrityWarning
@@ -237,47 +325,12 @@ function DebuggingRound({ roundId }: { roundId: string }) {
         )}
       </header>
 
-      {isRoundClosed(round.state) ? (
+      {closed ? (
         <RoundClosed competitionId={round.competitionId} state={round.state} />
       ) : (
-        <>
-          <RoundRules round={round} kinds={['DEBUGGING']} />
-
-      {ids && ids.challengeIds.length > 1 && (
-        <nav aria-label="Bugs" className="mb-5 flex flex-wrap gap-2">
-          {ids.challengeIds.map((id, index) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={activeId === id ? 'true' : undefined}
-              onClick={() => setActiveId(id)}
-              className={cn(
-                'rounded-lg border px-3.5 py-1.5 text-[13px] transition-colors duration-150',
-                activeId === id
-                  ? 'border-brand bg-brand/10 text-ink'
-                  : 'border-line bg-surface-1 text-ink-dim hover:border-line-bright hover:text-ink',
-              )}
-            >
-              Bug {index + 1}
-            </button>
-          ))}
-        </nav>
+        <RoundRules round={round} kinds={['DEBUGGING']} />
       )}
 
-      {activeId && (
-        <DebuggingWorkspace
-          key={activeId}
-          roundId={roundId}
-          protectText={integrityOn}
-          challengeId={activeId}
-          languages={round.allowedLanguages.length > 0 ? round.allowedLanguages : ['PYTHON']}
-        />
-      )}
-        </>
-      )}
-
-      {/* Only one part of a round is timed at a time, so finishing this one is
-          how a participant reaches the next without waiting out its clock. */}
       <div className="mt-6 flex justify-center">
         <FinishPart roundId={roundId} segment="DEBUGGING" />
       </div>

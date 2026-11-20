@@ -17,6 +17,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useCurrentUser, useLogout, useMyTeams, useProfile } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
+import { ShellFocusContext } from '@/components/shell-focus';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
@@ -109,6 +110,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [peek, setPeek] = useState(false);
   const expanded = pinned || peek;
 
+  // A workspace that fills the screen asks the shell to step aside: no phone
+  // strip or bottom bar, and no padding. The desktop rail stays.
+  const [focus, setFocus] = useState(false);
+
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /// One pending change at a time: entering then leaving quickly must cancel
@@ -152,6 +157,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const label = expanded ? 'truncate opacity-100 transition-opacity duration-150' : 'truncate opacity-0 transition-opacity duration-150';
 
   return (
+    <ShellFocusContext.Provider value={setFocus}>
     <div className="app-surface min-h-dvh lg:flex">
       {/* ── Desktop rail ──────────────────────────────────────────────── */}
       {/* A spacer that mirrors the rail's width exactly, so the page makes room
@@ -299,7 +305,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* ── Mobile top strip: brand, and what the bottom bar has no room for ── */}
-      <header className="sticky top-0 z-40 flex h-12 items-center gap-3 border-b border-line bg-surface-0/85 px-4 backdrop-blur-xl lg:hidden">
+      <header
+        className={cn(
+          'sticky top-0 z-40 flex h-12 items-center gap-3 border-b border-line bg-surface-0/85 px-4 backdrop-blur-xl lg:hidden',
+          focus && 'hidden',
+        )}
+      >
         <Link href="/dashboard" className="flex items-center gap-2">
           <Monogram size={22} />
           <span className="text-sm font-semibold tracking-tight">devArena</span>
@@ -330,7 +341,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {/* pb-24 clears the fixed bottom bar, so the last element on a page is
           never hidden behind it. min-w-0 so a wide child cannot push the whole
           layout sideways. */}
-      <main id="main" className="w-full min-w-0 flex-1 px-4 py-4 sm:py-6 pb-24 sm:px-6 lg:pb-8">
+      <main
+        id="main"
+        className={cn(
+          'w-full min-w-0 flex-1',
+          focus ? 'p-0' : 'px-4 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8',
+        )}
+      >
         {/* Was max-w-6xl — 1152px, centred. Beside a rail on anything wider
             than about 1500px that left a deep empty margin down both sides and
             the page read as a form in the middle of a screen rather than an
@@ -343,7 +360,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {/* ── Mobile bottom bar ─────────────────────────────────────────── */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface-0/90 backdrop-blur-xl lg:hidden"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface-0/90 backdrop-blur-xl lg:hidden',
+          focus && 'hidden',
+        )}
         // Keeps the targets clear of the home indicator on a notched phone.
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -363,5 +383,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
         ))}
       </nav>
     </div>
+    </ShellFocusContext.Provider>
   );
 }

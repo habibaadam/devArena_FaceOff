@@ -1181,6 +1181,23 @@
   }
 }
 
+/* In the workspace the editor takes the row it is given instead of the fixed
+ * cap above. Two classes to beat `.cm-editor` above. The font is 16px on a
+ * phone, because iOS zooms the page when an editable element under 16px takes
+ * focus, and smaller again from lg where there is a pointer and room. */
+.editor-fill .cm-editor {
+  max-height: none;
+  min-height: 0;
+  height: 100%;
+  font-size: 16px;
+}
+
+@media (width >= 64rem) {
+  .editor-fill .cm-editor {
+    font-size: 13.5px;
+  }
+}
+
 .cm-editor .cm-scroller {
   /* Two class selectors, matching the specificity of CodeMirror's own scoped
    * base theme (`.<generated> .cm-scroller`). A bare `.cm-scroller` would lose
