@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { protectedProps } from '@/components/round/protected-text';
+import { reflowProse, tidyGrammar } from '@/lib/reflow-prose';
 import { LANGUAGE_LABELS } from '@/lib/taxonomy';
 import type { Challenge, Language } from '@/lib/types';
 
@@ -137,7 +138,7 @@ export function ProblemView({
         {/* A rule down the brief, so the contract below reads as a separate
             kind of thing rather than more prose. */}
         <p className="mt-3 border-l-2 border-brand pl-3.5 whitespace-pre-wrap text-[15px] leading-7 text-ink-dim">
-          {coding.statement}
+          {reflowProse(coding.statement)}
         </p>
 
         {/* Input and output format are LITERAL GRAMMARS, not narrative, and
@@ -167,7 +168,7 @@ export function ProblemView({
                     line that soft-wraps mid-token is unreadable, so a long one
                     scrolls horizontally inside its own box instead. */}
                 <pre className="font-mono text-[12.5px] leading-6 text-ink-dim">
-                  <code>{value.trim()}</code>
+                  <code>{tidyGrammar(value)}</code>
                 </pre>
               </div>
             </div>
@@ -182,7 +183,7 @@ export function ProblemView({
               Constraints
             </h3>
             <p className="mt-1.5 whitespace-pre-wrap text-[14px] leading-6 text-ink-dim">
-              {coding.constraints.trim()}
+              {reflowProse(coding.constraints.trim())}
             </p>
           </>
         )}
