@@ -1192,6 +1192,16 @@
   font-size: 16px;
 }
 
+/* The element CodeMirror's React wrapper puts around the editor. It has no
+ * height of its own, so the `height: 100%` above resolved against nothing, the
+ * editor grew to the length of the file (2695px for 120 lines) and this
+ * wrapper's overflow-hidden clipped it with nothing left to scroll. Giving it a
+ * definite height is what makes `.cm-scroller` the thing that overflows. */
+.editor-fill > div {
+  height: 100%;
+  min-height: 0;
+}
+
 @media (width >= 64rem) {
   .editor-fill .cm-editor {
     font-size: 13.5px;
