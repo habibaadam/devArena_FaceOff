@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { protectedProps } from '@/components/round/protected-text';
+import { reflowProse } from '@/lib/reflow-prose';
 import { categoryLabel, LANGUAGE_LABELS } from '@/lib/taxonomy';
 import type { Challenge, Language } from '@/lib/types';
 
@@ -119,7 +120,7 @@ export function DebuggingView({
               Reported
             </p>
             <p className="mt-1.5 whitespace-pre-wrap text-[14.5px] leading-7 text-ink-dim">
-              {bug.bugReport}
+              {reflowProse(bug.bugReport)}
             </p>
           </div>
         </div>
