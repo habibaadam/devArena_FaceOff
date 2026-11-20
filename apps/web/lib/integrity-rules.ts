@@ -189,3 +189,24 @@ export function newEventId(source: Crypto | undefined = globalThis.crypto): stri
   fallbackCounter += 1;
   return `${Date.now().toString(36)}-${fallbackCounter.toString(36)}`;
 }
+
+/// Whether leaving the page is being watched right now.
+///
+/// Only inside a workspace, so the round hub and a part's start screen are never
+/// watched: somebody reading how many questions there are has not begun. On a
+/// timed round it also needs a part's clock to be running, because the server
+/// ignores an absence while no part is running. An untimed round has no clock, so
+/// an open workspace is enough. The organizer preview uses this so it shows
+/// participants' rule and not a stricter one.
+export function leavingIsWatched({
+  inWorkspace,
+  timed,
+  partRunning,
+}: {
+  inWorkspace: boolean;
+  timed: boolean;
+  partRunning: boolean;
+}): boolean {
+  if (!inWorkspace) return false;
+  return timed ? partRunning : true;
+}
