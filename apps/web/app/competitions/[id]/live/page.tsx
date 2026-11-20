@@ -33,6 +33,7 @@ import {
 } from '@/lib/stage-glue';
 import type { Moment } from '@/lib/stage-model';
 import { useStage } from '@/lib/use-stage';
+import { pickTheme } from '@/lib/stage-theme';
 import { useStageSound } from '@/lib/use-stage-sound';
 import { useStageSoundTriggers } from '@/lib/use-stage-sound-triggers';
 
@@ -89,7 +90,14 @@ function Display({ slug }: { slug: string }) {
   const stage = useStage(slug);
   const reduceMotion = useReducedMotion();
   const sound = useStageSound();
-  const { play, setIntensity } = sound;
+  const { play, setIntensity, setTheme } = sound;
+
+  // The score follows the round's name ("Under Load" gets its own); `?mood=arena|load` forces one for rehearsal.
+  const roundName = stage.live?.currentRound?.name;
+  useEffect(() => {
+    const forced = new URLSearchParams(window.location.search).get('mood');
+    setTheme(pickTheme(forced, roundName));
+  }, [roundName, setTheme]);
 
   const [{ director, spotIndex }, dispatch] = useReducer(reduce, null, () => ({
     director: initialDirector(Date.now()),

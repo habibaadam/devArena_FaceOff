@@ -3,7 +3,9 @@ import {
   buildNoise, buildReverbImpulse, createToolbox, type ReverbPreset, type Toolbox,
 } from './stage-audio-toolbox';
 import { createMusic, type MusicEngine, type MusicInfo } from './stage-music';
+import { createLoadMusic } from './stage-music-load';
 import type { Intensity, SectionKind } from './stage-score';
+import type { StageTheme } from './stage-theme';
 import {
   duckLevel, eventDuck, tickLevel, type SoundEvent, type SoundSettings,
 } from './stage-sound-plan';
@@ -22,6 +24,8 @@ export interface StageAudio {
   setIntensity(level: Intensity): void;
   /** Audition aid: keeps the score on one section kind from the next bar (null releases it). */
   forceSection(kind: SectionKind | null): void;
+  /** Which score plays. A change while music is playing fades the old one out and starts the new one. */
+  setTheme(theme: StageTheme): void;
   /** What the score is playing, or null before the first bar. */
   readonly musicInfo: MusicInfo | null;
 }
@@ -46,6 +50,12 @@ export function createStageAudio(): StageAudio | null {
   const dip = { until: 0, level: 1 };
   let settings: SoundSettings | null = null;
   let music: MusicEngine | null = null;
+  let theme: StageTheme = 'arena';
+  let musicDeps: Parameters<typeof createMusic>[0] | null = null;
+  let musicSeed = 0;
+  let playing = false;
+  /** Engines fading out after a theme change. They end themselves; this is so dispose() still reaches them. */
+  const retired: MusicEngine[] = [];
   /** The live intensity; until the page sets one, the stored preference stands in. */
   let intensity: Intensity | null = null;
   let disposed = false;
@@ -84,14 +94,35 @@ export function createStageAudio(): StageAudio | null {
 
   const level = (): Intensity => intensity ?? current().intensity;
 
+  function buildMusic(): MusicEngine | null {
+    if (!musicDeps) return null;
+    return theme === 'load' ? createLoadMusic(musicDeps) : createMusic(musicDeps, musicSeed);
+  }
+
   function stopMusic(fadeS = 0.4) {
     if (!ctx) return;
+    playing = false;
     music?.stop(fadeS);
   }
 
   function startMusic() {
     if (!ctx || disposed || !settings) return;
+    playing = true;
     music?.start();
+  }
+
+  function setTheme(next: StageTheme) {
+    if (next === theme) return;
+    theme = next;
+    // Before the first click there is no graph; enable() builds the right engine.
+    if (!ctx || !musicDeps) return;
+    const old = music;
+    music = buildMusic();
+    if (old) {
+      old.stop(0.8);
+      retired.push(old);
+    }
+    if (playing) music?.start();
   }
 
   return {
@@ -183,8 +214,9 @@ export function createStageAudio(): StageAudio | null {
           noiseBuf = buildNoise(c, false);
           tb = createToolbox(c, { fxIn, revIn, dlyIn }, { white: noiseBuf, pink: buildNoise(c, true) });
           // A fresh song per page load; the score itself is deterministic per seed.
-          const seed = (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0;
-          music = createMusic({ ctx: c, out: musicBus, noise: noiseBuf, level }, seed);
+          musicSeed = (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0;
+          musicDeps = { ctx: c, out: musicBus, noise: noiseBuf, level };
+          music = buildMusic();
           events = cinematicArena(tb);
           dip.until = 0;
           dip.level = 1;
@@ -228,6 +260,7 @@ export function createStageAudio(): StageAudio | null {
     forceSection(kind) {
       music?.pin(kind);
     },
+    setTheme,
     get musicInfo() {
       return music?.info() ?? null;
     },
@@ -235,6 +268,7 @@ export function createStageAudio(): StageAudio | null {
       disposed = true;
       music?.dispose();
       music = null;
+      retired.splice(0).forEach((engine) => engine.dispose());
       const c = ctx;
       ctx = null;
       c?.close().catch(() => undefined);

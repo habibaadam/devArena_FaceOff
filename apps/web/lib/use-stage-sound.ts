@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createStageAudio, type StageAudio } from './stage-audio';
 import type { MusicInfo } from './stage-music';
 import type { Intensity, SectionKind } from './stage-score';
+import type { StageTheme } from './stage-theme';
 import {
   DEFAULT_SETTINGS, RATE_LIMITS_MS, createRateLimiter, parseSettings,
   type SoundEvent, type SoundSettings,
@@ -37,6 +38,8 @@ export interface StageSound {
   play(event: SoundEvent, opts?: { size?: 0 | 1 | 2 }): void;
   /** How busy the music is, from the race; takes effect at the next bar line. */
   setIntensity(level: Intensity): void;
+  /** Which score plays: the arena's own, or the Under Load one. */
+  setTheme(theme: StageTheme): void;
 }
 
 /** Development-only console handle for auditioning the music: `stageMusic.intensity(3)`. */
@@ -55,6 +58,8 @@ export function useStageSound(): StageSound {
   const enabledRef = useRef(false);
   const limiter = useRef<ReturnType<typeof createRateLimiter> | null>(null);
   const liveLevel = useRef<Intensity | null>(null);
+  /** Kept here as well, because the page may choose before the audio object exists. */
+  const theme = useRef<StageTheme>('arena');
   /** An audition override from the console beats the live level until released. */
   const heldLevel = useRef<Intensity | null>(null);
   limiter.current ??= createRateLimiter(RATE_LIMITS_MS);
@@ -73,6 +78,7 @@ export function useStageSound(): StageSound {
     setSettingsState(stored);
     audio.current = createStageAudio();
     if (liveLevel.current !== null) audio.current?.setIntensity(liveLevel.current);
+    audio.current?.setTheme(theme.current);
     const onVisibility = () => {
       if (document.hidden) audio.current?.suspend();
       else audio.current?.resume();
@@ -139,6 +145,11 @@ export function useStageSound(): StageSound {
     if (heldLevel.current === null) audio.current?.setIntensity(level);
   }, []);
 
+  const setTheme = useCallback((next: StageTheme) => {
+    theme.current = next;
+    audio.current?.setTheme(next);
+  }, []);
+
   const play = useCallback((event: SoundEvent, opts?: { size?: 0 | 1 | 2 }) => {
     if (!enabledRef.current || settingsRef.current.muted) return;
     if (!limiter.current?.(event, performance.now())) return;
@@ -154,5 +165,6 @@ export function useStageSound(): StageSound {
     setMusicOn,
     play,
     setIntensity,
+    setTheme,
   };
 }
