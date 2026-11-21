@@ -399,7 +399,20 @@ export class LeaderboardService {
              AND cp."competitionId" = ${competitionId}::uuid
             WHERE m."teamId" = t.id
           )                                                      AS member_count,
-          COALESCE(SUM(pr.round_score), 0)                       AS final_score,
+          -- What the rounds earned, plus whatever an organizer has added or taken
+          -- off this team (score_adjustments, in percentage points, so /100 to
+          -- match a round's units). Applied last and floored at zero: a
+          -- correction cannot drive a standing negative, and it is a record
+          -- beside the score events rather than an edit of them.
+          GREATEST(
+            0,
+            COALESCE(SUM(pr.round_score), 0) + COALESCE((
+              SELECT SUM(sa.points)
+              FROM score_adjustments sa
+              WHERE sa."teamId" = t.id
+                AND sa."competitionId" = ${competitionId}::uuid
+            ), 0) / 100
+          )                                                      AS final_score,
           COALESCE(SUM(pr.completed), 0)::bigint                 AS completed,
           COALESCE(SUM(pr.total_time_ms), 0)::bigint             AS total_time_ms,
           MAX(pr.updated_at)                                     AS last_scored_at,

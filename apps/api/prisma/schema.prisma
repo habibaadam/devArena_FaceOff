@@ -256,6 +256,7 @@ model VerificationToken {
 
 model Competition {
   id          String           @id @default(uuid()) @db.Uuid
+  scoreAdjustments ScoreAdjustment[]
   slug        String           @unique
   name        String
   description String?
@@ -352,6 +353,7 @@ model CompetitionParticipant {
 /// `CompetitionParticipant`, and no way for the two to disagree.
 model Team {
   id String @id @default(uuid()) @db.Uuid
+  scoreAdjustments ScoreAdjustment[]
 
   /// Unique platform-wide now that a team is not scoped to a competition. It
   /// was unique per competition, which is what let two "Nexus" rows exist.
@@ -1136,4 +1138,36 @@ model Matchup {
   @@index([teamAId])
   @@index([teamBId])
   @@map("matchups")
+}
+
+/// A correction an organizer makes to one team's standing: a deduction for
+/// breaking a rule the app does not enforce, or a credit for something that
+/// was not the team's doing.
+///
+/// A row is a record, not an edit. `ScoreEvent` keeps what every member earned
+/// and this sits beside it, so the standings show the earned score plus the
+/// correction and removing the row undoes it. Nothing here touches the
+/// individual board: an adjustment belongs to a team.
+model ScoreAdjustment {
+  id            String @id @default(uuid()) @db.Uuid
+  competitionId String @db.Uuid
+  teamId        String @db.Uuid
+
+  /// Percentage points of the final score, as the board shows it: -0.5 takes a
+  /// team from 57.4% to 56.9%. Negative deducts, positive credits.
+  points Decimal @db.Decimal(6, 3)
+
+  /// Required, so the reason a standing moved is never lost.
+  reason String
+
+  /// Who recorded it. Not a foreign key: rows are written by an organizer
+  /// directly, and a record of what happened must outlive the account.
+  createdById String? @db.Uuid
+  createdAt   DateTime @default(now())
+
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  team        Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([competitionId, teamId])
+  @@map("score_adjustments")
 }
