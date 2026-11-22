@@ -157,6 +157,12 @@ export class CreateRoundDto {
   @Max(300)
   mcqQuestionSeconds?: number | null;
 
+  /// Opt in to the organizer opening each part of the round in turn. Off or
+  /// absent: any part can be started while the round is live.
+  @IsOptional()
+  @IsBoolean()
+  partsOrdered?: boolean;
+
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -351,6 +357,12 @@ export class UpdateRoundDto {
   @Min(10)
   @Max(300)
   mcqQuestionSeconds?: number | null;
+
+  /// Opt in to the organizer opening each part of the round in turn. Off or
+  /// absent: any part can be started while the round is live.
+  @IsOptional()
+  @IsBoolean()
+  partsOrdered?: boolean;
 
   @IsOptional()
   @IsInt()

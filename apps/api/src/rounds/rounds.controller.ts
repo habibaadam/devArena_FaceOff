@@ -190,6 +190,18 @@ export class RoundsController {
     return this.rounds.transition(id, RoundState.LIVE);
   }
 
+  /// Opens one part of a round that runs its parts one at a time. Only the
+  /// open part can be started or submitted to.
+  @Post('rounds/:id/open-part')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ORGANIZER)
+  openPart(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
+  ) {
+    return this.rounds.openPart(id, segment);
+  }
+
   @Post('rounds/:id/end')
   @Roles(Role.ORGANIZER)
   end(@Param('id', ParseUUIDPipe) id: string) {

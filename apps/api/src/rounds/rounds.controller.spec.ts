@@ -4,6 +4,7 @@ import type { RoundsService } from './rounds.service';
 import type { RoundPreviewService } from './round-preview.service';
 import type { StagePresence } from '../public/stage-presence';
 import type { AuthenticatedUser } from '../common/decorators';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 function setup(enrolled: boolean, openedRound: jest.Mock = jest.fn()) {
   const round = { id: 'round-1', competitionId: 'comp-1', enrolled };
@@ -49,5 +50,16 @@ describe('RoundsController GET rounds/:id stage presence', () => {
       }),
     );
     await expect(controller.findOne('round-1', participant)).resolves.toBe(round);
+  });
+});
+
+describe('RoundsController POST rounds/:id/open-part', () => {
+  it('is organizer-only, so a participant cannot open a part for themselves', () => {
+    const roles = Reflect.getMetadata(
+      ROLES_KEY,
+      RoundsController.prototype.openPart,
+    ) as Role[] | undefined;
+
+    expect(roles).toEqual([Role.ORGANIZER]);
   });
 });
