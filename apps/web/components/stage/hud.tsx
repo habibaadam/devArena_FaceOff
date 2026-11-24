@@ -11,16 +11,18 @@ import type { LivePayload } from '@/lib/public-api';
 import { releaseAfterPointer } from './pointer';
 import { SoundControl, type SoundControlProps } from './sound-control';
 
-const SCENES: Scene[] = ['arena', 'standings', 'duels', 'spotlight'];
+const SCENES: Scene[] = ['arena', 'solving', 'standings', 'duels', 'spotlight'];
 
 const SCENE_NAME: Record<Scene, string> = {
   arena: 'Arena',
+  solving: 'Now open',
   standings: 'Standings',
   duels: 'Duels',
   spotlight: 'Spotlight',
 };
 
 const UNAVAILABLE_HINT: Partial<Record<Scene, string>> = {
+  solving: 'No coding part is open',
   duels: 'No pairings set for this round',
   spotlight: 'No spotlight yet',
 };
@@ -172,7 +174,7 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
 export interface HudControls {
   scene: Scene;
   pinned: boolean;
-  available: { hasSpotlight: boolean; hasDuels: boolean };
+  available: { hasSpotlight: boolean; hasDuels: boolean; hasSolving: boolean };
   onPin: () => void;
   onNext: () => void;
   onGoTo: (scene: Scene) => void;

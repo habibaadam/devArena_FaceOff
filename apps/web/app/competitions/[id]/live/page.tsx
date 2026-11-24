@@ -8,6 +8,7 @@ import { Dock, type DockLine } from '@/components/stage/dock';
 import { Hud } from '@/components/stage/hud';
 import { FLASH_MS } from '@/components/stage/momentum-board';
 import { ArenaScene, DuelsScene, SpotlightScene, StandingsScene } from '@/components/stage/scenes';
+import { SolvingScene } from '@/components/stage/solving-scene';
 import type { ArenaPulse } from '@/lib/arena-pulses';
 import {
   advance,
@@ -69,12 +70,19 @@ function reduce(state: StageDirector, action: Action): StageDirector {
 interface Latest {
   hasSpotlight: boolean;
   hasDuels: boolean;
+  hasSolving: boolean;
   teams: TeamRow[];
   live: LivePayload | undefined;
 }
 
 function contextFor(latest: Latest, now: number, moments: Moment[]): DirectorContext {
-  return { now, hasSpotlight: latest.hasSpotlight, hasDuels: latest.hasDuels, moments };
+  return {
+    now,
+    hasSpotlight: latest.hasSpotlight,
+    hasDuels: latest.hasDuels,
+    hasSolving: latest.hasSolving,
+    moments,
+  };
 }
 
 async function toggleFullscreen() {
@@ -106,11 +114,18 @@ function Display({ slug }: { slug: string }) {
   // Starts at `since`, so the first render's progress is exactly 0 on server and client.
   const [now, setNow] = useState(() => director.since);
 
-  const latest = useRef<Latest>({ hasSpotlight: false, hasDuels: false, teams: [], live: undefined });
+  const latest = useRef<Latest>({
+    hasSpotlight: false,
+    hasDuels: false,
+    hasSolving: false,
+    teams: [],
+    live: undefined,
+  });
   useEffect(() => {
     latest.current = {
       hasSpotlight: stage.spotlights.length > 0,
       hasDuels: (stage.live?.matchups?.length ?? 0) > 0,
+      hasSolving: (stage.solving?.problems.length ?? 0) > 0,
       teams: stage.teams,
       live: stage.live,
     };
@@ -227,6 +242,7 @@ function Display({ slug }: { slug: string }) {
   }
 
   const hasDuels = (stage.live?.matchups?.length ?? 0) > 0;
+  const hasSolving = (stage.solving?.problems.length ?? 0) > 0;
   const spotlight =
     stage.spotlights.length > 0
       ? stage.spotlights[Math.max(0, spotIndex) % stage.spotlights.length]
@@ -247,7 +263,7 @@ function Display({ slug }: { slug: string }) {
         connection={stage.connection}
         scene={director.scene}
         pinned={director.pinned !== null}
-        available={{ hasDuels, hasSpotlight: stage.spotlights.length > 0 }}
+        available={{ hasDuels, hasSpotlight: stage.spotlights.length > 0, hasSolving }}
         onPin={pin}
         onNext={next}
         onGoTo={jump}
@@ -275,6 +291,9 @@ function Display({ slug }: { slug: string }) {
           >
             {director.scene === 'arena' && (
               <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} rounds={stage.live?.rounds} />
+            )}
+            {director.scene === 'solving' && stage.solving && (
+              <SolvingScene data={stage.solving} roundName={stage.live?.currentRound?.name} />
             )}
             {director.scene === 'standings' && (
               <StandingsScene

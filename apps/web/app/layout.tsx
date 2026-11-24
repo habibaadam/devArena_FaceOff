@@ -20,6 +20,10 @@ import './globals.css';
 // and have always built.
 const archivo = Archivo({
   subsets: ['latin'],
+  // The width axis, which the "Now open" scene uses for its wide titles and
+  // narrow numerals. Nothing else sets font-stretch, so every other page keeps
+  // the default width.
+  axes: ['wdth'],
   variable: '--font-archivo',
   display: 'swap',
 });

@@ -1,0 +1,298 @@
+'use client';
+
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SolvingPayload } from '@/lib/public-api';
+import {
+  calloutFor,
+  elapsedSeconds,
+  formatClock,
+  lastRunLabel,
+  rankTeams,
+  splitParagraphs,
+  type Callout,
+  type SolvingRow,
+} from '@/lib/solving-model';
+import { cn } from '@/lib/cn';
+import styles from './solving-scene.module.css';
+
+/// How long each problem stays on screen before the next one, when a part holds
+/// several. The scene's own dwell is longer, so a part of three problems shows
+/// each of them at least once.
+const PROBLEM_MS = 11000;
+const CALLOUT_MS = 3200;
+const MAX_GATES = 16;
+
+const PART_NAME = { CODING: 'Coding problems', DEBUGGING: 'Bug hunts' } as const;
+
+/// A statement is read from across a room, so a long one gets smaller type
+/// rather than being cut off.
+function statementSize(length: number): string {
+  if (length < 420) return '1.34cqw';
+  if (length < 800) return '1.16cqw';
+  if (length < 1400) return '1cqw';
+  return '0.86cqw';
+}
+
+function Gates({ passed, total, solved, active }: { passed: number; total: number; solved: boolean; active: boolean }) {
+  const gates = Math.max(1, Math.min(total, MAX_GATES));
+  const filled = total > 0 ? Math.round((passed / total) * gates) : 0;
+  return (
+    <div className={styles.gates} aria-hidden>
+      {Array.from({ length: gates }, (_, i) => (
+        <i key={i} className={i < filled ? styles.p : i === filled && active && !solved ? styles.next : undefined} />
+      ))}
+    </div>
+  );
+}
+
+function Lead({ row, total, flash }: { row: SolvingRow; total: number; flash: boolean }) {
+  return (
+    <div className={cn(styles.lead, row.solved && styles.done, flash && styles.flash)}>
+      <div className={styles.leadTop}>
+        <div>
+          <small>{row.solved ? 'Solved · leading' : 'Leading now'}</small>
+          <div className={styles.leadName}>{row.name}</div>
+        </div>
+        <div className={styles.big}>
+          {row.passed}
+          <sup>/ {total}</sup>
+        </div>
+      </div>
+      <Gates passed={row.passed} total={total} solved={row.solved} active />
+      <div className={styles.leadMeta}>
+        <span>{row.attempts} attempts</span>
+        <span>{row.minutesUsed === null ? '-' : `${row.minutesUsed} min used`}</span>
+        <span>{lastRunLabel(row.lastRunSecondsAgo, row.solved)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Lane({ row, total, flash, reduceMotion }: { row: SolvingRow; total: number; flash: boolean; reduceMotion: boolean | null }) {
+  return (
+    <motion.div
+      layout={reduceMotion ? false : 'position'}
+      transition={{ type: 'spring', stiffness: 140, damping: 22 }}
+      className={cn(styles.lane, !row.started && styles.quiet, row.solved && styles.done, flash && styles.flash)}
+    >
+      <span className={styles.rank}>{row.rank ?? '-'}</span>
+      <span className={styles.laneName}>{row.name}</span>
+      {row.started ? (
+        <span className={styles.count}>
+          {row.passed}
+          <sup>/{total}</sup>
+        </span>
+      ) : (
+        <span className={cn(styles.count, styles.idle)}>Not started</span>
+      )}
+      <Gates passed={row.passed} total={total} solved={row.solved} active={row.started} />
+      {row.started && (
+        <div className={styles.laneMeta}>
+          <span>{row.attempts} attempts</span>
+          <span>{row.minutesUsed === null ? '-' : `${row.minutesUsed} min used`}</span>
+          <span>{lastRunLabel(row.lastRunSecondsAgo, row.solved)}</span>
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+/// The "Now open" scene: the open coding or debugging problem in full, and a
+/// race of the teams working on it.
+///
+/// Counts only. The payload it reads carries no source code, no output, no
+/// hidden test and no person, so there is nothing on this screen a team could
+/// copy or learn from.
+export function SolvingScene({ data, roundName }: { data: SolvingPayload; roundName?: string }) {
+  const reduceMotion = useReducedMotion();
+  const problems = data.problems;
+
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (problems.length < 2) return;
+    const timer = setInterval(() => setIndex((i) => i + 1), PROBLEM_MS);
+    return () => clearInterval(timer);
+  }, [problems.length]);
+
+  const problem = problems[problems.length ? index % problems.length : 0];
+
+  // The server's clock, carried forward by the screen's own ticks.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const receivedAt = useMemo(() => Date.now(), [data]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const rows = useMemo(() => (problem ? rankTeams(data, problem.id) : []), [data, problem]);
+
+  // A banner for the most notable change since the last poll, on the same
+  // problem. Changing problem resets the comparison rather than announcing it.
+  const previous = useRef<{ problemId: string; rows: SolvingRow[] } | null>(null);
+  const [callout, setCallout] = useState<{ value: Callout; at: number } | null>(null);
+  const [flashIds, setFlashIds] = useState<Set<string>>(new Set());
+  const calloutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!problem) return;
+    const before = previous.current?.problemId === problem.id ? previous.current.rows : [];
+    previous.current = { problemId: problem.id, rows };
+    const next = calloutFor(before, rows);
+    if (!next) return;
+    const was = new Map(before.map((r) => [r.teamId, r.passed]));
+    setFlashIds(new Set(rows.filter((r) => r.passed > (was.get(r.teamId) ?? r.passed)).map((r) => r.teamId)));
+    setCallout({ value: next, at: Date.now() });
+    // Held in a ref, not cleared by this effect's cleanup: new data that brings
+    // no callout of its own must not cancel the timer that takes this one down.
+    if (calloutTimer.current) clearTimeout(calloutTimer.current);
+    calloutTimer.current = setTimeout(() => {
+      setCallout(null);
+      setFlashIds(new Set());
+    }, CALLOUT_MS);
+  }, [rows, problem]);
+  useEffect(() => () => {
+    if (calloutTimer.current) clearTimeout(calloutTimer.current);
+  }, []);
+
+  if (!problem) return null;
+
+  const elapsed = elapsedSeconds(data, receivedAt, now);
+  const duration = data.durationSeconds;
+  const [lead, ...rest] = rows;
+  const words = problem.title.split(' ');
+  const split = Math.ceil(words.length / 2);
+  const paragraphs = splitParagraphs(problem.statement);
+  const partName = data.part ? PART_NAME[data.part] : 'Coding problems';
+
+  return (
+    <div className={styles.root} role="region" aria-label="The open problem and each team's progress">
+      <div className={styles.band}>
+        <div className={styles.slab}>
+          <i />
+          Now open
+        </div>
+        <div className={styles.context}>
+          <b>{roundName ?? 'Current round'}</b>
+          <small>
+            {partName} · problem {(index % problems.length) + 1} of {problems.length}
+          </small>
+        </div>
+        <div className={styles.timer}>
+          <em>Open for</em>
+          <b>{elapsed === null ? '--:--' : formatClock(elapsed)}</b>
+          {duration ? (
+            <>
+              <div className={styles.bar}>
+                <i style={{ transform: `scaleX(${Math.min(1, (elapsed ?? 0) / duration)})` }} />
+              </div>
+              <em>of {formatClock(duration)}</em>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      <div className={styles.body}>
+        <div className={styles.problem}>
+          <div className={styles.ghost} aria-hidden>
+            {String((index % problems.length) + 1).padStart(2, '0')}
+          </div>
+          <p className={styles.kicker}>
+            Problem {(index % problems.length) + 1} of {problems.length}
+            {problem.totalTests > 0 ? ` · ${problem.totalTests} tests` : ''}
+          </p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={problem.id}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0.1 : 0.3 }}
+              className="relative flex min-h-0 flex-1 flex-col gap-[1cqw]"
+            >
+              <h2 className={styles.title}>
+                {words.slice(0, split).join(' ')}
+                {words.length > 1 ? ' ' : ''}
+                <span>{words.slice(split).join(' ')}</span>
+              </h2>
+              <div className={styles.statement} style={{ fontSize: statementSize(problem.statement.length) }}>
+                {paragraphs.map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+              </div>
+              <div className={styles.chips}>
+                {problem.inputFormat && (
+                  <div className={styles.chip}>
+                    <span>In</span>
+                    <b>{problem.inputFormat}</b>
+                  </div>
+                )}
+                {problem.outputFormat && (
+                  <div className={styles.chip}>
+                    <span>Out</span>
+                    <b>{problem.outputFormat}</b>
+                  </div>
+                )}
+                {problem.constraints && (
+                  <div className={styles.chip}>
+                    <span>Limits</span>
+                    <b>{problem.constraints}</b>
+                  </div>
+                )}
+              </div>
+              {problem.sample && (
+                <div className={styles.sample}>
+                  <div className={styles.pane}>
+                    <h3>Sample input</h3>
+                    <pre>{problem.sample.input}</pre>
+                  </div>
+                  <div className={styles.pane}>
+                    <h3>
+                      Sample output
+                      {problem.totalTests > 0 && <em>1 of {problem.totalTests} tests</em>}
+                    </h3>
+                    <pre>{problem.sample.output}</pre>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        <div className={styles.race}>
+          {lead && <Lead row={lead} total={problem.totalTests} flash={flashIds.has(lead.teamId)} />}
+          <LayoutGroup>
+            <div className={styles.lanes}>
+              {rest.map((row) => (
+                <Lane
+                  key={row.teamId}
+                  row={row}
+                  total={problem.totalTests}
+                  flash={flashIds.has(row.teamId)}
+                  reduceMotion={reduceMotion}
+                />
+              ))}
+            </div>
+          </LayoutGroup>
+
+          <AnimatePresence>
+            {callout && (
+              <motion.div
+                key={callout.at}
+                className={styles.call}
+                role="status"
+                initial={reduceMotion ? { opacity: 0 } : { x: '-110%' }}
+                animate={reduceMotion ? { opacity: 1 } : { x: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { x: '-110%' }}
+                transition={{ type: 'spring', stiffness: 120, damping: 20 }}
+              >
+                <b>{callout.value.kind}</b>
+                <span>{callout.value.who}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </div>
+  );
+}
