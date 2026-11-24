@@ -2,29 +2,10 @@
 
 A platform for running live software engineering competitions. Participants answer multiple choice questions, write code that the server compiles and runs against hidden tests, and fix broken programs, while a leaderboard and a big-screen audience view follow the results in real time.
 
-Live at [faceoff.akwannya-hub.org](https://faceoff.akwannya-hub.org). Built for the Software Engineering Face-Off, an [Akwannya Hub](https://akwannya-hub.org) program.
+Live at [faceoff.akwannya-hub.org](https://faceoff.akwannya-hub.org). Built for the Software Engineering Face-Off, where teams of software engineers(beginners, intermediate, senior-level) strengthen their fundamental knowlegde in a gamified way.
 
-## Features
+[![Screenshot-2026-11-24-at-16-30-59.png](https://i.postimg.cc/vmHqYp81/Screenshot-2026-11-24-at-16-30-59.png)](https://postimg.cc/sMq9KHhy)
 
-**Challenges**
-- Three formats that can be mixed in one round: multiple choice questions, coding problems, and bug hunts (fix a program that gives wrong answers, given a bug report and the failing output).
-- Eight languages offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round.
-- Question bank with bulk import for all three formats.
-
-**Running a competition**
-- Competitions and rounds with a state machine (draft, scheduled, live, paused, completed, finalized, archived).
-- A clock for each part of a round, started by the participant, with an optional per-question timer for questions.
-- Individual, team or hybrid scoring, weighted rounds, attempt limits, negative marking and result reveal modes.
-- Organizers can open the parts of a round one at a time, preview a round without writing any data, pair teams for head-to-head matchups, and record score adjustments with a reason.
-- Teams with join codes and join requests. Teams belong to the platform and carry across competitions.
-
-**Audience screen**
-- A public full-screen page that rotates through scenes: an arena with a live event feed, the problem currently open with a progress lane for each team, standings, duels and spotlights.
-- Fed by a server-sent event stream with a polling fallback. It shows counts only, never source code, names or hidden tests.
-
-**Integrity and administration**
-- Leaving the competition page is recorded as a strike, with free warnings, a capped penalty, and a waive option for organizers.
-- Audit log, announcements, in-app notifications, user management and a system health page.
 
 ## Architecture
 
@@ -60,7 +41,26 @@ flowchart TB
     WORKER -->|"results"| PG
 ```
 
-The web app and the API are deployed separately. The execution worker runs inside the API process and reads from the Redis queue. Only the API can reach Judge0, and the database accepts connections only from the application server.
+**Components**
+
+| Component | Runs on | Responsibility |
+| --- | --- | --- |
+| Next.js web app | Vercel | The interface. It renders pages and calls the API. Every rule that matters is enforced by the API, not here |
+| Caddy | EC2 | Terminates HTTPS and forwards requests to the API |
+| NestJS API | EC2 | All the rules: sign in, round state and clocks, attempt limits, scoring, standings, and the data behind the audience screen |
+| Redis | EC2 | A job queue (BullMQ) used only for grading code |
+| Execution worker | Inside the API process | Takes grading jobs off the queue, runs them through Judge0, and saves the results |
+| Judge0 | EC2 | The sandbox that compiles and runs submitted code with CPU, time, memory and process limits and no network |
+| PostgreSQL | RDS | All persistent data: accounts, competitions, submissions, score events |
+
+**Reading the arrows**
+
+- **Pages.** The browser downloads the interface from Vercel. The web app and the API are separate deployments and can be released independently.
+- **API calls.** After the page loads, the browser calls the API directly over HTTPS, through Caddy, with its session cookies. The audience screen's live stream uses this same path.
+- **Ordinary requests.** Answering a question, loading a leaderboard or creating a team is a single trip: the API checks the rules, reads or writes PostgreSQL, and responds.
+- **Code submissions.** These take the longer path through the queue. The API queues a job, the worker picks it up and asks Judge0 to run the code, and the results are written to PostgreSQL. The browser polls for the outcome. The step-by-step sequence is in [Code submission flow](#code-submission-flow).
+
+**Boundaries.** Only the API can reach Judge0, because it is the component that runs untrusted code. PostgreSQL accepts connections only from the application server's security group and is not reachable from the internet. The instance and the database are in the same availability zone, which keeps each database round trip well under a millisecond.
 
 ### Code submission flow
 
@@ -109,6 +109,29 @@ sequenceDiagram
 - Standings are computed in SQL when read, so a correction appears on every screen at once.
 
 The data model is in [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
+
+## Features
+
+**Challenges**
+- Three formats that can be mixed in one round: multiple choice questions, coding problems, and bug hunts (fix a program that gives wrong answers, given a bug report and the failing output).
+- Eight languages offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round.
+- Question bank with bulk import for all three formats.
+
+**Running a competition**
+- Competitions and rounds with a state machine (draft, scheduled, live, paused, completed, finalized, archived).
+- A clock for each part of a round, started by the participant, with an optional per-question timer for questions.
+- Individual, team or hybrid scoring, weighted rounds, attempt limits, negative marking and result reveal modes.
+- Organizers can open the parts of a round one at a time, preview a round without writing any data, pair teams for head-to-head matchups, and record score adjustments with a reason.
+- Teams with join codes and join requests. Teams belong to the platform and carry across competitions.
+
+**Audience screen**
+- A public full-screen page that rotates through scenes: an arena with a live event feed, the problem currently open with a progress lane for each team, standings, duels and spotlights.
+- Fed by a server-sent event stream with a polling fallback. It shows counts only, never source code, names or hidden tests.
+
+**Integrity and administration**
+- Leaving the competition page is recorded as a strike, with free warnings, a capped penalty, and a waive option for organizers.
+- Audit log, announcements, in-app notifications, user management and a system health page.
+
 
 ## Tech stack
 
