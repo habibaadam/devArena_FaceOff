@@ -1,119 +1,32 @@
 # devArena Face-Off
 
-A platform for running live software engineering competitions. Participants answer multiple choice questions, write code that is compiled and run on the server against hidden tests, and fix broken programs, while a leaderboard and a big-screen audience view follow the action in real time.
+A platform for running live software engineering competitions. Participants answer multiple choice questions, write code that the server compiles and runs against hidden tests, and fix broken programs, while a leaderboard and a big-screen audience view follow the results in real time.
 
 Live at [faceoff.akwannya-hub.org](https://faceoff.akwannya-hub.org). Built for the Software Engineering Face-Off, an [Akwannya Hub](https://akwannya-hub.org) program.
 
-## Contents
-
-- [What it is](#what-it-is)
-- [At a glance](#at-a-glance)
-- [A competition, start to finish](#a-competition-start-to-finish)
-- [Features](#features)
-- [How scoring works](#how-scoring-works)
-- [How it works](#how-it-works)
-- [Running on AWS](#running-on-aws)
-- [Security](#security)
-- [Tech stack](#tech-stack)
-- [Repository layout](#repository-layout)
-- [Run it locally](#run-it-locally)
-- [Testing and quality](#testing-and-quality)
-- [Operating it](#operating-it)
-- [Limits and what comes next](#limits-and-what-comes-next)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
-- [License](#license)
-
-## What it is
-
-Face-Off lets an organizer set up a competition, fill it with rounds, and run it live. Teams and individuals sign up, play each round against a clock, and see a leaderboard move as results come in.
-
-There are three kinds of challenge:
-
-- **Knowledge questions.** Multiple choice questions on algorithms, databases, security and similar topics. They are marked the moment an answer is given.
-- **Coding problems.** The participant writes a solution in the language of their choice. The server runs it in a sandbox against test cases the participant cannot see.
-- **Bug hunts.** The participant gets a program that runs but gives wrong answers, plus a written bug report. They find the fault and fix it. Hidden tests decide whether they did.
-
-Running strangers' code safely is the hardest engineering problem in the project, and most of the architecture below exists because of it. Two rules shape the rest of the design. The browser is never trusted, so every score is computed on the server. And the tests that decide a score are never sent to the browser, so a solution cannot be written to match them.
-
-## At a glance
-
-| | |
-| --- | --- |
-| Challenge formats | 3 (questions, coding problems, bug hunts), which can be mixed inside one round |
-| Languages | 8 offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round |
-| Backend | NestJS 11, over 100 HTTP endpoints across more than 20 modules |
-| Database | PostgreSQL with about 30 models and more than 30 ordered migrations |
-| Frontend | Next.js 15 and React 19, more than 20 pages |
-| Automated tests | More than 1,500 unit tests across both apps, run on every pull request |
-| Cloud | AWS: EC2, ECR, RDS, IAM, Systems Manager, S3 and DynamoDB. Released through GitHub Actions, with the database and state backend in Terraform |
-| History | Built from August 2026, with over 380 commits |
-
-## A competition, start to finish
-
-1. An organizer creates a competition and adds rounds. Each round has a weight, a clock for each part, and a set of challenges drawn from the question bank.
-2. Participants register, verify their email (or sign in with Google), and join the competition. Many compete in teams, using a short join code.
-3. The organizer starts a round. Participants see the parts it contains and the time each one allows. Their clock starts when they press Start, not when the organizer opens the round, so people entering a few minutes apart each get the full allowance.
-4. Answers and code go to the server. Questions are marked immediately. Code is queued, run in a sandbox, and scored once every test has finished.
-5. The leaderboard updates as scores arrive. If the organizer turns on public standings, an audience page shows the live state on a big screen: the leaderboard, a feed of events, head-to-head matchups, and the problem currently being worked on.
-6. After the round the organizer reviews the results, corrects anything that needs correcting, and finalizes the scores, which locks them.
-
 ## Features
 
-### For participants
+**Challenges**
+- Three formats that can be mixed in one round: multiple choice questions, coding problems, and bug hunts (fix a program that gives wrong answers, given a bug report and the failing output).
+- Eight languages offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round.
+- Question bank with bulk import for all three formats.
 
-- Register with email and password, verify the address, reset a forgotten password, or sign in with Google.
-- Join a competition, create or join a team with a join code, or ask a team captain to accept a join request. A team belongs to the platform, so it carries from one competition to the next.
-- Answer questions under a clock, optionally with a short per-question timer. A late answer is still accepted but earns a capped share of its points.
-- Write, run and submit code in a browser editor. Running a program uses only the sample tests and never counts as an attempt. Submitting runs every test.
-- Fix broken programs in bug hunts, given the symptom and the failing output.
-- See the clock for each part before starting it, and a waiting screen when the organizer has not opened the next part yet.
-- Notifications for round starts and ends, team activity and announcements.
+**Running a competition**
+- Competitions and rounds with a state machine (draft, scheduled, live, paused, completed, finalized, archived).
+- A clock for each part of a round, started by the participant, with an optional per-question timer for questions.
+- Individual, team or hybrid scoring, weighted rounds, attempt limits, negative marking and result reveal modes.
+- Organizers can open the parts of a round one at a time, preview a round without writing any data, pair teams for head-to-head matchups, and record score adjustments with a reason.
+- Teams with join codes and join requests. Teams belong to the platform and carry across competitions.
 
-### For organizers
+**Audience screen**
+- A public full-screen page that rotates through scenes: an arena with a live event feed, the problem currently open with a progress lane for each team, standings, duels and spotlights.
+- Fed by a server-sent event stream with a polling fallback. It shows counts only, never source code, names or hidden tests.
 
-- Create competitions and rounds. A round moves through draft, scheduled, live, paused, completed, finalized and archived.
-- Build a question bank with bulk import for questions, coding problems and bug hunts, and attach challenges to rounds. Organizers can draw challenges automatically from a plan such as "five questions and two coding problems".
-- Preview a round exactly as a participant sees it. The preview writes nothing, so it creates no attempts or scores.
-- Set the rules per round: how long each part lasts, how many attempts a person gets, whether results show immediately or at the end, whether scoring is individual, team or both, negative marking, and which languages are allowed.
-- Open the parts of a round one at a time, so that only the part the organizer has opened can be started.
-- Pair teams against each other for head-to-head matchups.
-- Correct a team's standing with a recorded adjustment (a deduction or a credit, with a reason), and undo it later. Every change is audited.
-- Review integrity strikes and waive any that were caused by something outside the participant's control.
-- Send announcements, watch system health, manage users, and read an audit log of who changed what.
+**Integrity and administration**
+- Leaving the competition page is recorded as a strike, with free warnings, a capped penalty, and a waive option for organizers.
+- Audit log, announcements, in-app notifications, user management and a system health page.
 
-### On the big screen
-
-The public audience page at `/competitions/<slug>/live` is a full-screen view meant for a projector. It rotates through scenes:
-
-- **Arena.** Teams racing, with a feed of events as they happen.
-- **Now open.** The coding or debugging problem currently open, shown in full with one sample test, a spotlight on the leader, and a lane for each team showing tests passing, attempts, time used and last run. Banners appear when a team passes another test, takes the lead or solves it. Only counts are shown: never source code, never a person's name, never a hidden test.
-- **Standings.** The leaderboard with score trends.
-- **Duels.** Team head-to-head scores.
-- **Spotlight.** Notable moments such as the fastest solve or a streak.
-
-The page is fed by a server-sent event stream and falls back to polling if the stream drops. It has its own synthesized soundtrack, generated in the browser with the Web Audio API, with a different mood for different rounds.
-
-### Fairness and integrity
-
-- Hidden tests stay on the server. A participant sees only sample tests.
-- Every score is calculated on the server from stored results.
-- Leaving the competition page (switching tabs or windows) is recorded as an integrity event. After a set number of free warnings, each further event costs a small part of the round's score, up to a cap. Organizers can waive individual events.
-- Organizers can cap attempts per person, and cap how many members of a team may attempt each challenge, so a large team need not get more shots at a problem than a small one.
-- Late results cannot rewrite a published standing, because finalizing a round locks its scores.
-
-## How scoring works
-
-Scores are fractions of the whole competition, shown as percentages.
-
-- **Rounds carry weights.** A round's contribution is the points earned divided by the points available, multiplied by its weight. Weights add up to at most 100%, so a round can never be worth more than its share.
-- **A team scores its best result on each challenge.** If three teammates all attempt a problem, the team gets the highest of their scores, not the sum and not the average. This lets a team divide the work without being penalized for it.
-- **Negative marking is optional.** Points lost for wrong answers can never take a round below zero.
-- **Integrity penalties.** A participant who keeps leaving the page loses a percentage of the round's share per strike after the free warnings, and the total is capped at 10%.
-- **Organizer adjustments.** A correction is stored as a separate record in percentage points of the final score, between -25 and +25, with a reason. Deleting the record puts the standing back exactly as it was.
-- **Standings are calculated when they are read.** The leaderboard is a single SQL query over the stored results, so a correction, a waived strike or a reweighted round shows up on the board, the team page and the audience screen at the same time.
-
-## How it works
+## Architecture
 
 ```mermaid
 flowchart TB
@@ -147,11 +60,11 @@ flowchart TB
     WORKER -->|"results"| PG
 ```
 
-The browser loads pages from Vercel and then talks directly to the API on EC2. The two are deployed separately. Only the API can reach Judge0, the component that runs untrusted code, and the database accepts connections only from the application server. The execution worker runs in the same process as the API and reads from the Redis queue.
+The web app and the API are deployed separately. The execution worker runs inside the API process and reads from the Redis queue. Only the API can reach Judge0, and the database accepts connections only from the application server.
 
-### What happens when someone submits code
+### Code submission flow
 
-Submitting does not wait for grading. The API accepts the code, puts a job on a queue and answers at once, and the browser polls until a result is ready. Without that split, one slow or looping submission would hold a connection open and could tie up the server for everyone.
+Submitting does not wait for grading. The API stores the submission, queues a job and answers immediately, and the browser polls for the result. A slow or looping program therefore cannot hold a request open.
 
 ```mermaid
 sequenceDiagram
@@ -181,206 +94,165 @@ sequenceDiagram
     A-->>B: Completed, with score
 ```
 
-A few details matter here:
+- The job id is the submission id, so a duplicate submission cannot produce two grading runs.
+- A failed job retries three times with backoff. After that the submission is marked as a system error, which is distinct from a wrong answer and does not use an attempt.
+- Results and status are written in one transaction.
+- Judge0 enforces limits on CPU time, wall time, memory, processes and file size, with no network access.
 
-- The job id is the submission id, so submitting the same thing twice cannot produce two grading runs.
-- A failed job retries three times with a growing delay. If all three fail, the submission is marked as a system error, which is kept distinct from "your code was wrong" and does not use up an attempt.
-- Results and status are saved in one transaction, so a submission is never marked complete with no results attached.
-- The sandbox enforces limits on CPU time, wall time, memory, process count and file size, and runs with no network access.
+### Scoring model
 
-### Data model
+- A round contributes its points earned divided by its points available, multiplied by its weight. Weights sum to at most 100%.
+- A team scores its best result on each challenge across its members, so work can be divided without penalty.
+- Negative marking never takes a round below zero.
+- Integrity penalties are a percentage of the round's share per strike after the free warnings, capped at 10%.
+- Organizer adjustments are separate records in percentage points (-25 to +25) with a reason. Deleting one restores the standing exactly.
+- Standings are computed in SQL when read, so a correction appears on every screen at once.
 
-```mermaid
-erDiagram
-    COMPETITION ||--o{ ROUND : has
-    ROUND }o--o{ CHALLENGE : "includes"
-    COMPETITION ||--o{ PARTICIPANT : enrols
-    USER ||--o{ PARTICIPANT : is
-    USER }o--|| TEAM : "member of"
-    USER ||--o{ SUBMISSION : makes
-    CHALLENGE ||--o{ SUBMISSION : receives
-    SUBMISSION ||--o| SCORE_EVENT : produces
-    TEAM ||--o{ SCORE_EVENT : earns
-    TEAM ||--o{ SCORE_ADJUSTMENT : "corrected by"
-    ROUND ||--o{ ROUND_ATTEMPT : "timed by"
-    USER ||--o{ ROUND_ATTEMPT : starts
-```
-
-The full definition is in [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
-
-## Running on AWS
-
-Everything that serves the API runs on AWS. The pieces are small on purpose, and each has a stated reason.
-
-| Service | What it does here |
-| --- | --- |
-| EC2 | One instance runs the API, the Redis queue, the Judge0 sandbox and the Caddy reverse proxy under Docker Compose |
-| ECR | Stores the API's container images, tagged with the commit that built them |
-| RDS for PostgreSQL | The production database. Private, encrypted at rest, daily backups kept for 7 days, deletion protection on |
-| IAM with OIDC | GitHub Actions assumes a role through OpenID Connect. There are no long-lived AWS keys stored in GitHub |
-| Systems Manager | Run Command carries out the deploy on the instance. Session Manager is the way in if the SSH key is ever lost |
-| VPC and security groups | The database accepts connections only from the application server's security group, not from an address range |
-| S3 and DynamoDB | Hold Terraform's remote state, with versioning, encryption and locking |
-
-### From a merged pull request to a running release
-
-```mermaid
-flowchart LR
-    PR["Pull request"] --> CI["CI: lint, typecheck, tests, build"]
-    CI --> MERGE["Merge to main"]
-    MERGE --> VERIFY["Verify job again"]
-    VERIFY --> OIDC["Assume AWS role via OIDC"]
-    OIDC --> BUILD["Build image, push to ECR"]
-    BUILD --> SSM["SSM command to the instance"]
-    SSM --> PULL["Pull new image"]
-    PULL --> MIGRATE["Run database migrations"]
-    MIGRATE --> UP["Replace the serving container"]
-    UP --> HEALTH["Poll the health endpoint"]
-```
-
-The workflow lives in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Most of its structure comes from something that went wrong.
-
-- **Migrations run before the serving container is replaced.** An earlier version ran them inside the new container as it started. When a migration could not apply, the container exited before it bound a port, and by then the old one was already gone, so the site was down until the image was rolled back by hand. Now a migration that cannot apply stops the deploy while the old container keeps answering. A failed deploy is annoying, but it is not an outage.
-- **The migrate step checks which database it is about to change.** The deploy compares the database host seen by the one-off migration container with the host seen by the running service, and aborts if they differ. A deploy that migrated the wrong database and still turned green would be worse than one that failed.
-- **The tests run again inside the deploy workflow.** A workflow cannot depend on another workflow, so the separate CI run did not stop a deploy. A merge commit that neither branch contained once reached `docker build` and broke it. The same lint, typecheck, test and build steps now run as a job the deploy needs. The build is included because it is the one command the image runs, and it uses a different TypeScript config than the typecheck.
-- **Images are tagged with the commit SHA.** Rolling back means deploying an earlier tag, not rebuilding old code and hoping.
-- **A concurrency group stops two deploys from racing.**
-- **The deploy polls SSM instead of using its built-in waiter.** The waiter gives up after about 100 seconds, and a pull, a migration and a restart can take longer. A pipeline that reports failure while the release is succeeding sends the operator toward an unnecessary rollback.
-- **The OIDC trust policy had to match GitHub's hardened subject claim.** With that option on, the `sub` claim carries the numeric owner and repository IDs alongside the names. A trust policy written from the documentation never matches, and AWS reports only that the role cannot be assumed, which looks identical to a missing provider or a wrong branch. The fix was to print the token's claims from a workflow step and write the policy against what GitHub actually sends.
-
-### Infrastructure as code
-
-The database and the state backend are managed with Terraform, under [`infra/`](infra/):
-
-- `infra/bootstrap` creates the S3 bucket and DynamoDB table that hold Terraform's state. It was applied once and then imported into the remote state it created.
-- `infra/modules/rds` is a reusable module for the security group, subnet group and database instance. It knows nothing about production.
-- `infra/environments/production` calls that module with production values. Those values live in a `terraform.tfvars` file that is not committed. No `.tf` file contains a hardcoded value, and the master password is marked sensitive.
-
-### A performance fix worth recording
-
-Production first used a managed PostgreSQL service in another region, about 216 ms from the API. Recording one answer to a multiple choice question makes around eleven database queries in sequence, so each answer took roughly 2.4 seconds. The database moved to RDS in the same availability zone as the instance, the round trip fell below a millisecond, and the same request now takes about 55 ms. The full account, including the migration steps, is in [`infra/INFRASTRUCTURE.md`](infra/INFRASTRUCTURE.md).
-
-## Security
-
-- **Authentication.** Short-lived JWT access tokens plus a refresh token, both in `httpOnly`, `SameSite=Strict` cookies. Passwords are hashed with bcrypt. Account lockout is stored in PostgreSQL, so a deploy does not reset it.
-- **Request pipeline.** Every request passes an origin check, then identity, then role, then rate limiting, in that order, so the rate limiter can key on the signed-in user.
-- **Input.** Request bodies are validated at the edge with `class-validator` and Zod before any business logic runs.
-- **Rate limiting.** Per-user and per-address limits, with tighter limits on the unauthenticated public routes. Streams on the audience page are limited per address.
-- **Headers.** Helmet sets the standard protective headers.
-- **Server-side authority.** Scores, clocks, attempt limits and round state are all enforced on the server. A closed part of a round refuses starts, submissions and challenge reads at the API, so hiding a button in the interface is never the only control.
-- **Public data.** The audience view serves counts and shares only. It never reads source code, hidden tests, answers or a participant's identity.
-- **Code execution.** Judge0 is reachable only from the API. Programs run with limits on CPU, time, memory, processes and file size and without network access. The project was tested against hostile programs: an infinite loop, a memory hog, a fork bomb, a long sleep and an outbound network call were each contained, and the runner recovered afterward. One further case, unbounded output, ran past the test harness's 16 second timeout, which is recorded under limits below.
-- **Containers.** The API image runs as an unprivileged user and has a health check.
-- **Secrets.** None are committed. Runtime secrets live in an environment file on the instance, deployment settings in GitHub repository variables, and Terraform values in an ignored file.
-- **Audit.** Organizer actions are recorded with who did them and what changed.
-- **Observability.** Traces, errors and logs from production go to NestJS Observe.
+The data model is in [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
 
 ## Tech stack
 
-**Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, TanStack Query, CodeMirror 6, Framer Motion. Hosted on Vercel.
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, TanStack Query, CodeMirror 6, Framer Motion |
+| Backend | NestJS 11, TypeScript, Prisma 6, PostgreSQL, BullMQ on Redis |
+| Code execution | Judge0 CE |
+| Auth and mail | Passport and JWT, Google OAuth 2.0, bcrypt, Resend |
+| Hosting | Vercel (web), AWS (API, database, registry) |
+| Delivery | GitHub Actions, Terraform, Docker |
+| Tooling | pnpm workspaces, Jest, ESLint |
 
-**Backend:** NestJS 11, TypeScript, Prisma 6 on PostgreSQL, BullMQ on Redis, Judge0 CE for execution, Passport and JWT for sign in, Google OAuth 2.0, Resend for email, Helmet, `@nestjs/throttler`, `@nestjs/terminus` for health checks.
+## Getting started
 
-**Tooling:** pnpm workspaces, Jest, ESLint, Docker and Docker Compose, GitHub Actions, Terraform.
-
-## Repository layout
-
-```text
-devArena_FaceOff/
-├── apps/
-│   ├── api/                 NestJS backend
-│   │   ├── prisma/          schema.prisma, ordered migrations, seed
-│   │   └── src/
-│   │       ├── auth/            sign up, sign in, tokens, Google sign in
-│   │       ├── competitions/    competitions and their states
-│   │       ├── rounds/          rounds, parts, clocks, previews
-│   │       ├── challenges/      the question and problem bank, importers
-│   │       ├── teams/           teams, join codes, requests, contribution
-│   │       ├── submissions/     answers and code
-│   │       ├── execution/       queue, worker, Judge0 client
-│   │       ├── scoring/         results into points
-│   │       ├── leaderboard/     standings, calculated in SQL
-│   │       ├── integrity/       leaving-the-page strikes
-│   │       ├── matchups/        head-to-head pairings
-│   │       ├── public/          audience stage data and live stream
-│   │       ├── admin/           organizer operations and system health
-│   │       ├── notifications/   in-app notifications, announcements
-│   │       ├── audit/           record of who changed what
-│   │       └── ...              mail, health, config, common guards
-│   └── web/                 Next.js frontend
-│       ├── app/                 one folder per URL
-│       ├── components/          shared interface pieces, audience stage scenes
-│       └── lib/                 API client, helpers, unit tests
-├── infra/                   Terraform, deploy runbook, infrastructure notes
-├── .github/workflows/       ci.yml, deploy.yml
-├── docker-compose.dev.yml   local PostgreSQL and Redis
-└── ONBOARDING.md            long-form guide for new contributors
-```
-
-## Run it locally
-
-You need Node 20.11 or newer, pnpm, and Docker.
+Requirements: Node 20.11 or newer, pnpm, Docker.
 
 ```bash
 pnpm install
-pnpm infra:up                              # PostgreSQL on :5433 and Redis on :6380
-cp apps/api/.env.example apps/api/.env     # fill in the values, see ONBOARDING.md section 9.4
+pnpm infra:up                              # PostgreSQL on :5433, Redis on :6380
+cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 pnpm --filter api exec prisma generate
 pnpm db:migrate && pnpm db:seed
 pnpm dev                                   # web on :3000, API on :4000
 ```
 
-Judge0 does not run in the local Compose file, so code submissions stay queued and end as system errors on a local machine. Questions, rounds, teams, scoring and the audience screen all work. [ONBOARDING.md](ONBOARDING.md) explains how to get access to a shared Judge0 instance when you need real code execution.
+Judge0 does not run in the local Compose file. Without it, code submissions stay queued and end as system errors. Everything else works locally. To run code, point `JUDGE0_URL` at a Judge0 instance (see [ONBOARDING.md](ONBOARDING.md)).
 
-Useful commands:
+### Configuration
 
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm --filter api build       # the command the production image runs
-pnpm infra:down
+API (`apps/api/.env`):
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL`, `DIRECT_URL` | PostgreSQL connection. `DIRECT_URL` is used by migrations and must bypass any pooler |
+| `REDIS_URL` | Queue for grading jobs |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Token signing keys. Generate with `openssl rand -base64 48` |
+| `WEB_URL`, `CORS_ORIGINS` | Allowed web origins |
+| `COOKIE_DOMAIN`, `COOKIE_SECURE` | Cookie scope. Leave the domain unset locally |
+| `JUDGE0_URL`, `JUDGE0_TOKEN` | Code execution backend |
+| `MAIL_DRIVER`, `RESEND_API_KEY`, `RESEND_FROM_ADDRESS` | `console` prints emails locally, `resend` sends them |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Optional Google sign in. Set all three or none |
+
+Web (`apps/web/.env.local`): `NEXT_PUBLIC_API_URL` is the API origin, with no trailing slash. `NEXT_PUBLIC_GOOGLE_SIGN_IN` is a hint that renders the Google button early.
+
+The API validates its environment at boot and refuses unsafe combinations, such as the console mail driver in production.
+
+### Scripts
+
+| Command | Does |
+| --- | --- |
+| `pnpm dev` | Runs both apps |
+| `pnpm lint`, `pnpm typecheck`, `pnpm test` | Checks for both apps |
+| `pnpm --filter api build` | The build the production image runs |
+| `pnpm db:migrate`, `pnpm db:seed` | Apply migrations, load sample data |
+| `pnpm infra:up`, `pnpm infra:down` | Start and stop local PostgreSQL and Redis |
+
+## Project structure
+
+```text
+apps/
+  api/                    NestJS backend
+    prisma/               schema.prisma, migrations, seed
+    src/                  one folder per module: auth, competitions, rounds,
+                          challenges, teams, submissions, execution, scoring,
+                          leaderboard, integrity, matchups, public (audience
+                          data), admin, notifications, audit
+  web/                    Next.js frontend
+    app/                  one folder per URL
+    components/           shared UI, audience stage scenes
+    lib/                  API client, helpers, unit tests
+infra/                    Terraform, deploy runbook, infrastructure notes
+.github/workflows/        ci.yml, deploy.yml
+docker-compose.dev.yml    local PostgreSQL and Redis
 ```
 
-## Testing and quality
+## Deployment
 
-- Jest unit tests in both apps: about 1,000 in the API and about 650 in the web app, covering scoring arithmetic, the round state machine, clock rules, the grading pipeline, permissions, the public data shapes and the stage director.
-- Several tests exist to prove that something is absent. The public audience payload is checked to contain no source code, no person and no hidden test, and the database queries behind it are checked to ask for visible tests only.
-- CI runs lint, typecheck, tests and the production build on every pull request. A failing check blocks the merge, and the deploy workflow repeats the same checks.
-- Changes to the database are ordered migrations, never edits to an applied one. A migration is checked against the schema Prisma would generate.
-- A load and correctness kit simulates dozens of bot participants. It includes a Judge0 throughput test, six k6 scenarios, a hostile-code test and a correctness verifier. Measured on a single instance, the sandbox graded roughly two simple submissions a second when saturated, and event day sizing follows from that number.
+The API runs on AWS, deployed from GitHub Actions. The web app deploys to Vercel on push.
 
-## Operating it
-
-| Task | Where |
+| Service | Role |
 | --- | --- |
-| Deploy the API | Automatic on a merge to `main` that changes `apps/api`, or run the Deploy API workflow by hand |
-| Roll back | Deploy an earlier image tag. The runbook covers the limits of that once a migration has changed the schema |
-| Read logs, restart, change environment variables | [`infra/INFRASTRUCTURE.md`](infra/INFRASTRUCTURE.md), section 8 |
-| Apply infrastructure changes | `terraform plan`, then `terraform apply`, in `infra/environments/production` |
-| Health | `/health/live` answers whether the process is running. `/health` also checks Redis and Judge0 |
+| EC2 | API, Redis, Judge0 and Caddy under Docker Compose |
+| ECR | Container images, tagged with the commit SHA |
+| RDS for PostgreSQL | Production database. Private, encrypted at rest, 7 day backups, deletion protection |
+| IAM with OIDC | GitHub Actions assumes a role, so no long-lived AWS keys are stored |
+| Systems Manager | Run Command performs the deploy on the instance. Session Manager is the fallback access |
+| VPC security groups | The database accepts traffic only from the application server's security group |
+| S3 and DynamoDB | Terraform remote state, with versioning, encryption and locking |
 
-[`infra/DEPLOY-RUNBOOK.md`](infra/DEPLOY-RUNBOOK.md) covers what to do when a migration fails during a deploy, including how to read the error, since the migrate container is removed after it runs.
+```mermaid
+flowchart LR
+    PR["Pull request"] --> CI["CI: lint, typecheck, tests, build"]
+    CI --> MERGE["Merge to main"]
+    MERGE --> VERIFY["Verify job"]
+    VERIFY --> OIDC["Assume AWS role via OIDC"]
+    OIDC --> BUILD["Build image, push to ECR"]
+    BUILD --> SSM["SSM command to the instance"]
+    SSM --> PULL["Pull new image"]
+    PULL --> MIGRATE["Run migrations"]
+    MIGRATE --> UP["Replace serving container"]
+    UP --> HEALTH["Poll health endpoint"]
+```
 
-## Limits and what comes next
+- Migrations run before the serving container is replaced, so a migration that cannot apply fails the deploy and leaves the old container serving.
+- The migrate step aborts if its database host differs from the running service's.
+- The deploy workflow repeats lint, typecheck, tests and the production build, so a red check stops a release.
+- A concurrency group prevents two deploys racing, and the SHA tag makes rollback a redeploy of an earlier image.
 
-Known gaps, listed so nobody has to find them by accident:
+The reasoning behind each of these is in [`infra/DEPLOY-RUNBOOK.md`](infra/DEPLOY-RUNBOOK.md). The database and the Terraform state backend are managed with Terraform in [`infra/`](infra/): a bootstrap stack for the state bucket and lock table, a reusable RDS module, and a production environment that calls it. Environment values live in an uncommitted `terraform.tfvars`.
 
-- **One application server.** The live stream's event bus, the per-address stream limiter and the rate-limit counters live in the memory of a single process. Running two API instances would need those moved to shared storage first. An API restart drops every open stream, and clients reconnect with backoff.
-- **Some infrastructure is not yet in Terraform.** The database and state backend are. The EC2 instance, the ECR repository and the IAM role were created by hand and are documented but not imported.
-- **No staging environment.** Production is where a release is first seen, which is why the deploy pipeline is cautious.
-- **Challenges cannot be edited after creation.** Changing a problem or its test cases means creating a new one.
-- **Unbounded program output.** In the hostile-code test, a program that prints without end ran past the harness's timeout. The runner recovered, but the output limit deserves a closer look.
-- **Organizer limits still to build.** Extending one participant's clock after a dropped connection, removing a participant without going through the captain, and reweighting a finalized round are all done by hand today.
+## Security
+
+- Access tokens and refresh tokens are in `httpOnly`, `SameSite=Strict` cookies. Passwords use bcrypt. Account lockout is stored in PostgreSQL.
+- Every request passes an origin check, then identity, then role, then rate limiting. Public routes have their own tighter limits, and audience streams are limited per address.
+- Input is validated at the edge with `class-validator` and Zod. Helmet sets protective headers.
+- Scores, clocks, attempt limits and round state are enforced at the API, never only in the interface. Hidden tests never leave the server.
+- The audience endpoints return counts and shares only. They never select source code, answers, hidden tests or participant identities.
+- Judge0 is reachable only from the API. Hostile programs (infinite loop, memory hog, fork bomb, long sleep, outbound network call) were tested and contained.
+- The API container runs as an unprivileged user with a health check. Secrets are not committed.
+- Organizer actions are audit logged. Production traces and errors go to NestJS Observe.
+
+## Testing
+
+- More than 1,500 Jest unit tests across both apps cover scoring, the round state machine, clocks, the grading pipeline, permissions, public data shapes and the stage director. Some tests assert that something is absent, for example that the audience payload contains no source code.
+- CI runs lint, typecheck, tests and the production build on every pull request.
+- Database changes are ordered migrations. An applied migration is never edited.
+- A load and correctness kit (Judge0 throughput, hostile code, k6 scenarios) is used to size the system before an event. On one instance the sandbox graded roughly two simple submissions a second when saturated.
+
+## Known limitations
+
+- A single application server. The live stream, its per-address limiter and the rate-limit counters are held in process memory, so running a second API instance needs those moved to shared storage first.
+- The EC2 instance, ECR repository and IAM role were created by hand and are not yet in Terraform. There is no staging environment.
+- Challenges cannot be edited after creation. Changing one means creating a new one.
+- A program that prints unbounded output ran past the hostile-code test's 16 second timeout. The runner recovered, but the output limit needs a closer look.
 
 ## Documentation
 
-| Document | What it covers |
+| Document | Covers |
 | --- | --- |
-| [ONBOARDING.md](ONBOARDING.md) | Architecture, stack, layout, branching rules, and a full local setup guide for new developers |
-| [infra/INFRASTRUCTURE.md](infra/INFRASTRUCTURE.md) | The AWS infrastructure, the Terraform layout, and the database migration |
-| [infra/DEPLOY-RUNBOOK.md](infra/DEPLOY-RUNBOOK.md) | How a deploy runs, and what to do when one fails |
+| [ONBOARDING.md](ONBOARDING.md) | Architecture, glossary, branching rules, detailed local setup |
+| [infra/INFRASTRUCTURE.md](infra/INFRASTRUCTURE.md) | AWS resources, Terraform layout, the database migration, day to day operations |
+| [infra/DEPLOY-RUNBOOK.md](infra/DEPLOY-RUNBOOK.md) | How a deploy runs, what to do when one fails, rollback, design decisions |
 | [infra/bootstrap/README.md](infra/bootstrap/README.md) | Creating the Terraform state backend |
 
 ## Contributing
@@ -390,5 +262,3 @@ Known gaps, listed so nobody has to find them by accident:
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-Face-Off is an [Akwannya Hub](https://akwannya-hub.org) program.
