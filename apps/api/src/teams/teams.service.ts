@@ -601,7 +601,7 @@ export class TeamsService {
             ? ranked.find((c) => c.id === competitionId)
             : ranked[0]
 
-        if (!scope) return { competition: null, members: [], unattributed: 0 }
+        if (!scope) return { competition: null, organizerAdjustment: 0, members: [], unattributed: 0 }
 
         const events = await this.prisma.scoreEvent.findMany({
             where: { teamId, competitionId: scope.id },
@@ -657,8 +657,18 @@ export class TeamsService {
             attempted.set(event.userId, set)
         }
 
+        // Organizer corrections are in the team's standing but in no member's
+        // row, so they are reported on their own, in percentage points of the
+        // final score, as the board shows them.
+        const adjustments = await this.prisma.scoreAdjustment.findMany({
+            where: { teamId, competitionId: scope.id },
+            select: { points: true },
+        })
+        const organizerAdjustment = adjustments.reduce((sum, a) => sum + Number(a.points), 0)
+
         return {
             competition: scope,
+            organizerAdjustment,
             members: team.members.map((member) => ({
                 userId: member.userId,
                 displayName: member.user.profile?.displayName ?? null,
