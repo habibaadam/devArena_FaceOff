@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertTeamAttemptsRemain } from './team-attempts';
+import { recordRun } from './run-stats';
 import { RoundsService } from '../rounds/rounds.service';
 import { ExecutionQueue } from '../execution/execution.queue';
 import { Judge0Client } from '../execution/judge0.client';
@@ -98,6 +99,15 @@ export class CodeService {
     );
 
     const results = await this.judge0.awaitBatch(tokens);
+
+    // Counts for the audience stage. Never the code or the output.
+    await recordRun(this.prisma, {
+      roundId: dto.roundId,
+      userId,
+      challengeId: dto.challengeId,
+      passed: results.filter((r) => isPass(r.statusId)).length,
+      total: visible.length,
+    });
 
     return {
       results: visible.map((tc, index) => {
