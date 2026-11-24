@@ -41,7 +41,7 @@ flowchart TB
     WORKER -->|"results"| PG
 ```
 
-**Components**
+**Components Explained**
 
 | Component | Runs on | Responsibility |
 | --- | --- | --- |
@@ -61,6 +61,87 @@ flowchart TB
 - **Code submissions.** These take the longer path through the queue. The API queues a job, the worker picks it up and asks Judge0 to run the code, and the results are written to PostgreSQL. The browser polls for the outcome. The step-by-step sequence is in [Code submission flow](#code-submission-flow).
 
 **Boundaries.** Only the API can reach Judge0, because it is the component that runs untrusted code. PostgreSQL accepts connections only from the application server's security group and is not reachable from the internet. The instance and the database are in the same availability zone, which keeps each database round trip well under a millisecond.
+
+
+## Features
+
+**Challenges**
+- Three formats that can be mixed in one round: multiple choice questions, coding problems, and bug hunts (fix a program that gives wrong answers, given a bug report and the failing output).
+- Eight languages offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round.
+- Question bank with bulk import for all three formats.
+
+**Running a competition**
+- Competitions and rounds with a state machine (draft, scheduled, live, paused, completed, finalized, archived).
+- A clock for each part of a round, started by the participant, with an optional per-question timer for questions.
+- Individual, team or hybrid scoring, weighted rounds, attempt limits, negative marking and result reveal modes.
+- Organizers can open the parts of a round one at a time, preview a round without writing any data, pair teams for head-to-head matchups, and record score adjustments with a reason.
+- Teams with join codes and join requests. Teams belong to the platform and carry across competitions.
+
+**Audience screen**
+- A public full-screen page that rotates through scenes: an arena with a live event feed, the problem currently open with a progress lane for each team, standings, duels and spotlights.
+- Fed by a server-sent event stream with a polling fallback. It shows counts only, never source code, names or hidden tests.
+
+**Integrity and administration**
+- Leaving the competition page is recorded as a strike, with free warnings, a capped penalty, and a waive option for organizers.
+- Audit log, announcements, in-app notifications, user management and a system health page.
+
+
+## Tech stack
+
+**Frontend**
+
+![Next.js](https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![TanStack Query](https://img.shields.io/badge/TanStack%20Query-FF4154?style=for-the-badge&logo=reactquery&logoColor=white)
+![Framer Motion](https://img.shields.io/badge/Framer%20Motion-0055FF?style=for-the-badge&logo=framer&logoColor=white)
+![CodeMirror](https://img.shields.io/badge/CodeMirror-D30707?style=for-the-badge&logo=codemirror&logoColor=white)
+
+**Backend**
+
+![NestJS](https://img.shields.io/badge/NestJS-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-FF4438?style=for-the-badge&logo=redis&logoColor=white)
+![BullMQ](https://img.shields.io/badge/BullMQ-D6254D?style=for-the-badge)
+![Judge0](https://img.shields.io/badge/Judge0-1F2937?style=for-the-badge)
+![JWT](https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
+![Google OAuth](https://img.shields.io/badge/Google%20OAuth-4285F4?style=for-the-badge&logo=google&logoColor=white)
+![Resend](https://img.shields.io/badge/Resend-000000?style=for-the-badge&logo=resend&logoColor=white)
+
+**Cloud and delivery**
+
+![AWS EC2](https://img.shields.io/badge/AWS%20EC2-232F3E?style=for-the-badge)
+![AWS ECR](https://img.shields.io/badge/AWS%20ECR-232F3E?style=for-the-badge)
+![AWS RDS](https://img.shields.io/badge/AWS%20RDS-232F3E?style=for-the-badge)
+![AWS IAM OIDC](https://img.shields.io/badge/AWS%20IAM%20OIDC-232F3E?style=for-the-badge)
+![AWS Systems Manager](https://img.shields.io/badge/AWS%20Systems%20Manager-232F3E?style=for-the-badge)
+![AWS S3 and DynamoDB](https://img.shields.io/badge/AWS%20S3%20and%20DynamoDB-232F3E?style=for-the-badge)
+![Terraform](https://img.shields.io/badge/Terraform-844FBA?style=for-the-badge&logo=terraform&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)
+![Caddy](https://img.shields.io/badge/Caddy-1F88C0?style=for-the-badge&logo=caddy&logoColor=white)
+
+**Tooling**
+
+![pnpm](https://img.shields.io/badge/pnpm-F69220?style=for-the-badge&logo=pnpm&logoColor=white)
+![Jest](https://img.shields.io/badge/Jest-C21325?style=for-the-badge&logo=jest&logoColor=white)
+![ESLint](https://img.shields.io/badge/ESLint-4B32C3?style=for-the-badge&logo=eslint&logoColor=white)
+![k6](https://img.shields.io/badge/k6-7D64FF?style=for-the-badge&logo=k6&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white)
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, TanStack Query, CodeMirror 6, Framer Motion |
+| Backend | NestJS 11, TypeScript, Prisma 6, PostgreSQL, BullMQ on Redis |
+| Code execution | Judge0 CE |
+| Auth and mail | Passport and JWT, Google OAuth 2.0, bcrypt, Resend |
+| Hosting | Vercel (web), AWS (API, database, registry) |
+| Delivery | GitHub Actions, Terraform, Docker |
+| Tooling | pnpm workspaces, Jest, ESLint |
+
 
 ### Code submission flow
 
@@ -109,41 +190,6 @@ sequenceDiagram
 - Standings are computed in SQL when read, so a correction appears on every screen at once.
 
 The data model is in [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
-
-## Features
-
-**Challenges**
-- Three formats that can be mixed in one round: multiple choice questions, coding problems, and bug hunts (fix a program that gives wrong answers, given a bug report and the failing output).
-- Eight languages offered (Python, JavaScript, TypeScript, Java, C++, C, Go, C#), chosen per round.
-- Question bank with bulk import for all three formats.
-
-**Running a competition**
-- Competitions and rounds with a state machine (draft, scheduled, live, paused, completed, finalized, archived).
-- A clock for each part of a round, started by the participant, with an optional per-question timer for questions.
-- Individual, team or hybrid scoring, weighted rounds, attempt limits, negative marking and result reveal modes.
-- Organizers can open the parts of a round one at a time, preview a round without writing any data, pair teams for head-to-head matchups, and record score adjustments with a reason.
-- Teams with join codes and join requests. Teams belong to the platform and carry across competitions.
-
-**Audience screen**
-- A public full-screen page that rotates through scenes: an arena with a live event feed, the problem currently open with a progress lane for each team, standings, duels and spotlights.
-- Fed by a server-sent event stream with a polling fallback. It shows counts only, never source code, names or hidden tests.
-
-**Integrity and administration**
-- Leaving the competition page is recorded as a strike, with free warnings, a capped penalty, and a waive option for organizers.
-- Audit log, announcements, in-app notifications, user management and a system health page.
-
-
-## Tech stack
-
-| Layer | Technology |
-| --- | --- |
-| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, TanStack Query, CodeMirror 6, Framer Motion |
-| Backend | NestJS 11, TypeScript, Prisma 6, PostgreSQL, BullMQ on Redis |
-| Code execution | Judge0 CE |
-| Auth and mail | Passport and JWT, Google OAuth 2.0, bcrypt, Resend |
-| Hosting | Vercel (web), AWS (API, database, registry) |
-| Delivery | GitHub Actions, Terraform, Docker |
-| Tooling | pnpm workspaces, Jest, ESLint |
 
 ## Getting started
 
