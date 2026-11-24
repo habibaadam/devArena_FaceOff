@@ -394,6 +394,9 @@ export interface TeamContribution {
   /// in none of the member rows, so a total built from the rows alone reads
   /// lower than the board.
   unattributedScore: number;
+  /// Net organizer corrections for the team, in percentage points of the final
+  /// score. In the standing but in no member's row.
+  organizerAdjustment?: number;
 }
 
 export interface TeamLeaderboardRow {
