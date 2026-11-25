@@ -190,8 +190,8 @@ export class RoundsController {
     return this.rounds.transition(id, RoundState.LIVE);
   }
 
-  /// Opens one part of a round that runs its parts one at a time. Only the
-  /// open part can be started or submitted to.
+  /// Opens one part of a round that runs its parts one at a time. Only open
+  /// parts can be started or submitted to. Other open parts stay open.
   @Post('rounds/:id/open-part')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.ORGANIZER)
@@ -200,6 +200,19 @@ export class RoundsController {
     @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
   ) {
     return this.rounds.openPart(id, segment);
+  }
+
+  /// Closes one part. A participant's clock keeps running, but they can no
+  /// longer start the part or submit to it, so closing a part mid-way costs them
+  /// the rest of their time on it. Nothing already submitted is touched.
+  @Post('rounds/:id/close-part')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ORGANIZER)
+  closePart(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
+  ) {
+    return this.rounds.closePart(id, segment);
   }
 
   @Post('rounds/:id/end')

@@ -275,7 +275,14 @@ export class RoundsService {
         // nobody sits on a screen with nothing open. Only when nothing is open
         // yet: resuming a paused round must not rewind it to the first part.
         let firstPart: ChallengeType | undefined
-        if (to === RoundState.LIVE && round.partsOrdered && !round.activeSegment) {
+        // Only on the first start. A resume from pause keeps whatever the organizer
+        // left open, including nothing: an empty list there is a choice, not a gap.
+        if (
+            to === RoundState.LIVE &&
+            round.state !== RoundState.PAUSED &&
+            round.partsOrdered &&
+            round.openSegments.length === 0
+        ) {
             const links = await this.prisma.roundChallenge.findMany({
                 where: { roundId },
                 select: { challenge: { select: { type: true } } },
@@ -288,7 +295,7 @@ export class RoundsService {
             where: { id: roundId },
             data: {
                 state: to,
-                activeSegment: firstPart,
+                openSegments: firstPart ? [firstPart] : undefined,
                 startsAt: to === RoundState.LIVE && !round.startsAt ? now : undefined,
                 // `&& !round.endsAt` matters for the FINALIZED -> COMPLETED
                 // unlock: without it, unlocking a round to correct its scores
@@ -315,16 +322,31 @@ export class RoundsService {
         return updated
     }
 
-    /// Opens one part of a round that runs its parts one at a time.
+    /// Opens one part of a round that runs its parts one at a time. Other open
+    /// parts stay open: closing one is a separate, deliberate act (`closePart`).
     ///
-    /// Only moves the pointer. A clock a participant already has is left alone:
-    /// it keeps counting, but they can no longer submit to a part that is not
-    /// the open one.
+    /// Only moves the list. A clock a participant already has is left alone.
     async openPart(roundId: string, segment: ChallengeType) {
+        const round = await this.requireOrderedRound(roundId, segment)
+        return this.setOpenSegments(roundId, [...round.openSegments, segment])
+    }
+
+    /// Closes one part. Participants can no longer start it or submit to it, but
+    /// a clock they already have keeps running and nothing they submitted is
+    /// touched. Closing a part that is not open changes nothing.
+    async closePart(roundId: string, segment: ChallengeType) {
+        const round = await this.requireOrderedRound(roundId, segment)
+        return this.setOpenSegments(
+            roundId,
+            round.openSegments.filter((kind) => kind !== segment)
+        )
+    }
+
+    private async requireOrderedRound(roundId: string, segment: ChallengeType) {
         const round = await this.requireRound(roundId)
 
         if (round.state !== RoundState.LIVE && round.state !== RoundState.PAUSED) {
-            throw new BadRequestException('Parts can only be opened while the round is live or paused')
+            throw new BadRequestException('Parts can only be changed while the round is live or paused')
         }
         if (!round.partsOrdered) {
             throw new BadRequestException('This round does not open its parts one at a time')
@@ -336,10 +358,16 @@ export class RoundsService {
         if (held === 0) {
             throw new BadRequestException('This round holds no challenges of that kind')
         }
+        return round
+    }
 
+    /// Stored once each and in the running order, whichever order the organizer
+    /// acted in, so the list reads the same everywhere.
+    private setOpenSegments(roundId: string, segments: ChallengeType[]) {
+        const unique = SEGMENT_ORDER.filter((kind) => segments.includes(kind))
         return this.prisma.round.update({
             where: { id: roundId },
-            data: { activeSegment: segment },
+            data: { openSegments: unique },
         })
     }
 
@@ -389,10 +417,10 @@ export class RoundsService {
 
         return {
             segments,
-            /// Whether the organizer opens parts one at a time, and which is
+            /// Whether the organizer opens parts one at a time, and which are
             /// open. Only meaningful when `partsOrdered` is true.
             partsOrdered: round.partsOrdered,
-            activeSegment: round.activeSegment,
+            openSegments: round.openSegments,
             /// The part whose clock is running, if any. Only one may run at a
             /// time, so this is what blocks starting another.
             runningSegment: segments.find((s) => s.attempt && !s.closed)?.segment ?? null,
@@ -766,7 +794,7 @@ export class RoundsService {
                 mcqQuestionSeconds: true,
                 mcqLateCapPercent: true,
                 partsOrdered: true,
-                activeSegment: true,
+                openSegments: true,
                 integrityPenaltyPercent: true,
                 integrityFreeWarnings: true,
                 mcqTeamAttempts: true,
@@ -853,7 +881,7 @@ export class RoundsService {
                 mcqQuestionSeconds: true,
                 mcqLateCapPercent: true,
                 partsOrdered: true,
-                activeSegment: true,
+                openSegments: true,
                 integrityPenaltyPercent: true,
                 integrityFreeWarnings: true,
                 mcqTeamAttempts: true,
@@ -1007,7 +1035,7 @@ export class RoundsService {
                 codingTeamAttempts: true,
                 debuggingTeamAttempts: true,
                 partsOrdered: true,
-                activeSegment: true,
+                openSegments: true,
             },
         })
 
