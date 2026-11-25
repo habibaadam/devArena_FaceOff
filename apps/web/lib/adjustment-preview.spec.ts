@@ -1,4 +1,4 @@
-import { previewAdjustment, parsePoints } from './adjustment-preview';
+import { ordinal, previewAdjustment, parsePoints } from './adjustment-preview';
 
 const rows = [
   { teamId: 'a', name: 'Codeweavers', finalScore: 0.574 },
@@ -57,5 +57,16 @@ describe('parsePoints', () => {
   it('accepts the limits exactly', () => {
     expect(parsePoints('25')).toBe(25);
     expect(parsePoints('-25')).toBe(-25);
+  });
+});
+
+describe('ordinal', () => {
+  it.each([
+    [1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'],
+    [11, '11th'], [12, '12th'], [13, '13th'],
+    [21, '21st'], [22, '22nd'], [23, '23rd'],
+    [101, '101st'], [111, '111th'],
+  ])('%p is %p', (n, text) => {
+    expect(ordinal(n)).toBe(text);
   });
 });

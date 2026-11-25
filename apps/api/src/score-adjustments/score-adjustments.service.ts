@@ -3,11 +3,14 @@ import { CompetitionState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
+import { teamsInCompetition } from '../teams/team-scope';
 import type { CreateScoreAdjustmentDto } from './dto/score-adjustment.dto';
 
 /// Mirrors the CHECK on score_adjustments, so an organizer is told in words
 /// rather than by a database error.
 const LIMIT = 25;
+/// The column holds three decimals, so anything smaller is stored as zero.
+const SMALLEST = 0.001;
 
 @Injectable()
 export class ScoreAdjustmentsService {
@@ -20,6 +23,9 @@ export class ScoreAdjustmentsService {
   async create(organizerId: string, competitionId: string, dto: CreateScoreAdjustmentDto) {
     if (dto.points === 0) {
       throw new BadRequestException('An adjustment of zero changes nothing');
+    }
+    if (Math.abs(dto.points) < SMALLEST) {
+      throw new BadRequestException(`An adjustment must be at least ${SMALLEST} points`);
     }
     if (Math.abs(dto.points) > LIMIT) {
       throw new BadRequestException(`An adjustment can be at most ${LIMIT} points either way`);
@@ -38,11 +44,17 @@ export class ScoreAdjustmentsService {
       throw new BadRequestException('An archived competition cannot be adjusted');
     }
 
-    const team = await this.prisma.team.findUnique({
-      where: { id: dto.teamId },
+    // Teams belong to the platform, so existing is not enough: an adjustment for a
+    // team outside this competition would be saved and never shown. Same notion
+    // of taking part as the board uses (an enrolled member), or already scored.
+    const team = await this.prisma.team.findFirst({
+      where: {
+        id: dto.teamId,
+        OR: [teamsInCompetition(competitionId), { scoreEvents: { some: { competitionId } } }],
+      },
       select: { id: true, name: true },
     });
-    if (!team) throw new NotFoundException('Team not found');
+    if (!team) throw new NotFoundException('That team is not taking part in this competition');
 
     const created = await this.prisma.scoreAdjustment.create({
       data: {
@@ -76,13 +88,18 @@ export class ScoreAdjustmentsService {
     });
   }
 
-  /// Undo. The row is removed rather than counter-balanced, so the standings
-  /// return to exactly what they were; the audit log keeps the record.
+  /// Undo. The row is removed rather than counter-balanced, so the standing is
+  /// recalculated without it. That equals the earlier standing except where the
+  /// team's score had been held at the floor of zero by the adjustment; the audit
+  /// log keeps the record either way.
   async remove(organizerId: string, id: string) {
     const existing = await this.prisma.scoreAdjustment.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Adjustment not found');
 
-    await this.prisma.scoreAdjustment.delete({ where: { id } });
+    // deleteMany, so a second undo that races the first is a clean not found
+    // instead of an unhandled error from deleting a row that is already gone.
+    const { count } = await this.prisma.scoreAdjustment.deleteMany({ where: { id } });
+    if (count === 0) throw new NotFoundException('Adjustment not found');
 
     await this.audit.record({
       actorId: organizerId,

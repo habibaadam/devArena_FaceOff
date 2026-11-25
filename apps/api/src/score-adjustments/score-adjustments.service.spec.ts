@@ -12,13 +12,13 @@ function build(opts: { state?: CompetitionState; team?: boolean; existing?: obje
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', state }),
     },
     team: {
-      findUnique: jest.fn().mockResolvedValue(team ? { id: 't1', name: 'Codeweavers' } : null),
+      findFirst: jest.fn().mockResolvedValue(team ? { id: 't1', name: 'Codeweavers' } : null),
     },
     scoreAdjustment: {
       create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'a1', ...data })),
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(existing),
-      delete: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -107,6 +107,37 @@ describe('ScoreAdjustmentsService.create', () => {
     await expect(service.create('org1', 'c1', dto)).rejects.toThrow(NotFoundException);
   });
 
+  it('only accepts a team that takes part in this competition', async () => {
+    // Teams belong to the platform. A team from elsewhere would be saved and
+    // listed but never appear on this board, which reads as a silent no-op.
+    const { service, prisma } = build();
+
+    await service.create('org1', 'c1', dto);
+
+    const where = JSON.stringify((prisma.team.findFirst as jest.Mock).mock.calls[0][0].where);
+    expect(where).toContain('"id":"t1"');
+    // Either enrolled in the competition, or already has scores in it.
+    expect(where).toContain('participations');
+    expect(where).toContain('scoreEvents');
+    expect(where).toContain('c1');
+  });
+
+  it('refuses a team that is not in the competition, and writes nothing', async () => {
+    const { service, prisma } = build({ team: false });
+
+    await expect(service.create('org1', 'c1', dto)).rejects.toThrow(/not taking part/i);
+    expect(prisma.scoreAdjustment.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a value too small to store, which the database would round to zero', async () => {
+    const { service, prisma } = build();
+
+    await expect(service.create('org1', 'c1', { ...dto, points: 0.0004 })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.scoreAdjustment.create).not.toHaveBeenCalled();
+  });
+
   it('refuses a competition that does not exist', async () => {
     const { service, prisma } = build();
     (prisma.competition.findUnique as jest.Mock).mockResolvedValue(null);
@@ -138,7 +169,7 @@ describe('ScoreAdjustmentsService.remove', () => {
 
     await service.remove('org1', 'a1');
 
-    expect(prisma.scoreAdjustment.delete).toHaveBeenCalledWith({ where: { id: 'a1' } });
+    expect(prisma.scoreAdjustment.deleteMany).toHaveBeenCalledWith({ where: { id: 'a1' } });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'score_adjustment.delete', entityId: 'a1' }),
     );
@@ -149,6 +180,15 @@ describe('ScoreAdjustmentsService.remove', () => {
     const { service, prisma } = build({ existing: null });
 
     await expect(service.remove('org1', 'a1')).rejects.toThrow(NotFoundException);
-    expect(prisma.scoreAdjustment.delete).not.toHaveBeenCalled();
+    expect(prisma.scoreAdjustment.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('answers not found, not a server error, when two undos race', async () => {
+    // The row existed when read and was gone by the time of the delete.
+    const { service, prisma, audit } = build({ existing: row });
+    (prisma.scoreAdjustment.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(service.remove('org1', 'a1')).rejects.toThrow(NotFoundException);
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });

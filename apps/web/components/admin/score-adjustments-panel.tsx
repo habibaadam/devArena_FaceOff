@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
 import { formatScore } from '@/lib/score-format';
-import { parsePoints, previewAdjustment, ADJUSTMENT_LIMIT } from '@/lib/adjustment-preview';
+import { ordinal, parsePoints, previewAdjustment, ADJUSTMENT_LIMIT } from '@/lib/adjustment-preview';
 import type { TeamLeaderboard } from '@/lib/types';
 
 interface Adjustment {
@@ -102,9 +102,12 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
     return <Skeleton className="h-48 w-full rounded-xl" />;
   }
   if (board.error || !board.data) {
+    // The team standings are only served for a published competition, but any
+    // failure lands here, so say what happened rather than guess why.
     return (
-      <p className="text-[13px] text-danger">
-        Could not load the team standings. Adjustments need the competition to be published.
+      <p role="alert" className="text-[13px] text-danger">
+        Could not load the team standings. Check that the competition is published and that
+        you are online, then reload the page.
       </p>
     );
   }
@@ -131,7 +134,6 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
         />
         <Field
           label="Points"
-          inputMode="decimal"
           placeholder="-0.5"
           hint="Negative deducts, positive credits."
           value={pointsText}
@@ -153,18 +155,22 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
         onChange={(e) => setReason(e.target.value)}
       />
 
-      {preview && (
-        <p className="rounded-lg border border-line bg-surface-1 px-4 py-3 text-[14px]" aria-live="polite">
-          <span className="font-mono tabular-nums">
-            {formatScore(preview.before)} → {formatScore(preview.after)}
-          </span>
-          <span className="ml-3 text-ink-dim">
-            {preview.rankBefore === preview.rankAfter
-              ? `stays ${preview.rankAfter}${preview.rankAfter === 1 ? 'st' : preview.rankAfter === 2 ? 'nd' : preview.rankAfter === 3 ? 'rd' : 'th'}`
-              : `rank ${preview.rankBefore} → ${preview.rankAfter}`}
-          </span>
-        </p>
-      )}
+      {/* Always in the page so a screen reader is already watching it when the
+          preview appears; the box itself only shows once there is something to say. */}
+      <div aria-live="polite">
+        {preview && (
+          <p className="rounded-lg border border-line bg-surface-1 px-4 py-3 text-[14px]">
+            <span className="font-mono tabular-nums">
+              {formatScore(preview.before)} → {formatScore(preview.after)}
+            </span>
+            <span className="ml-3 text-ink-dim">
+              {preview.rankBefore === preview.rankAfter
+                ? `stays ${ordinal(preview.rankAfter)}`
+                : `rank ${preview.rankBefore} → ${preview.rankAfter}`}
+            </span>
+          </p>
+        )}
+      </div>
 
       <Button loading={create.isPending} disabled={!canSave} onClick={() => create.mutate()}>
         Save adjustment
@@ -172,7 +178,11 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
 
       <div className="border-t border-line pt-5">
         <h3 className="text-[14px] font-semibold">Recorded adjustments</h3>
-        {!history.data || history.data.length === 0 ? (
+        {history.error ? (
+          <p role="alert" className="mt-2 text-[13px] text-danger">
+            Could not load the recorded adjustments.
+          </p>
+        ) : !history.data || history.data.length === 0 ? (
           <p className="mt-2 text-[13px] text-ink-dim">None yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-line/60">
@@ -192,7 +202,12 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
                     {new Date(a.createdAt).toLocaleString()}
                   </p>
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => setUndoing(a)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`Undo the adjustment for ${a.team.name}`}
+                  onClick={() => setUndoing(a)}
+                >
                   Undo
                 </Button>
               </li>
@@ -206,7 +221,7 @@ export function ScoreAdjustmentsPanel({ competitionId }: { competitionId: string
         title="Undo this adjustment?"
         description={
           undoing
-            ? `${undoing.team.name}'s standing goes back by ${signed(-Number(undoing.points))} points. The record stays in the audit log.`
+            ? `This removes the ${signed(Number(undoing.points))} point adjustment for ${undoing.team.name}. If their score was already at the floor of zero, it may not move by the full amount. The record stays in the audit log.`
             : ''
         }
         confirmLabel="Undo adjustment"

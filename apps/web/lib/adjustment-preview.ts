@@ -46,3 +46,11 @@ export function previewAdjustment(rows: StandingRow[], teamId: string, points: n
     rankAfter: rankOf(after, others),
   };
 }
+
+/// 1st, 2nd, 3rd, 4th, 11th, 21st. The teens are all "th".
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  const suffix = { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th';
+  return `${n}${suffix}`;
+}
