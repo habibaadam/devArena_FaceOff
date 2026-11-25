@@ -5,7 +5,7 @@ const ORDER: readonly ChallengeType[] = ['MCQ', 'CODING', 'DEBUGGING'];
 
 export interface PartGate {
   partsOrdered?: boolean;
-  activeSegment?: ChallengeType | null;
+  openSegments?: readonly ChallengeType[];
 }
 
 /// Whether a participant may work on this part right now.
@@ -15,15 +15,19 @@ export interface PartGate {
 /// same rule; this only decides what the page shows.
 export function isPartOpen(round: PartGate, segment: ChallengeType): boolean {
   if (!round.partsOrdered) return true;
-  return round.activeSegment === segment;
+  return (round.openSegments ?? []).includes(segment);
 }
 
-/// The parts an organizer can open next: those the round holds, in running
-/// order, minus the one already open. Empty unless the round runs one at a time.
-export function nextPartsToOpen(
+/// One control per part the round holds, in running order, and whether that
+/// part is open. The organizer sees Open for a closed part and Close for an open
+/// one. Empty unless the round runs one at a time.
+export function partControls(
   round: PartGate,
   counts: Record<ChallengeType, number> | undefined,
-): ChallengeType[] {
+): { kind: ChallengeType; open: boolean }[] {
   if (!round.partsOrdered || !counts) return [];
-  return ORDER.filter((kind) => counts[kind] > 0 && kind !== round.activeSegment);
+  return ORDER.filter((kind) => counts[kind] > 0).map((kind) => ({
+    kind,
+    open: (round.openSegments ?? []).includes(kind),
+  }));
 }

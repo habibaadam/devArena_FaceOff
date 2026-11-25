@@ -473,9 +473,10 @@ model Round {
   /// started whenever the round is live.
   partsOrdered Boolean @default(false)
 
-  /// The one part participants may start or submit to while `partsOrdered` is
-  /// on. Null means no part is open yet. Ignored when `partsOrdered` is off.
-  activeSegment ChallengeType?
+  /// The parts participants may start or submit to while `partsOrdered` is on.
+  /// The organizer opens and closes each one separately, so several can be open
+  /// together. Empty means nothing is open yet. Ignored when `partsOrdered` is off.
+  openSegments ChallengeType[] @default([])
 
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this

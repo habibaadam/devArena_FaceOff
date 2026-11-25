@@ -190,8 +190,8 @@ export class RoundsController {
     return this.rounds.transition(id, RoundState.LIVE);
   }
 
-  /// Opens one part of a round that runs its parts one at a time. Only the
-  /// open part can be started or submitted to.
+  /// Opens one part of a round that runs its parts one at a time. Only open
+  /// parts can be started or submitted to. Other open parts stay open.
   @Post('rounds/:id/open-part')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.ORGANIZER)
@@ -200,6 +200,18 @@ export class RoundsController {
     @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
   ) {
     return this.rounds.openPart(id, segment);
+  }
+
+  /// Closes one part. Running clocks are left alone; new starts and submissions
+  /// to that part are refused.
+  @Post('rounds/:id/close-part')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ORGANIZER)
+  closePart(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('segment', new ParseEnumPipe(ChallengeType)) segment: ChallengeType,
+  ) {
+    return this.rounds.closePart(id, segment);
   }
 
   @Post('rounds/:id/end')
