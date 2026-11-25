@@ -247,3 +247,23 @@ Matchup cards in those competitions are stored rows and will render **0–0**,
 because they sum the attributions that were just cleared. That is a known
 consequence, not a separate bug; if it matters, hide fixtures for a settled
 competition with no attributed scores before deploying.
+
+---
+
+## Why the pipeline is built this way
+
+Most of the structure in `.github/workflows/deploy.yml` comes from something that went wrong.
+
+**Migrations run before the serving container is replaced.** An earlier version ran them inside the new container as it started. When a migration could not apply, the container exited before it bound a port, and by then the old one was already gone, so the site was down until the image was rolled back by hand. Now a migration that cannot apply stops the deploy while the old container keeps answering. A failed deploy is annoying, but it is not an outage.
+
+**The migrate step checks which database it is about to change.** The deploy compares the database host seen by the one-off migration container with the host seen by the running service, and aborts if they differ. A deploy that migrated the wrong database and still turned green would be worse than one that failed.
+
+**The tests run again inside the deploy workflow.** A workflow cannot depend on another workflow, so the separate CI run did not stop a deploy. A merge commit that neither branch contained once reached `docker build` and broke it. The same lint, typecheck, test and build steps now run as a job the deploy needs. The build is included because it is the one command the image runs, and it uses a different TypeScript config than the typecheck.
+
+**Images are tagged with the commit SHA.** Rolling back means deploying an earlier tag, not rebuilding old code and hoping.
+
+**A concurrency group stops two deploys from racing.**
+
+**The deploy polls SSM instead of using its built-in waiter.** The waiter gives up after about 100 seconds, and a pull, a migration and a restart can take longer. A pipeline that reports failure while the release is succeeding sends the operator toward an unnecessary rollback.
+
+**The OIDC trust policy has to match GitHub's hardened subject claim.** With that option on, the `sub` claim carries the numeric owner and repository IDs alongside the names. A trust policy written from the documentation never matches, and AWS reports only that the role cannot be assumed, which looks identical to a missing provider or a wrong branch. If an assume fails and the policy reads correctly, print the token's claims from a workflow step (the claims, never the raw token) and write the policy against what GitHub actually sends.
