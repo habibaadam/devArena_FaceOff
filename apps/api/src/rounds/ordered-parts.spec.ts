@@ -367,6 +367,19 @@ describe('RoundsService — ordered parts on start and preview', () => {
     expect(data.openSegments).toBeUndefined();
   });
 
+  it('does not reopen the first part when a paused round resumes with everything closed', async () => {
+    // The organizer closed every part on purpose. Resuming must not undo that.
+    const { service, prisma } = build(
+      { state: RoundState.PAUSED, openSegments: [] },
+      [ChallengeType.MCQ, ChallengeType.CODING],
+    );
+
+    await service.transition('r1', RoundState.LIVE);
+
+    const data = (prisma.round.update as jest.Mock).mock.calls[0][0].data;
+    expect(data.openSegments).toBeUndefined();
+  });
+
   it('does not touch the open part on a round that is not ordered', async () => {
     const { service, prisma } = build({ partsOrdered: false }, [ChallengeType.MCQ]);
 

@@ -202,8 +202,9 @@ export class RoundsController {
     return this.rounds.openPart(id, segment);
   }
 
-  /// Closes one part. Running clocks are left alone; new starts and submissions
-  /// to that part are refused.
+  /// Closes one part. A participant's clock keeps running, but they can no
+  /// longer start the part or submit to it, so closing a part mid-way costs them
+  /// the rest of their time on it. Nothing already submitted is touched.
   @Post('rounds/:id/close-part')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.ORGANIZER)
