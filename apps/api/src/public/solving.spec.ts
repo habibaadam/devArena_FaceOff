@@ -131,23 +131,32 @@ import { pickPart } from './solving';
 
 describe('pickPart', () => {
   it('follows the open part when the organizer opens them one at a time', () => {
-    expect(pickPart({ partsOrdered: true, activeSegment: 'DEBUGGING' }, ['CODING', 'DEBUGGING'])).toBe('DEBUGGING');
+    expect(pickPart({ partsOrdered: true, openSegments: ['DEBUGGING'] }, ['CODING', 'DEBUGGING'])).toBe('DEBUGGING');
+  });
+
+  it('prefers coding when several parts are open, then debugging', () => {
+    expect(pickPart({ partsOrdered: true, openSegments: ['MCQ', 'CODING', 'DEBUGGING'] }, ['MCQ', 'CODING', 'DEBUGGING'])).toBe('CODING');
+    expect(pickPart({ partsOrdered: true, openSegments: ['MCQ', 'DEBUGGING'] }, ['MCQ', 'CODING', 'DEBUGGING'])).toBe('DEBUGGING');
+  });
+
+  it('shows nothing for a part that is closed even though the round holds it', () => {
+    expect(pickPart({ partsOrdered: true, openSegments: ['MCQ'] }, ['MCQ', 'CODING'])).toBeNull();
   });
 
   it('shows nothing while a question set is the open part, since it has no problem to show', () => {
-    expect(pickPart({ partsOrdered: true, activeSegment: 'MCQ' }, ['MCQ', 'CODING'])).toBeNull();
+    expect(pickPart({ partsOrdered: true, openSegments: ['MCQ'] }, ['MCQ', 'CODING'])).toBeNull();
   });
 
   it('shows nothing while no part is open yet', () => {
-    expect(pickPart({ partsOrdered: true, activeSegment: null }, ['CODING'])).toBeNull();
+    expect(pickPart({ partsOrdered: true, openSegments: [] }, ['CODING'])).toBeNull();
   });
 
   it('prefers coding, then debugging, when parts are not ordered', () => {
-    expect(pickPart({ partsOrdered: false, activeSegment: null }, ['MCQ', 'DEBUGGING', 'CODING'])).toBe('CODING');
-    expect(pickPart({ partsOrdered: false, activeSegment: null }, ['MCQ', 'DEBUGGING'])).toBe('DEBUGGING');
+    expect(pickPart({ partsOrdered: false, openSegments: [] }, ['MCQ', 'DEBUGGING', 'CODING'])).toBe('CODING');
+    expect(pickPart({ partsOrdered: false, openSegments: [] }, ['MCQ', 'DEBUGGING'])).toBe('DEBUGGING');
   });
 
   it('is null for a round with only questions', () => {
-    expect(pickPart({ partsOrdered: false, activeSegment: null }, ['MCQ'])).toBeNull();
+    expect(pickPart({ partsOrdered: false, openSegments: [] }, ['MCQ'])).toBeNull();
   });
 });

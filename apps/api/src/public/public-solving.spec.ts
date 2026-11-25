@@ -10,7 +10,7 @@ const ROUND = {
   id: 'round-1',
   state: RoundState.LIVE,
   partsOrdered: true,
-  activeSegment: 'CODING',
+  openSegments: ['CODING'],
   mcqDurationSeconds: null,
   codingDurationSeconds: 3600,
   debuggingDurationSeconds: null,
@@ -76,7 +76,7 @@ describe('PublicService.solving', () => {
   });
 
   it('is empty while the open part has no problems to show', async () => {
-    const { service } = build({ round: { ...ROUND, activeSegment: 'MCQ' } });
+    const { service } = build({ round: { ...ROUND, openSegments: ['MCQ'] } });
     expect(await service.solving('face-off')).toMatchObject({ part: null, problems: [], teams: [] });
   });
 
@@ -110,6 +110,67 @@ describe('PublicService.solving', () => {
     expect(args).not.toContain('starterCode');
     expect(args).not.toContain('brokenCode');
     expect(args).not.toContain('failingTestOutput');
+  });
+
+  it('only reads published challenges, so one unpublished after attaching never goes public', async () => {
+    const { service, prisma } = build();
+
+    await service.solving('face-off');
+
+    const problems = (prisma.roundChallenge.findMany as jest.Mock).mock.calls.find((c) =>
+      JSON.stringify(c[0]).includes('testCases'),
+    );
+    expect(JSON.stringify(problems![0].where)).toContain('"isPublished":true');
+  });
+
+  it('caps the text it serves publicly, so one oversized field cannot bloat every poll', async () => {
+    const { service, prisma } = build();
+    const big = 'x'.repeat(50_000);
+    (prisma.roundChallenge.findMany as jest.Mock).mockImplementation(() =>
+      Promise.resolve([
+        {
+          challenge: {
+            id: 'p1',
+            type: 'CODING',
+            title: 'T',
+            codingChallenge: {
+              statement: big,
+              inputFormat: big,
+              outputFormat: big,
+              constraints: big,
+              testCases: [{ stdin: big, expectedOutput: big }],
+              _count: { testCases: 3 },
+            },
+            debuggingChallenge: null,
+          },
+        },
+      ]),
+    );
+
+    const [problem] = (await service.solving('face-off')).problems;
+
+    expect(problem.statement.length).toBeLessThanOrEqual(4000);
+    expect(problem.inputFormat!.length).toBeLessThanOrEqual(500);
+    expect(problem.outputFormat!.length).toBeLessThanOrEqual(500);
+    expect(problem.constraints!.length).toBeLessThanOrEqual(500);
+    expect(problem.sample!.input.length).toBeLessThanOrEqual(1000);
+    expect(problem.sample!.output.length).toBeLessThanOrEqual(1000);
+  });
+
+  it('stamps the server time on each response, even one served from the cache', async () => {
+    // The clock on the stage is measured against serverNow, so a cached copy
+    // must not carry the time it was first built.
+    jest.useFakeTimers({ now: new Date('2026-11-28T10:00:00Z') });
+    try {
+      const { service } = build();
+      const first = await service.solving('face-off');
+      jest.setSystemTime(new Date('2026-11-28T10:00:04Z'));
+      const second = await service.solving('face-off');
+
+      expect(second.serverNow.getTime()).toBeGreaterThan(first.serverNow.getTime());
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('never selects source code from submissions, only counts', async () => {

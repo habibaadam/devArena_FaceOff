@@ -46,6 +46,9 @@ export interface StageState {
   spotlights: Spotlight[];
   progress: ProgressPayload | undefined;
   solving: SolvingPayload | undefined;
+  /// When the solving payload last arrived, so the stage clock is measured from
+  /// the response and not from when a scene happened to mount.
+  solvingAt: number;
   moments: { seq: number; list: Moment[] };
   connection: 'live' | 'polling';
   error: boolean;
@@ -265,6 +268,7 @@ export function useStage(slug: string): StageState {
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
     progress: progress.data,
     solving: solving.data,
+    solvingAt: solving.dataUpdatedAt,
     moments,
     connection,
     error: stageError(live.isError, live.data !== undefined, live.error?.message),

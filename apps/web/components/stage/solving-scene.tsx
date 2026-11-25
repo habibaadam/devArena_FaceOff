@@ -8,6 +8,8 @@ import {
   elapsedSeconds,
   formatClock,
   lastRunLabel,
+  leaderRow,
+  problemIndex,
   rankTeams,
   splitParagraphs,
   type Callout,
@@ -104,27 +106,32 @@ function Lane({ row, total, flash, reduceMotion }: { row: SolvingRow; total: num
 /// Counts only. The payload it reads carries no source code, no output, no
 /// hidden test and no person, so there is nothing on this screen a team could
 /// copy or learn from.
-export function SolvingScene({ data, roundName }: { data: SolvingPayload; roundName?: string }) {
+export function SolvingScene({
+  data,
+  roundName,
+  receivedAt,
+}: {
+  data: SolvingPayload;
+  roundName?: string;
+  /// When this payload arrived, from the query. The clock is measured from it, so
+  /// a payload that landed while another scene was showing is not treated as new.
+  receivedAt?: number;
+}) {
   const reduceMotion = useReducedMotion();
   const problems = data.problems;
 
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    if (problems.length < 2) return;
-    const timer = setInterval(() => setIndex((i) => i + 1), PROBLEM_MS);
-    return () => clearInterval(timer);
-  }, [problems.length]);
-
-  const problem = problems[problems.length ? index % problems.length : 0];
-
   // The server's clock, carried forward by the screen's own ticks.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const receivedAt = useMemo(() => Date.now(), [data]);
+  const fallbackReceivedAt = useMemo(() => Date.now(), []);
+  const arrivedAt = receivedAt ?? fallbackReceivedAt;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // From the clock, so the rotation carries across the scene's visits.
+  const index = problemIndex(now, problems.length, PROBLEM_MS);
+  const problem = problems[index];
 
   const rows = useMemo(() => (problem ? rankTeams(data, problem.id) : []), [data, problem]);
 
@@ -157,9 +164,10 @@ export function SolvingScene({ data, roundName }: { data: SolvingPayload; roundN
 
   if (!problem) return null;
 
-  const elapsed = elapsedSeconds(data, receivedAt, now);
+  const elapsed = elapsedSeconds(data, arrivedAt, now);
   const duration = data.durationSeconds;
-  const [lead, ...rest] = rows;
+  const lead = leaderRow(rows);
+  const rest = lead ? rows.filter((r) => r.teamId !== lead.teamId) : rows;
   const words = problem.title.split(' ');
   const split = Math.ceil(words.length / 2);
   const paragraphs = splitParagraphs(problem.statement);
@@ -175,7 +183,7 @@ export function SolvingScene({ data, roundName }: { data: SolvingPayload; roundN
         <div className={styles.context}>
           <b>{roundName ?? 'Current round'}</b>
           <small>
-            {partName} · problem {(index % problems.length) + 1} of {problems.length}
+            {partName} · problem {index + 1} of {problems.length}
           </small>
         </div>
         <div className={styles.timer}>
@@ -195,10 +203,10 @@ export function SolvingScene({ data, roundName }: { data: SolvingPayload; roundN
       <div className={styles.body}>
         <div className={styles.problem}>
           <div className={styles.ghost} aria-hidden>
-            {String((index % problems.length) + 1).padStart(2, '0')}
+            {String(index + 1).padStart(2, '0')}
           </div>
           <p className={styles.kicker}>
-            Problem {(index % problems.length) + 1} of {problems.length}
+            Problem {index + 1} of {problems.length}
             {problem.totalTests > 0 ? ` · ${problem.totalTests} tests` : ''}
           </p>
           <AnimatePresence mode="wait" initial={false}>

@@ -20,6 +20,14 @@ const PROGRESS_TTL_MS = 5000;
 const SOLVING_TTL_MS = 5000;
 /// A problem statement is for a screen across a room; beyond this it is not read.
 const STATEMENT_MAX = 4000;
+/// The other text on the scene is capped too. This endpoint is public and polled
+/// by every viewer, so no single field may be unbounded.
+const FORMAT_MAX = 500;
+const SAMPLE_MAX = 1000;
+
+/// Cuts on whole characters, so a long text never ends half way through an emoji.
+const clip = (text: string | null | undefined, max: number): string | null =>
+  text == null ? null : Array.from(text).slice(0, max).join('');
 /// Matches the streak window in spotlights.ts.
 const SPOTLIGHT_PACE_WINDOW_MS = 30 * 60_000;
 
@@ -444,7 +452,11 @@ export class PublicService {
     const competition = await this.requirePublic(slug);
 
     const cached = this.solvingCache.get(competition.id);
-    if (cached && Date.now() - cached.at < SOLVING_TTL_MS) return cached.value;
+    // The stage measures its clock against `serverNow`, so a cached copy gets the
+    // time of this response, not the time it was first built.
+    if (cached && Date.now() - cached.at < SOLVING_TTL_MS) {
+      return { ...cached.value, serverNow: new Date() };
+    }
 
     const store = (value: SolvingPayload) => {
       this.solvingCache.set(competition.id, { at: Date.now(), value });
@@ -469,7 +481,7 @@ export class PublicService {
       select: {
         id: true,
         partsOrdered: true,
-        activeSegment: true,
+        openSegments: true,
         mcqDurationSeconds: true,
         codingDurationSeconds: true,
         debuggingDurationSeconds: true,
@@ -493,7 +505,9 @@ export class PublicService {
       select: { stdin: true, expectedOutput: true },
     };
     const links = await this.prisma.roundChallenge.findMany({
-      where: { roundId: round.id, challenge: { type: part } },
+      // Published only: a challenge unpublished after it was attached must not
+      // keep going out on a public endpoint.
+      where: { roundId: round.id, challenge: { type: part, isPublished: true } },
       orderBy: { orderIndex: 'asc' },
       select: {
         challenge: {
@@ -530,11 +544,13 @@ export class PublicService {
       return {
         id: challenge.id,
         title: challenge.title,
-        statement: (coding?.statement ?? debugging?.bugReport ?? '').slice(0, STATEMENT_MAX),
-        inputFormat: coding?.inputFormat ?? null,
-        outputFormat: coding?.outputFormat ?? null,
-        constraints: coding?.constraints ?? null,
-        sample: sample ? { input: sample.stdin, output: sample.expectedOutput } : null,
+        statement: clip(coding?.statement ?? debugging?.bugReport ?? '', STATEMENT_MAX) ?? '',
+        inputFormat: clip(coding?.inputFormat, FORMAT_MAX),
+        outputFormat: clip(coding?.outputFormat, FORMAT_MAX),
+        constraints: clip(coding?.constraints, FORMAT_MAX),
+        sample: sample
+          ? { input: clip(sample.stdin, SAMPLE_MAX) ?? '', output: clip(sample.expectedOutput, SAMPLE_MAX) ?? '' }
+          : null,
         totalTests: (coding ?? debugging)?._count.testCases ?? 0,
       };
     });

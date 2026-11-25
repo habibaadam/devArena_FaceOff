@@ -1,4 +1,13 @@
-import { calloutFor, elapsedSeconds, formatClock, lastRunLabel, rankTeams, splitParagraphs } from './solving-model';
+import {
+  calloutFor,
+  elapsedSeconds,
+  formatClock,
+  lastRunLabel,
+  leaderRow,
+  problemIndex,
+  rankTeams,
+  splitParagraphs,
+} from './solving-model';
 import type { SolvingPayload } from './public-api';
 
 const cell = (problemId: string, passed: number, attempts = 1, solved = false, last: number | null = 5) => ({
@@ -131,5 +140,40 @@ describe('lastRunLabel', () => {
 describe('splitParagraphs', () => {
   it('splits on blank lines and drops empties', () => {
     expect(splitParagraphs('One.\n\n\nTwo.\n  \nThree.')).toEqual(['One.', 'Two.', 'Three.']);
+  });
+});
+
+describe('problemIndex', () => {
+  it('moves to the next problem every period, from the clock alone', () => {
+    expect(problemIndex(0, 3, 11_000)).toBe(0);
+    expect(problemIndex(10_999, 3, 11_000)).toBe(0);
+    expect(problemIndex(11_000, 3, 11_000)).toBe(1);
+    expect(problemIndex(22_000, 3, 11_000)).toBe(2);
+  });
+
+  it('wraps, so every problem comes round however many there are', () => {
+    // Driven by the clock, not by how long the scene has been on screen, so a
+    // part of five problems still shows all five across the scene's visits.
+    const seen = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((k) => problemIndex(k * 11_000, 5, 11_000)));
+    expect([...seen].sort()).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('is zero when there are no problems', () => {
+    expect(problemIndex(123_456, 0, 11_000)).toBe(0);
+  });
+});
+
+describe('leaderRow', () => {
+  it('is the top team once somebody has started', () => {
+    const rows = rankTeams(data([team('a', 'Amani', cell('p', 2)), team('b', 'Zeta', cell('p', 1))]), 'p');
+    expect(leaderRow(rows)?.name).toBe('Amani');
+  });
+
+  it('is nobody while no team has started, instead of crowning the first name alphabetically', () => {
+    const rows = rankTeams(
+      data([team('a', 'Amani', cell('p', 0, 0, false, null), null), team('b', 'Zeta', cell('p', 0, 0, false, null), null)]),
+      'p',
+    );
+    expect(leaderRow(rows)).toBeNull();
   });
 });

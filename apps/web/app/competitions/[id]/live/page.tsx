@@ -293,7 +293,11 @@ function Display({ slug }: { slug: string }) {
               <ArenaScene teams={stage.teams} pulses={pulses} feed={stage.feed} rounds={stage.live?.rounds} />
             )}
             {director.scene === 'solving' && stage.solving && (
-              <SolvingScene data={stage.solving} roundName={stage.live?.currentRound?.name} />
+              <SolvingScene
+                data={stage.solving}
+                roundName={stage.live?.currentRound?.name}
+                receivedAt={stage.solvingAt || undefined}
+              />
             )}
             {director.scene === 'standings' && (
               <StandingsScene

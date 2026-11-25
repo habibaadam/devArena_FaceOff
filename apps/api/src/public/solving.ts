@@ -105,17 +105,18 @@ export function buildSolving(input: SolvingInput): Solving {
 /// Which part the stage should show problems for, or null when there is nothing
 /// to show.
 ///
-/// A round that opens its parts one at a time follows the organizer. Otherwise
+/// A round that opens its parts one at a time follows the organizer's open parts. Otherwise
 /// anyone can work on any part, so the coding problems are shown, then the bug
 /// hunt. A question set never has a problem to put on screen.
 export function pickPart(
-  round: { partsOrdered: boolean; activeSegment: string | null },
+  round: { partsOrdered: boolean; openSegments: readonly string[] },
   held: readonly string[],
 ): SolvingPart | null {
+  // Several parts can be open together; coding is shown ahead of the bug hunt.
   if (round.partsOrdered) {
-    return round.activeSegment === 'CODING' || round.activeSegment === 'DEBUGGING'
-      ? round.activeSegment
-      : null;
+    if (round.openSegments.includes('CODING')) return 'CODING';
+    if (round.openSegments.includes('DEBUGGING')) return 'DEBUGGING';
+    return null;
   }
   if (held.includes('CODING')) return 'CODING';
   if (held.includes('DEBUGGING')) return 'DEBUGGING';

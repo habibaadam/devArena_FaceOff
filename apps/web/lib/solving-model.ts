@@ -101,3 +101,18 @@ export function splitParagraphs(text: string): string[] {
     .map((p) => p.trim())
     .filter(Boolean);
 }
+
+/// Which problem to show, from the clock alone. Each period moves to the next,
+/// wrapping round. Because it reads the clock and not how long the scene has been
+/// on screen, the rotation carries across visits: a part of five problems shows
+/// all five, however briefly the scene is up each time.
+export function problemIndex(nowMs: number, count: number, periodMs: number): number {
+  if (count <= 0) return 0;
+  return Math.floor(nowMs / periodMs) % count;
+}
+
+/// The team to spotlight, or null while nobody has started. The first team
+/// listed is not a leader until it has actually done something.
+export function leaderRow(rows: SolvingRow[]): SolvingRow | null {
+  return rows[0]?.started ? rows[0] : null;
+}
