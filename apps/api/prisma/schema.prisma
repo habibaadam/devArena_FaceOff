@@ -468,6 +468,16 @@ model Round {
   integrityPenaltyPercent Int?
   integrityFreeWarnings   Int  @default(1)
 
+  /// Whether the organizer opens the parts of this round one at a time. Off by
+  /// default, so every round that exists behaves as before: any part can be
+  /// started whenever the round is live.
+  partsOrdered Boolean @default(false)
+
+  /// The parts participants may start or submit to while `partsOrdered` is on.
+  /// The organizer opens and closes each one separately, so several can be open
+  /// together. Empty means nothing is open yet. Ignored when `partsOrdered` is off.
+  openSegments ChallengeType[] @default([])
+
   /// Advisory tier. It prefills a suggested duration in the organizer UI and
   /// does nothing else — a round holds challenges of mixed difficulty, so this
   /// cannot be derived from them, and it must not become policy the API

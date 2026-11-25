@@ -18,6 +18,7 @@ import {
 import { api, describeError } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
 import { SEGMENT_LABEL } from '@/lib/taxonomy';
+import { isPartOpen } from '@/lib/part-open';
 import type { Challenge, ChallengeType } from '@/lib/types';
 
 function minutes(seconds: number): string {
@@ -139,7 +140,8 @@ export function RoundSegmentGate({
   const queryClient = useQueryClient();
 
   const part = data?.segments.find((s) => s.segment === segment) ?? null;
-  const waiting = Boolean(part?.durationSeconds) && !part?.attempt;
+  const notOpen = data ? !isPartOpen(data, segment) : false;
+  const waiting = Boolean(part?.durationSeconds) && !part?.attempt && !notOpen;
 
   // Another part's clock is running. Only one part of a round is timed at a
   // time, because nobody can work on two at once and a second clock would be
@@ -193,6 +195,30 @@ export function RoundSegmentGate({
 
   if (isLoading || roundLoading || teamsLoading) {
     return <Skeleton className="h-48 w-full rounded-xl" />;
+  }
+
+  // Ahead of every shortcut below, including the untimed one: an untimed part
+  // has nothing to start but must still wait to be opened. The server refuses
+  // the same thing, so this is only what the participant is told.
+  if (notOpen) {
+    return (
+      <div className="flex min-h-[62vh] items-center justify-center py-8">
+        <section className="w-full max-w-md rounded-2xl border border-line bg-surface-1 p-6 text-center sm:p-8">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-bright">
+            {SEGMENT_LABEL[segment]}
+          </p>
+          <p className="mt-4 text-[15px] font-semibold">Waiting for the organizer to open this part</p>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink-dim">
+            This page updates by itself. You do not need to refresh.
+          </p>
+          <Link href={`/rounds/${roundId}`} className="mt-6 block">
+            <Button variant="secondary" className="w-full">
+              Back to the round
+            </Button>
+          </Link>
+        </section>
+      </div>
+    );
   }
 
   // Mid-part with a clock already running: never interrupt that. Also covers a

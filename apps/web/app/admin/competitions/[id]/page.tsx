@@ -23,8 +23,9 @@ import { cn } from '@/lib/cn';
 import { integrityText } from '@/lib/integrity-rules';
 import { RoundIntegrityPanel } from '@/components/admin/round-integrity-panel';
 import { ScoreAdjustmentsPanel } from '@/components/admin/score-adjustments-panel';
-import { CHALLENGE_TYPE_NAME, describeContents } from '@/lib/taxonomy';
+import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL, describeContents } from '@/lib/taxonomy';
 import { ROUND_ACTIONS, TRANSITION_TOAST } from '@/lib/round-actions';
+import { partControls } from '@/lib/part-open';
 import {
   RoundScoringFields,
   scoringBody,
@@ -627,6 +628,8 @@ function EditRoundForm({ round, onDone }: { round: RoundSummary; onDone: () => v
       round.negativeMarking == null || Number(round.negativeMarking) === 0
         ? ''
         : String(Number(round.negativeMarking)),
+
+    partsOrdered: Boolean(round.partsOrdered),
   });
 
   // Falls back to the round's actual contents when it declared no plan, so a
@@ -783,6 +786,29 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
     onSettled: () => setPending(null),
   });
 
+  // Opening or closing a part only changes which parts participants may start;
+  // a participant's running clock is left alone. Each part is its own choice, so
+  // opening one never closes another. Offered while the round can accept work,
+  // for rounds that opted in.
+  const changePart = useMutation({
+    mutationFn: ({ kind, open }: { kind: string; open: boolean }) =>
+      api(`/rounds/${round.id}/${open ? 'open-part' : 'close-part'}?segment=${kind}`, {
+        method: 'POST',
+      }),
+    onSuccess: (_data, { kind, open }) => {
+      toast.success(`${SEGMENT_LABEL[kind] ?? 'Part'} ${open ? 'opened' : 'closed'}`, round.name);
+      onChanged();
+    },
+    onError: (error, { open }) => {
+      const { title, detail } = describeError(
+        error,
+        open ? 'Could not open that part' : 'Could not close that part',
+      );
+      toast.error(title, detail);
+    },
+  });
+  const canOpenParts = round.state === 'LIVE' || round.state === 'PAUSED';
+
   // Weight is scoring policy rather than content, so it stays editable after a
   // round goes live. Only finalizing (or archiving) locks it, because that is
   // the point at which a result is published as certified.
@@ -838,6 +864,16 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
             {describeContents(round.challengeCounts, round._count.challenges)} · order{' '}
             {round.orderIndex} · weight{' '}
             <span className="tabular">{Number(round.weight ?? 0).toFixed(2)}</span>
+            {round.partsOrdered && (
+              <>
+                {' · open now: '}
+                <span className="text-ink">
+                  {round.openSegments && round.openSegments.length > 0
+                    ? round.openSegments.map((kind) => SEGMENT_LABEL[kind]).join(', ')
+                    : 'nothing yet'}
+                </span>
+              </>
+            )}
           </p>
           {transition.error && (
             <p role="alert" className="mt-1 text-[13px] text-danger">
@@ -862,6 +898,22 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
               </Button>
             </Link>
           )}
+
+          {canOpenParts &&
+            partControls(round, round.challengeCounts).map(({ kind, open }) => (
+              <Button
+                key={kind}
+                size="sm"
+                variant={open ? 'secondary' : 'primary'}
+                loading={
+                  changePart.isPending &&
+                  changePart.variables?.kind === kind
+                }
+                onClick={() => changePart.mutate({ kind, open: !open })}
+              >
+                {open ? 'Close' : 'Open'} {SEGMENT_LABEL[kind].toLowerCase()}
+              </Button>
+            ))}
 
           {round.integrityPenaltyPercent != null && (
             <Button size="sm" variant="secondary" onClick={() => setShowStrikes((v) => !v)}>

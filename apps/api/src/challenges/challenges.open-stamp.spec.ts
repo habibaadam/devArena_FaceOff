@@ -8,6 +8,7 @@ function build({ seconds = 40, type = ChallengeType.MCQ }: { seconds?: number | 
   const prisma = {
     roundChallenge: {
       findUnique: jest.fn().mockResolvedValue({
+        challenge: { type },
         round: {
           id: 'round-1',
           competitionId: 'comp-1',

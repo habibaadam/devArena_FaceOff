@@ -16,6 +16,7 @@ import { seededShuffle, withShuffledOptions } from '../common/shuffle'
 import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
 import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
 import { SEGMENT_NAME, SEGMENT_ORDER, durationForSegment } from './challenge-counts'
+import { assertPartOpen } from './ordered-parts'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
 
@@ -62,6 +63,7 @@ export class RoundsService {
                 debuggingDurationSeconds: dto.debuggingDurationSeconds ?? null,
                 mcqQuestionSeconds: dto.mcqQuestionSeconds ?? null,
                 mcqLateCapPercent: dto.mcqLateCapPercent,
+                partsOrdered: dto.partsOrdered,
                 integrityPenaltyPercent: dto.integrityPenaltyPercent ?? null,
                 integrityFreeWarnings: dto.integrityFreeWarnings,
                 mcqTeamAttempts: dto.mcqTeamAttempts ?? null,
@@ -235,6 +237,7 @@ export class RoundsService {
                 // Absent leaves the per-question clock alone; null removes it.
                 mcqQuestionSeconds: dto.mcqQuestionSeconds,
                 mcqLateCapPercent: dto.mcqLateCapPercent,
+                partsOrdered: dto.partsOrdered,
                 // Absent leaves leaving-the-round checks alone; null turns them off.
                 integrityPenaltyPercent: dto.integrityPenaltyPercent,
                 integrityFreeWarnings: dto.integrityFreeWarnings,
@@ -268,10 +271,31 @@ export class RoundsService {
 
         const now = new Date()
 
+        // An ordered round opens its first part the moment it goes live, so
+        // nobody sits on a screen with nothing open. Only when nothing is open
+        // yet: resuming a paused round must not rewind it to the first part.
+        let firstPart: ChallengeType | undefined
+        // Only on the first start. A resume from pause keeps whatever the organizer
+        // left open, including nothing: an empty list there is a choice, not a gap.
+        if (
+            to === RoundState.LIVE &&
+            round.state !== RoundState.PAUSED &&
+            round.partsOrdered &&
+            round.openSegments.length === 0
+        ) {
+            const links = await this.prisma.roundChallenge.findMany({
+                where: { roundId },
+                select: { challenge: { select: { type: true } } },
+            })
+            const held = new Set(links.map((l) => l.challenge.type))
+            firstPart = SEGMENT_ORDER.find((kind) => held.has(kind))
+        }
+
         const updated = await this.prisma.round.update({
             where: { id: roundId },
             data: {
                 state: to,
+                openSegments: firstPart ? [firstPart] : undefined,
                 startsAt: to === RoundState.LIVE && !round.startsAt ? now : undefined,
                 // `&& !round.endsAt` matters for the FINALIZED -> COMPLETED
                 // unlock: without it, unlocking a round to correct its scores
@@ -296,6 +320,55 @@ export class RoundsService {
         }
 
         return updated
+    }
+
+    /// Opens one part of a round that runs its parts one at a time. Other open
+    /// parts stay open: closing one is a separate, deliberate act (`closePart`).
+    ///
+    /// Only moves the list. A clock a participant already has is left alone.
+    async openPart(roundId: string, segment: ChallengeType) {
+        const round = await this.requireOrderedRound(roundId, segment)
+        return this.setOpenSegments(roundId, [...round.openSegments, segment])
+    }
+
+    /// Closes one part. Participants can no longer start it or submit to it, but
+    /// a clock they already have keeps running and nothing they submitted is
+    /// touched. Closing a part that is not open changes nothing.
+    async closePart(roundId: string, segment: ChallengeType) {
+        const round = await this.requireOrderedRound(roundId, segment)
+        return this.setOpenSegments(
+            roundId,
+            round.openSegments.filter((kind) => kind !== segment)
+        )
+    }
+
+    private async requireOrderedRound(roundId: string, segment: ChallengeType) {
+        const round = await this.requireRound(roundId)
+
+        if (round.state !== RoundState.LIVE && round.state !== RoundState.PAUSED) {
+            throw new BadRequestException('Parts can only be changed while the round is live or paused')
+        }
+        if (!round.partsOrdered) {
+            throw new BadRequestException('This round does not open its parts one at a time')
+        }
+
+        const held = await this.prisma.roundChallenge.count({
+            where: { roundId, challenge: { type: segment } },
+        })
+        if (held === 0) {
+            throw new BadRequestException('This round holds no challenges of that kind')
+        }
+        return round
+    }
+
+    /// Stored once each and in the running order, whichever order the organizer
+    /// acted in, so the list reads the same everywhere.
+    private setOpenSegments(roundId: string, segments: ChallengeType[]) {
+        const unique = SEGMENT_ORDER.filter((kind) => segments.includes(kind))
+        return this.prisma.round.update({
+            where: { id: roundId },
+            data: { openSegments: unique },
+        })
     }
 
     /// Each part of the round, how long it gets, and this participant's clock
@@ -344,6 +417,10 @@ export class RoundsService {
 
         return {
             segments,
+            /// Whether the organizer opens parts one at a time, and which are
+            /// open. Only meaningful when `partsOrdered` is true.
+            partsOrdered: round.partsOrdered,
+            openSegments: round.openSegments,
             /// The part whose clock is running, if any. Only one may run at a
             /// time, so this is what blocks starting another.
             runningSegment: segments.find((s) => s.attempt && !s.closed)?.segment ?? null,
@@ -367,6 +444,10 @@ export class RoundsService {
         if (held === 0) {
             throw new BadRequestException('This round holds no challenges of that kind')
         }
+
+        // Before the idempotent return below: handing back a running attempt
+        // for a part the organizer has since closed would be a way round the gate.
+        assertPartOpen(round, segment)
 
         const attempts = await this.prisma.roundAttempt.findMany({
             where: { roundId, userId },
@@ -449,6 +530,10 @@ export class RoundsService {
     /// duplicate round-trip was pure waste on the hottest path in the product.
     async requireRunningAttempt(roundId: string, userId: string, segment: ChallengeType) {
         const round = await this.requireLiveRound(roundId)
+
+        // First, ahead of the untimed shortcut below: an untimed part has no
+        // attempt row, so a gate placed after it would never see that part.
+        assertPartOpen(round, segment)
 
         // An untimed part has no attempt and needs none. Judged per part, not
         // per round: a round with timed questions and untimed coding problems
@@ -708,6 +793,8 @@ export class RoundsService {
                 debuggingDurationSeconds: true,
                 mcqQuestionSeconds: true,
                 mcqLateCapPercent: true,
+                partsOrdered: true,
+                openSegments: true,
                 integrityPenaltyPercent: true,
                 integrityFreeWarnings: true,
                 mcqTeamAttempts: true,
@@ -793,6 +880,8 @@ export class RoundsService {
                 debuggingDurationSeconds: true,
                 mcqQuestionSeconds: true,
                 mcqLateCapPercent: true,
+                partsOrdered: true,
+                openSegments: true,
                 integrityPenaltyPercent: true,
                 integrityFreeWarnings: true,
                 mcqTeamAttempts: true,
@@ -884,6 +973,10 @@ export class RoundsService {
             throw new ForbiddenException('Join the competition to view its challenges')
         }
 
+        // A workspace asks for one kind; a closed kind is not listed. The hub's
+        // unfiltered listing carries titles only and stays available.
+        if (type) assertPartOpen(round, type)
+
         const links = await this.prisma.roundChallenge.findMany({
             where: { roundId },
             orderBy: { orderIndex: 'asc' },
@@ -941,6 +1034,8 @@ export class RoundsService {
                 mcqTeamAttempts: true,
                 codingTeamAttempts: true,
                 debuggingTeamAttempts: true,
+                partsOrdered: true,
+                openSegments: true,
             },
         })
 

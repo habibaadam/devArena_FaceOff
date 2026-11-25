@@ -26,6 +26,8 @@ export interface RoundScoringValues {
   integrityPenaltyPercent?: string;
   /// How many times they are warned for free before it costs anything.
   integrityFreeWarnings?: string;
+  /// The organizer opens each part in turn; only the open part can be started.
+  partsOrdered?: boolean;
 }
 
 /// Only sends a key when the organizer actually typed something, so clearing a
@@ -47,6 +49,8 @@ export function scoringBody(values: RoundScoringValues, plan: RoundPlan) {
       : {}),
     ...(values.difficulty ? { difficulty: values.difficulty } : {}),
     ...integrityBody(values.integrityPenaltyPercent, values.integrityFreeWarnings),
+    // Always sent, so unticking it on an edit turns the rule back off.
+    partsOrdered: Boolean(values.partsOrdered),
   };
 }
 
@@ -145,6 +149,22 @@ export function RoundScoringFields({
           onChange={(e) => onChange({ ...values, integrityFreeWarnings: e.target.value })}
         />
       </div>
+
+      <label className="mt-4 flex items-start gap-3 border-t border-line pt-4 text-[13.5px]">
+        <input
+          type="checkbox"
+          className="mt-1 size-4"
+          checked={Boolean(values.partsOrdered)}
+          onChange={(e) => onChange({ ...values, partsOrdered: e.target.checked })}
+        />
+        <span>
+          <span className="font-semibold">Open parts one at a time</span>
+          <span className="mt-0.5 block text-ink-dim">
+            Participants can only start the part you have opened. Going live opens the first
+            part; you open each next one from the round.
+          </span>
+        </span>
+      </label>
       </fieldset>
     )}
     </>

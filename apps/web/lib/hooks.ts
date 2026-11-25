@@ -99,7 +99,10 @@ export function useRoundAttempt(roundId: string) {
     queryKey: ['round-attempt', roundId],
     queryFn: () => api<AttemptPreview>(`/rounds/${roundId}/attempt`),
     enabled: Boolean(roundId),
-    refetchInterval: 30_000,
+    // Quicker when the organizer opens parts by hand: somebody on the waiting
+    // screen should see the next part open within a few seconds, not half a
+    // minute.
+    refetchInterval: (query) => (query.state.data?.partsOrdered ? 5_000 : 30_000),
     refetchIntervalInBackground: false,
   });
 }

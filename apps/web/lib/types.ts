@@ -86,6 +86,12 @@ export interface RoundSummary {
   /// leaving is not checked. The first `integrityFreeWarnings` times are free.
   integrityPenaltyPercent?: number | null;
   integrityFreeWarnings?: number;
+  /// The organizer opens each part in turn, and only the open part can be
+  /// started. Absent or false: any part can be started while the round is live.
+  partsOrdered?: boolean;
+  /// The parts that are open now, which the organizer opens and closes one at a
+  /// time. Empty means none yet. Meaningful only when `partsOrdered` is true.
+  openSegments?: ChallengeType[];
   /// How many members of a team may attempt each challenge of this kind. Null
   /// means uncapped. Counts people, not submissions — `attemptLimit` already
   /// bounds one person's retries. TEAM rounds only.
@@ -278,6 +284,10 @@ export interface AttemptPreview {
   segments: AttemptSegment[];
   /// The part whose clock is running, if any.
   runningSegment: ChallengeType | null;
+  /// See RoundSummary. Carried here so the waiting screen can poll one cheap
+  /// endpoint instead of the whole round.
+  partsOrdered?: boolean;
+  openSegments?: ChallengeType[];
   serverNow: string;
 }
 
