@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CompetitionState } from '@prisma/client';
 import { ScoreAdjustmentsService } from './score-adjustments.service';
+import { teamsInCompetition } from '../teams/team-scope';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AuditService } from '../audit/audit.service';
 import type { LeaderboardService } from '../leaderboard/leaderboard.service';
@@ -107,25 +108,49 @@ describe('ScoreAdjustmentsService.create', () => {
     await expect(service.create('org1', 'c1', dto)).rejects.toThrow(NotFoundException);
   });
 
-  it('only accepts a team that takes part in this competition', async () => {
+  it('accepts a team that is enrolled in the competition or already has scores in it', async () => {
     // Teams belong to the platform. A team from elsewhere would be saved and
     // listed but never appear on this board, which reads as a silent no-op.
     const { service, prisma } = build();
 
     await service.create('org1', 'c1', dto);
 
-    const where = JSON.stringify((prisma.team.findFirst as jest.Mock).mock.calls[0][0].where);
-    expect(where).toContain('"id":"t1"');
-    // Either enrolled in the competition, or already has scores in it.
-    expect(where).toContain('participations');
-    expect(where).toContain('scoreEvents');
-    expect(where).toContain('c1');
+    const where = (prisma.team.findFirst as jest.Mock).mock.calls[0][0].where;
+    expect(where.id).toBe('t1');
+    // Either clause is enough, so they must be alternatives and not both required.
+    expect(where.OR).toEqual(
+      expect.arrayContaining([teamsInCompetition('c1'), { scoreEvents: { some: { competitionId: 'c1' } } }]),
+    );
+    expect(where.OR).toHaveLength(2);
+    expect(where.AND).toBeUndefined();
+  });
+
+  it('on a finished competition only accepts a team with scores, as the board only lists those', async () => {
+    // The board drops enrolled teams with no results once a competition is
+    // finished, so an adjustment for one would be saved and never shown.
+    const { service, prisma } = build({ state: CompetitionState.COMPLETED });
+
+    await service.create('org1', 'c1', dto);
+
+    const where = (prisma.team.findFirst as jest.Mock).mock.calls[0][0].where;
+    expect(where).toEqual({ id: 't1', scoreEvents: { some: { competitionId: 'c1' } } });
   });
 
   it('refuses a team that is not in the competition, and writes nothing', async () => {
     const { service, prisma } = build({ team: false });
 
     await expect(service.create('org1', 'c1', dto)).rejects.toThrow(/not taking part/i);
+    expect(prisma.scoreAdjustment.create).not.toHaveBeenCalled();
+  });
+
+  it.each([0.001, -0.001])('accepts exactly the smallest storable value, %p', async (points) => {
+    const { service } = build();
+    await expect(service.create('org1', 'c1', { ...dto, points })).resolves.toBeDefined();
+  });
+
+  it.each([-0.0004, 1e-7, 0.00099])('refuses %p, which would be stored as zero', async (points) => {
+    const { service, prisma } = build();
+    await expect(service.create('org1', 'c1', { ...dto, points })).rejects.toThrow(BadRequestException);
     expect(prisma.scoreAdjustment.create).not.toHaveBeenCalled();
   });
 

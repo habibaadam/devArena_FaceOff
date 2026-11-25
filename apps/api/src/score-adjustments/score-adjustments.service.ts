@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { CompetitionState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { LeaderboardService } from '../leaderboard/leaderboard.service';
+import { FINISHED_STATES, LeaderboardService } from '../leaderboard/leaderboard.service';
 import { teamsInCompetition } from '../teams/team-scope';
 import type { CreateScoreAdjustmentDto } from './dto/score-adjustment.dto';
 
@@ -46,12 +46,15 @@ export class ScoreAdjustmentsService {
 
     // Teams belong to the platform, so existing is not enough: an adjustment for a
     // team outside this competition would be saved and never shown. Same notion
-    // of taking part as the board uses (an enrolled member), or already scored.
+    // of taking part as the board uses: already scored, or (while the competition
+    // is still running) has an enrolled member. A finished competition lists only
+    // teams with results, so an enrolled team without any is refused here too.
+    const scored = { scoreEvents: { some: { competitionId } } };
+    const takesPart = FINISHED_STATES.includes(competition.state)
+      ? scored
+      : { OR: [teamsInCompetition(competitionId), scored] };
     const team = await this.prisma.team.findFirst({
-      where: {
-        id: dto.teamId,
-        OR: [teamsInCompetition(competitionId), { scoreEvents: { some: { competitionId } } }],
-      },
+      where: { id: dto.teamId, ...takesPart },
       select: { id: true, name: true },
     });
     if (!team) throw new NotFoundException('That team is not taking part in this competition');
