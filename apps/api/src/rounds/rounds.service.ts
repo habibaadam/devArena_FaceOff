@@ -275,7 +275,14 @@ export class RoundsService {
         // nobody sits on a screen with nothing open. Only when nothing is open
         // yet: resuming a paused round must not rewind it to the first part.
         let firstPart: ChallengeType | undefined
-        if (to === RoundState.LIVE && round.partsOrdered && round.openSegments.length === 0) {
+        // Only on the first start. A resume from pause keeps whatever the organizer
+        // left open, including nothing: an empty list there is a choice, not a gap.
+        if (
+            to === RoundState.LIVE &&
+            round.state !== RoundState.PAUSED &&
+            round.partsOrdered &&
+            round.openSegments.length === 0
+        ) {
             const links = await this.prisma.roundChallenge.findMany({
                 where: { roundId },
                 select: { challenge: { select: { type: true } } },

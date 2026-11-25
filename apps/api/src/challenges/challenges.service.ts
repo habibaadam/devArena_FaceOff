@@ -8,6 +8,7 @@ import { ChallengeType, Prisma, RoundState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { withShuffledOptions } from '../common/shuffle';
 import { stampQuestionOpen } from '../submissions/mcq-open';
+import { assertPartOpen } from '../rounds/ordered-parts';
 import {
   ORGANIZER_CHALLENGE_SELECT,
   PARTICIPANT_CHALLENGE_SELECT,
@@ -333,6 +334,8 @@ export class ChallengesService {
     const link = await this.prisma.roundChallenge.findUnique({
       where: { roundId_challengeId: { roundId, challengeId } },
       select: {
+        // The kind decides which part of the round this challenge belongs to.
+        challenge: { select: { type: true } },
         round: {
           select: {
             id: true,
@@ -341,6 +344,8 @@ export class ChallengesService {
             startsAt: true,
             endsAt: true,
             mcqQuestionSeconds: true,
+            partsOrdered: true,
+            openSegments: true,
           },
         },
       },
@@ -369,6 +374,11 @@ export class ChallengesService {
     if (!enrolled) {
       throw new ForbiddenException('Join the competition to view its challenges');
     }
+
+    // Before the content is read and before a question clock is stamped: a part
+    // the organizer has not opened must not be readable early, or its questions
+    // could be opened ahead of time and their clocks started.
+    assertPartOpen(round, link.challenge.type);
 
     const challenge = await this.prisma.challenge.findUnique({
       where: { id: challengeId },
