@@ -11,22 +11,30 @@ const { MCQ, CODING, DEBUGGING } = ChallengeType;
 describe('assertPartOpen', () => {
   it('lets every part through when the round does not open parts one at a time', () => {
     // Rounds 1 and 2 are exactly this: the flag is off, nothing is gated.
-    const round = { partsOrdered: false, activeSegment: null };
+    const round = { partsOrdered: false, openSegments: [] };
     for (const kind of [MCQ, CODING, DEBUGGING]) {
       expect(() => assertPartOpen(round, kind)).not.toThrow();
     }
   });
 
   it('lets the open part through and refuses the others', () => {
-    const round = { partsOrdered: true, activeSegment: CODING };
+    const round = { partsOrdered: true, openSegments: [CODING] };
 
     expect(() => assertPartOpen(round, CODING)).not.toThrow();
     expect(() => assertPartOpen(round, MCQ)).toThrow(ForbiddenException);
     expect(() => assertPartOpen(round, DEBUGGING)).toThrow(/not open yet/i);
   });
 
+  it('lets every open part through when several are open at once', () => {
+    const round = { partsOrdered: true, openSegments: [MCQ, CODING] };
+
+    expect(() => assertPartOpen(round, MCQ)).not.toThrow();
+    expect(() => assertPartOpen(round, CODING)).not.toThrow();
+    expect(() => assertPartOpen(round, DEBUGGING)).toThrow(/not open yet/i);
+  });
+
   it('refuses everything while no part has been opened', () => {
-    const round = { partsOrdered: true, activeSegment: null };
+    const round = { partsOrdered: true, openSegments: [] };
     expect(() => assertPartOpen(round, MCQ)).toThrow(/not open yet/i);
   });
 });
@@ -51,7 +59,7 @@ describe('RoundsService — ordered parts', () => {
     negativeMarking: new Prisma.Decimal(0),
     attemptLimit: null,
     partsOrdered: true,
-    activeSegment: MCQ as ChallengeType | null,
+    openSegments: [MCQ] as ChallengeType[],
   };
 
   function build(round: Partial<typeof base> = {}, heldKinds: ChallengeType[] = [MCQ, CODING, DEBUGGING]) {
@@ -104,7 +112,7 @@ describe('RoundsService — ordered parts', () => {
     it('refuses a part that was started earlier once it is closed again', async () => {
       // The idempotent "hand back the running attempt" return must not become a
       // way around the gate.
-      const { service, prisma } = build({ activeSegment: CODING });
+      const { service, prisma } = build({ openSegments: [CODING] });
       (prisma.roundAttempt.findMany as jest.Mock).mockResolvedValue([
         { id: 'a0', segment: MCQ, endedAt: null, expiresAt: new Date(Date.now() + 60_000) },
       ]);
@@ -113,7 +121,7 @@ describe('RoundsService — ordered parts', () => {
     });
 
     it('is unchanged for a round that does not open parts one at a time', async () => {
-      const { service, prisma } = build({ partsOrdered: false, activeSegment: null });
+      const { service, prisma } = build({ partsOrdered: false, openSegments: [] });
 
       await service.startAttempt('r1', 'u1', DEBUGGING);
       expect(prisma.roundAttempt.create).toHaveBeenCalledTimes(1);
@@ -124,7 +132,7 @@ describe('RoundsService — ordered parts', () => {
     it('refuses an untimed part that is not open', async () => {
       // Coding is untimed here, so there is no attempt row to be missing. Without
       // the gate this would sail through.
-      const { service } = build({ activeSegment: MCQ });
+      const { service } = build({ openSegments: [MCQ] });
 
       await expect(service.requireRunningAttempt('r1', 'u1', CODING)).rejects.toThrow(
         /not open yet/i,
@@ -132,7 +140,7 @@ describe('RoundsService — ordered parts', () => {
     });
 
     it('lets an untimed part through once it is open', async () => {
-      const { service } = build({ activeSegment: CODING });
+      const { service } = build({ openSegments: [CODING] });
 
       await expect(service.requireRunningAttempt('r1', 'u1', CODING)).resolves.toMatchObject({
         attempt: null,
@@ -140,7 +148,7 @@ describe('RoundsService — ordered parts', () => {
     });
 
     it('is unchanged for a round that does not open parts one at a time', async () => {
-      const { service } = build({ partsOrdered: false, activeSegment: null });
+      const { service } = build({ partsOrdered: false, openSegments: [] });
 
       await expect(service.requireRunningAttempt('r1', 'u1', CODING)).resolves.toBeDefined();
     });
@@ -148,7 +156,7 @@ describe('RoundsService — ordered parts', () => {
 
   describe('reading a closed part', () => {
     it('does not list the challenges of a part that is not open', async () => {
-      const { service } = build({ activeSegment: MCQ });
+      const { service } = build({ openSegments: [MCQ] });
       // `enrolled` check runs first, so give it a participant.
       (service as unknown as { prisma: { competitionParticipant: unknown } }).prisma.competitionParticipant = {
         findUnique: jest.fn().mockResolvedValue({ id: 'p1' }),
@@ -161,18 +169,31 @@ describe('RoundsService — ordered parts', () => {
   });
 
   describe('openPart', () => {
-    it('opens the named part', async () => {
-      const { service, prisma } = build({ activeSegment: MCQ });
+    it('opens the named part and leaves the others as they were', async () => {
+      // Opening coding must not close the questions. That is the organizer's call.
+      const { service, prisma } = build({ openSegments: [MCQ] });
 
       const updated = await service.openPart('r1', CODING);
 
       expect(prisma.round.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'r1' },
-          data: expect.objectContaining({ activeSegment: CODING }),
+          data: { openSegments: [MCQ, CODING] },
         }),
       );
-      expect(updated.activeSegment).toBe(CODING);
+      expect(updated.openSegments).toEqual([MCQ, CODING]);
+    });
+
+    it('keeps the running order whichever order parts are opened in', async () => {
+      const { service } = build({ openSegments: [DEBUGGING] });
+      const updated = await service.openPart('r1', MCQ);
+      expect(updated.openSegments).toEqual([MCQ, DEBUGGING]);
+    });
+
+    it('opening a part that is already open changes nothing', async () => {
+      const { service } = build({ openSegments: [MCQ, CODING] });
+      const updated = await service.openPart('r1', CODING);
+      expect(updated.openSegments).toEqual([MCQ, CODING]);
     });
 
     it('works on a paused round', async () => {
@@ -195,7 +216,7 @@ describe('RoundsService — ordered parts', () => {
     });
 
     it('refuses a round that does not open parts one at a time', async () => {
-      const { service } = build({ partsOrdered: false, activeSegment: null });
+      const { service } = build({ partsOrdered: false, openSegments: [] });
 
       await expect(service.openPart('r1', CODING)).rejects.toThrow(/one at a time/i);
     });
@@ -210,6 +231,74 @@ describe('RoundsService — ordered parts', () => {
       expect((prisma as unknown as { roundAttempt: Record<string, unknown> }).roundAttempt).not.toHaveProperty(
         'updateMany',
       );
+    });
+  });
+
+  describe('closePart', () => {
+    it('closes only the named part', async () => {
+      const { service, prisma } = build({ openSegments: [MCQ, CODING] });
+
+      const updated = await service.closePart('r1', MCQ);
+
+      expect(prisma.round.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'r1' }, data: { openSegments: [CODING] } }),
+      );
+      expect(updated.openSegments).toEqual([CODING]);
+    });
+
+    it('can close the last open part, leaving nothing open', async () => {
+      const { service } = build({ openSegments: [CODING] });
+      const updated = await service.closePart('r1', CODING);
+      expect(updated.openSegments).toEqual([]);
+    });
+
+    it('closing a part that is not open changes nothing', async () => {
+      const { service } = build({ openSegments: [MCQ] });
+      const updated = await service.closePart('r1', CODING);
+      expect(updated.openSegments).toEqual([MCQ]);
+    });
+
+    it('works on a paused round', async () => {
+      const { service } = build({ state: RoundState.PAUSED, openSegments: [MCQ] });
+      await expect(service.closePart('r1', MCQ)).resolves.toBeDefined();
+    });
+
+    it('refuses a round that is not live or paused', async () => {
+      const { service, prisma } = build({ state: RoundState.COMPLETED });
+
+      await expect(service.closePart('r1', MCQ)).rejects.toThrow(BadRequestException);
+      expect(prisma.round.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a round that does not open parts one at a time', async () => {
+      const { service } = build({ partsOrdered: false, openSegments: [] });
+      await expect(service.closePart('r1', CODING)).rejects.toThrow(/one at a time/i);
+    });
+
+    it('refuses a part the round does not hold', async () => {
+      const { service, prisma } = build({}, [MCQ, CODING]);
+
+      await expect(service.closePart('r1', DEBUGGING)).rejects.toThrow(/holds no/i);
+      expect(prisma.round.update).not.toHaveBeenCalled();
+    });
+
+    it('does not end a clock that is already running', async () => {
+      const { service, prisma } = build({ openSegments: [MCQ] });
+
+      await service.closePart('r1', MCQ);
+
+      // A closed part refuses new work, but a participant's clock is left alone.
+      expect((prisma as unknown as { roundAttempt: Record<string, unknown> }).roundAttempt).not.toHaveProperty(
+        'updateMany',
+      );
+    });
+
+    it('then refuses a start on the part it closed', async () => {
+      const { service, prisma } = build({ openSegments: [MCQ, CODING] });
+      // What the database would hold after the close.
+      (prisma.round.findUnique as jest.Mock).mockResolvedValue({ ...base, openSegments: [CODING] });
+
+      await expect(service.startAttempt('r1', 'u1', MCQ)).rejects.toThrow(/not open yet/i);
     });
   });
 });
@@ -228,7 +317,7 @@ describe('RoundsService — ordered parts on start and preview', () => {
     codingDurationSeconds: 1800,
     debuggingDurationSeconds: 1800,
     partsOrdered: true,
-    activeSegment: null as ChallengeType | null,
+    openSegments: [] as ChallengeType[],
   };
 
   function build(round: Partial<typeof draft>, heldKinds: ChallengeType[]) {
@@ -261,21 +350,21 @@ describe('RoundsService — ordered parts on start and preview', () => {
 
     expect(prisma.round.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ activeSegment: ChallengeType.CODING }),
+        data: expect.objectContaining({ openSegments: [ChallengeType.CODING] }),
       }),
     );
   });
 
   it('leaves the open part alone when a paused ordered round resumes', async () => {
     const { service, prisma } = build(
-      { state: RoundState.PAUSED, activeSegment: ChallengeType.DEBUGGING },
+      { state: RoundState.PAUSED, openSegments: [ChallengeType.DEBUGGING] },
       [ChallengeType.CODING, ChallengeType.DEBUGGING],
     );
 
     await service.transition('r1', RoundState.LIVE);
 
     const data = (prisma.round.update as jest.Mock).mock.calls[0][0].data;
-    expect(data.activeSegment).toBeUndefined();
+    expect(data.openSegments).toBeUndefined();
   });
 
   it('does not touch the open part on a round that is not ordered', async () => {
@@ -284,18 +373,18 @@ describe('RoundsService — ordered parts on start and preview', () => {
     await service.transition('r1', RoundState.LIVE);
 
     const data = (prisma.round.update as jest.Mock).mock.calls[0][0].data;
-    expect(data.activeSegment).toBeUndefined();
+    expect(data.openSegments).toBeUndefined();
   });
 
   it('tells the participant which part is open', async () => {
     const { service } = build(
-      { state: RoundState.LIVE, activeSegment: ChallengeType.CODING },
+      { state: RoundState.LIVE, openSegments: [ChallengeType.CODING] },
       [ChallengeType.CODING],
     );
 
     const preview = await service.attemptPreview('r1', 'u1');
 
     expect(preview.partsOrdered).toBe(true);
-    expect(preview.activeSegment).toBe(ChallengeType.CODING);
+    expect(preview.openSegments).toEqual([ChallengeType.CODING]);
   });
 });

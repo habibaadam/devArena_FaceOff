@@ -24,7 +24,7 @@ import { integrityText } from '@/lib/integrity-rules';
 import { RoundIntegrityPanel } from '@/components/admin/round-integrity-panel';
 import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL, describeContents } from '@/lib/taxonomy';
 import { ROUND_ACTIONS, TRANSITION_TOAST } from '@/lib/round-actions';
-import { nextPartsToOpen } from '@/lib/part-open';
+import { partControls } from '@/lib/part-open';
 import {
   RoundScoringFields,
   scoringBody,
@@ -785,17 +785,24 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
     onSettled: () => setPending(null),
   });
 
-  // Opening a part only moves a pointer; a participant's running clock is left
-  // alone. Offered while the round can accept work, for rounds that opted in.
-  const openPart = useMutation({
-    mutationFn: (segment: string) =>
-      api(`/rounds/${round.id}/open-part?segment=${segment}`, { method: 'POST' }),
-    onSuccess: (_data, segment) => {
-      toast.success(`${SEGMENT_LABEL[segment] ?? 'Part'} opened`, round.name);
+  // Opening or closing a part only changes which parts participants may start;
+  // a participant's running clock is left alone. Each part is its own choice, so
+  // opening one never closes another. Offered while the round can accept work,
+  // for rounds that opted in.
+  const changePart = useMutation({
+    mutationFn: ({ kind, open }: { kind: string; open: boolean }) =>
+      api(`/rounds/${round.id}/${open ? 'open-part' : 'close-part'}?segment=${kind}`, {
+        method: 'POST',
+      }),
+    onSuccess: (_data, { kind, open }) => {
+      toast.success(`${SEGMENT_LABEL[kind] ?? 'Part'} ${open ? 'opened' : 'closed'}`, round.name);
       onChanged();
     },
-    onError: (error) => {
-      const { title, detail } = describeError(error, 'Could not open that part');
+    onError: (error, { open }) => {
+      const { title, detail } = describeError(
+        error,
+        open ? 'Could not open that part' : 'Could not close that part',
+      );
       toast.error(title, detail);
     },
   });
@@ -860,7 +867,9 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
               <>
                 {' · open now: '}
                 <span className="text-ink">
-                  {round.activeSegment ? SEGMENT_LABEL[round.activeSegment] : 'nothing yet'}
+                  {round.openSegments && round.openSegments.length > 0
+                    ? round.openSegments.map((kind) => SEGMENT_LABEL[kind]).join(', ')
+                    : 'nothing yet'}
                 </span>
               </>
             )}
@@ -890,15 +899,18 @@ function RoundRow({ round, onChanged }: { round: RoundSummary; onChanged: () => 
           )}
 
           {canOpenParts &&
-            nextPartsToOpen(round, round.challengeCounts).map((kind) => (
+            partControls(round, round.challengeCounts).map(({ kind, open }) => (
               <Button
                 key={kind}
                 size="sm"
-                variant="primary"
-                loading={openPart.isPending && openPart.variables === kind}
-                onClick={() => openPart.mutate(kind)}
+                variant={open ? 'secondary' : 'primary'}
+                loading={
+                  changePart.isPending &&
+                  changePart.variables?.kind === kind
+                }
+                onClick={() => changePart.mutate({ kind, open: !open })}
               >
-                Open {SEGMENT_LABEL[kind].toLowerCase()}
+                {open ? 'Close' : 'Open'} {SEGMENT_LABEL[kind].toLowerCase()}
               </Button>
             ))}
 

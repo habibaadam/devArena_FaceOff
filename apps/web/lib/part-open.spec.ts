@@ -1,8 +1,8 @@
-import { isPartOpen, nextPartsToOpen } from './part-open';
+import { isPartOpen, partControls } from './part-open';
 
 describe('isPartOpen', () => {
   it('treats every part as open when the round does not run parts one at a time', () => {
-    const round = { partsOrdered: false, activeSegment: null };
+    const round = { partsOrdered: false, openSegments: [] };
     expect(isPartOpen(round, 'MCQ')).toBe(true);
     expect(isPartOpen(round, 'DEBUGGING')).toBe(true);
   });
@@ -12,37 +12,54 @@ describe('isPartOpen', () => {
     expect(isPartOpen({}, 'CODING')).toBe(true);
   });
 
-  it('opens only the named part', () => {
-    const round = { partsOrdered: true, activeSegment: 'CODING' as const };
+  it('opens only the parts in the list', () => {
+    const round = { partsOrdered: true, openSegments: ['CODING' as const] };
     expect(isPartOpen(round, 'CODING')).toBe(true);
     expect(isPartOpen(round, 'MCQ')).toBe(false);
   });
 
+  it('keeps several parts open together', () => {
+    const round = { partsOrdered: true, openSegments: ['MCQ' as const, 'CODING' as const] };
+    expect(isPartOpen(round, 'MCQ')).toBe(true);
+    expect(isPartOpen(round, 'CODING')).toBe(true);
+    expect(isPartOpen(round, 'DEBUGGING')).toBe(false);
+  });
+
   it('holds everything back while nothing is open', () => {
-    expect(isPartOpen({ partsOrdered: true, activeSegment: null }, 'MCQ')).toBe(false);
+    expect(isPartOpen({ partsOrdered: true, openSegments: [] }, 'MCQ')).toBe(false);
   });
 });
 
-describe('nextPartsToOpen', () => {
+describe('partControls', () => {
   const counts = { MCQ: 10, CODING: 2, DEBUGGING: 0 };
 
-  it('lists the kinds the round holds, in running order, except the open one', () => {
+  it('lists each part the round holds, in running order, with whether it is open', () => {
     expect(
-      nextPartsToOpen({ partsOrdered: true, activeSegment: 'MCQ' }, counts),
-    ).toEqual(['CODING']);
+      partControls({ partsOrdered: true, openSegments: ['MCQ'] }, counts),
+    ).toEqual([
+      { kind: 'MCQ', open: true },
+      { kind: 'CODING', open: false },
+    ]);
   });
 
-  it('lists every held kind while nothing is open', () => {
+  it('shows every part as closed while nothing is open', () => {
+    expect(partControls({ partsOrdered: true, openSegments: [] }, counts)).toEqual([
+      { kind: 'MCQ', open: false },
+      { kind: 'CODING', open: false },
+    ]);
+  });
+
+  it('shows several open parts at once', () => {
     expect(
-      nextPartsToOpen({ partsOrdered: true, activeSegment: null }, counts),
-    ).toEqual(['MCQ', 'CODING']);
+      partControls({ partsOrdered: true, openSegments: ['MCQ', 'CODING'] }, counts).map((c) => c.open),
+    ).toEqual([true, true]);
   });
 
   it('offers nothing for a round that does not run parts one at a time', () => {
-    expect(nextPartsToOpen({ partsOrdered: false, activeSegment: null }, counts)).toEqual([]);
+    expect(partControls({ partsOrdered: false, openSegments: [] }, counts)).toEqual([]);
   });
 
   it('offers nothing when the counts have not loaded', () => {
-    expect(nextPartsToOpen({ partsOrdered: true, activeSegment: null }, undefined)).toEqual([]);
+    expect(partControls({ partsOrdered: true, openSegments: [] }, undefined)).toEqual([]);
   });
 });

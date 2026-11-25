@@ -89,9 +89,9 @@ export interface RoundSummary {
   /// The organizer opens each part in turn, and only the open part can be
   /// started. Absent or false: any part can be started while the round is live.
   partsOrdered?: boolean;
-  /// The part that is open now. Null means none yet. Meaningful only when
-  /// `partsOrdered` is true.
-  activeSegment?: ChallengeType | null;
+  /// The parts that are open now, which the organizer opens and closes one at a
+  /// time. Empty means none yet. Meaningful only when `partsOrdered` is true.
+  openSegments?: ChallengeType[];
   /// How many members of a team may attempt each challenge of this kind. Null
   /// means uncapped. Counts people, not submissions — `attemptLimit` already
   /// bounds one person's retries. TEAM rounds only.
@@ -287,7 +287,7 @@ export interface AttemptPreview {
   /// See RoundSummary. Carried here so the waiting screen can poll one cheap
   /// endpoint instead of the whole round.
   partsOrdered?: boolean;
-  activeSegment?: ChallengeType | null;
+  openSegments?: ChallengeType[];
   serverNow: string;
 }
 

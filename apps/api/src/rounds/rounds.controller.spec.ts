@@ -63,3 +63,14 @@ describe('RoundsController POST rounds/:id/open-part', () => {
     expect(roles).toEqual([Role.ORGANIZER]);
   });
 });
+
+describe('RoundsController POST rounds/:id/close-part', () => {
+  it('is organizer-only, so a participant cannot close a part', () => {
+    const roles = Reflect.getMetadata(
+      ROLES_KEY,
+      RoundsController.prototype.closePart,
+    ) as Role[] | undefined;
+
+    expect(roles).toEqual([Role.ORGANIZER]);
+  });
+});
