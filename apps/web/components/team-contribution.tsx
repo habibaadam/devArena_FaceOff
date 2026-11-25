@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MemberDisc, TeamList, TeamSection } from '@/components/team-section';
-import { formatScore } from '@/lib/score-format';
+import { formatGain, formatScore } from '@/lib/score-format';
 import type { TeamContribution as Contribution } from '@/lib/types';
 
 /// Who carried what, for members of the team.
@@ -103,6 +103,16 @@ export function TeamContribution({ teamId }: Readonly<{ teamId: string }>) {
         {unattributedScore > 0 &&
           ` ${formatScore(unattributedScore)} of that was carried by somebody no longer on the team.`}
       </p>
+
+      {/* Corrections are in the team's standing and in no member's row, so
+          without this line the rows and the board would not reconcile. */}
+      {(data.organizerAdjustment ?? 0) !== 0 && (
+        <p className="mt-3 max-w-[62ch] text-[13px] text-ink-faint">
+          The organizers also adjusted your score by{' '}
+          {formatGain((data.organizerAdjustment ?? 0) / 100)} points. See the standings for the
+          total.
+        </p>
+      )}
     </TeamSection>
   );
 }

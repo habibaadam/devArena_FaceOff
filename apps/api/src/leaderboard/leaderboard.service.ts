@@ -88,7 +88,7 @@ function describeCompetition(competition: {
 
 /// Competitions whose team standings are settled, and so must not gain a row
 /// because somebody formed a team afterwards.
-const FINISHED_STATES: CompetitionState[] = [
+export const FINISHED_STATES: CompetitionState[] = [
   CompetitionState.COMPLETED,
   CompetitionState.ARCHIVED,
 ];

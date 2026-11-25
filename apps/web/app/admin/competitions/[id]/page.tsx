@@ -22,6 +22,7 @@ import type {
 import { cn } from '@/lib/cn';
 import { integrityText } from '@/lib/integrity-rules';
 import { RoundIntegrityPanel } from '@/components/admin/round-integrity-panel';
+import { ScoreAdjustmentsPanel } from '@/components/admin/score-adjustments-panel';
 import { CHALLENGE_TYPE_NAME, SEGMENT_LABEL, describeContents } from '@/lib/taxonomy';
 import { ROUND_ACTIONS, TRANSITION_TOAST } from '@/lib/round-actions';
 import { partControls } from '@/lib/part-open';
@@ -1171,6 +1172,14 @@ function ManageCompetition({ id }: { id: string }) {
       <div className="mt-5">
         <MatchupPlanner competition={data} />
       </div>
+
+      <section className="panel hairline mt-5 p-4 sm:p-5">
+        <h2 className="mb-1 text-[16px] font-semibold">Score adjustments</h2>
+        <p className="mb-4 text-[13px] text-ink-dim">
+          Deduct or credit a team, with a reason, and undo it later if needed.
+        </p>
+        <ScoreAdjustmentsPanel competitionId={data.id} />
+      </section>
     </>
   );
 }
