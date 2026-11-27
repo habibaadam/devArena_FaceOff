@@ -12,6 +12,7 @@ import {
   problemIndex,
   rankTeams,
   statementParagraphs,
+  sampleExcerpt,
   type Callout,
   type SolvingRow,
 } from '@/lib/solving-model';
@@ -37,6 +38,17 @@ function statementSize(length: number): string {
 }
 
 const MIN_FIT = 0.55;
+const SAMPLE_LINES = 6;
+
+function SampleText({ value }: { value: string }) {
+  const { text, more } = sampleExcerpt(value, SAMPLE_LINES);
+  return (
+    <>
+      <pre>{text}</pre>
+      {more > 0 && <p className={styles.moreLines}>+ {more} more lines</p>}
+    </>
+  );
+}
 
 /// Shrinks a panel's type, through --fit, until all of it is on screen. A
 /// projector cannot be scrolled, so anything past the edge is simply lost: the
@@ -269,14 +281,14 @@ export function SolvingScene({
                 <div className={styles.sample}>
                   <div className={styles.pane}>
                     <h3>Sample input</h3>
-                    <pre>{problem.sample.input}</pre>
+                    <SampleText value={problem.sample.input} />
                   </div>
                   <div className={styles.pane}>
                     <h3>
                       Sample output
                       {problem.totalTests > 0 && <em>1 of {problem.totalTests} tests</em>}
                     </h3>
-                    <pre>{problem.sample.output}</pre>
+                    <SampleText value={problem.sample.output} />
                   </div>
                 </div>
               )}

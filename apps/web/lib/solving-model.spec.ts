@@ -1,5 +1,6 @@
 import {
   statementParagraphs,
+  sampleExcerpt,
   calloutFor,
   elapsedSeconds,
   formatClock,
@@ -196,5 +197,19 @@ describe('statementParagraphs', () => {
 
   it('keeps the lines of a list apart', () => {
     expect(statementParagraphs('Rules:\n\n- one\n- two')).toEqual(['Rules:\n- one\n- two']);
+  });
+});
+
+describe('sampleExcerpt', () => {
+  it('leaves a short sample whole', () => {
+    expect(sampleExcerpt('a\nb\nc\n', 6)).toEqual({ text: 'a\nb\nc', more: 0 });
+  });
+
+  it('cuts a long sample and says how much is left', () => {
+    expect(sampleExcerpt('1\n2\n3\n4\n5\n6\n7\n8', 6)).toEqual({ text: '1\n2\n3\n4\n5\n6', more: 2 });
+  });
+
+  it('does not cut to hide a single line', () => {
+    expect(sampleExcerpt('1\n2\n3\n4\n5\n6\n7', 6)).toEqual({ text: '1\n2\n3\n4\n5\n6\n7', more: 0 });
   });
 });

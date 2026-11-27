@@ -110,6 +110,16 @@ export function statementParagraphs(text: string): string[] {
   return splitParagraphs(reflowProse(text));
 }
 
+/// The opening lines of a sample, and how many were left off. A long sample
+/// would otherwise push the problem's own text down to a size nobody in the room
+/// can read. It never cuts to hide just one line, which the note would take up
+/// anyway.
+export function sampleExcerpt(sample: string, maxLines: number): { text: string; more: number } {
+  const lines = sample.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+  if (lines.length <= maxLines + 1) return { text: lines.join('\n'), more: 0 };
+  return { text: lines.slice(0, maxLines).join('\n'), more: lines.length - maxLines };
+}
+
 /// Which problem to show, from the clock alone. Each period moves to the next,
 /// wrapping round. Because it reads the clock and not how long the scene has been
 /// on screen, the rotation carries across visits: a part of five problems shows
