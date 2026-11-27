@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SolvingPayload } from '@/lib/public-api';
 import {
   calloutFor,
@@ -34,6 +34,36 @@ function statementSize(length: number): string {
   if (length < 800) return '1.16cqw';
   if (length < 1400) return '1cqw';
   return '0.86cqw';
+}
+
+const MIN_FIT = 0.55;
+
+/// Shrinks a panel's type, through --fit, until all of it is on screen. A
+/// projector cannot be scrolled, so anything past the edge is simply lost: the
+/// end of a bug report, or the last teams. `content` re-runs it when what the
+/// panel holds changes.
+function useFitToBox(content: string | number) {
+  return useCallback(
+    (box: HTMLDivElement | null) => {
+      if (!box) return;
+      const fit = () => {
+        let scale = 1;
+        box.style.setProperty('--fit', '1');
+        while (box.scrollHeight > box.clientHeight + 1 && scale > MIN_FIT) {
+          scale -= 0.03;
+          box.style.setProperty('--fit', scale.toFixed(2));
+        }
+      };
+      fit();
+      const observer = new ResizeObserver(fit);
+      observer.observe(box);
+      // The display face is wider or narrower than its fallback.
+      void document.fonts?.ready.then(fit);
+      return () => observer.disconnect();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [content],
+  );
 }
 
 const attemptsLabel = (n: number) => `${n} ${n === 1 ? 'attempt' : 'attempts'}`;
@@ -110,11 +140,9 @@ function Lane({ row, total, flash, reduceMotion }: { row: SolvingRow; total: num
 /// copy or learn from.
 export function SolvingScene({
   data,
-  roundName,
   receivedAt,
 }: {
   data: SolvingPayload;
-  roundName?: string;
   /// When this payload arrived, from the query. The clock is measured from it, so
   /// a payload that landed while another scene was showing is not treated as new.
   receivedAt?: number;
@@ -164,6 +192,9 @@ export function SolvingScene({
     if (calloutTimer.current) clearTimeout(calloutTimer.current);
   }, []);
 
+  const fitProblem = useFitToBox(problem?.id ?? '');
+  const fitRace = useFitToBox(`${problem?.id ?? ''}:${rows.length}:${rows.filter((r) => r.started).length}`);
+
   if (!problem) return null;
 
   const elapsed = elapsedSeconds(data, arrivedAt, now);
@@ -177,10 +208,7 @@ export function SolvingScene({
     <div className={styles.root} role="region" aria-label="The open problem and each team's progress">
       <div className={styles.band}>
         <div className={styles.slab}>{PART_TAG[data.part ?? 'CODING']}</div>
-        <div className={styles.context}>
-          <b>{roundName ?? 'Current round'}</b>
-          <small>Now open</small>
-        </div>
+        <span className={styles.context}>Now open</span>
         <div className={styles.timer}>
           <em>Open for</em>
           <b>{elapsed === null ? '--:--' : formatClock(elapsed)}</b>
@@ -208,10 +236,11 @@ export function SolvingScene({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: reduceMotion ? 0.1 : 0.3 }}
-              className="relative flex min-h-0 flex-1 flex-col gap-[1cqw]"
+              ref={fitProblem}
+              className={styles.fitted}
             >
               <h2 className={styles.title}>{problem.title}</h2>
-              <div className={styles.statement} style={{ fontSize: statementSize(problem.statement.length) }}>
+              <div className={styles.statement} style={{ fontSize: `calc(${statementSize(problem.statement.length)} * var(--fit, 1))` }}>
                 {paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
@@ -255,7 +284,7 @@ export function SolvingScene({
           </AnimatePresence>
         </div>
 
-        <div className={styles.race}>
+        <div className={styles.race} ref={fitRace}>
           {lead && <Lead row={lead} total={problem.totalTests} flash={flashIds.has(lead.teamId)} />}
           <LayoutGroup>
             <div className={styles.lanes}>

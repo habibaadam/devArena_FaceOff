@@ -94,7 +94,7 @@ export function SolvingPreview() {
   return (
     <main className="stage-theme flex h-dvh flex-col bg-surface-0 p-4 text-ink" data-tick={tick}>
       <div className="min-h-0 flex-1">
-        <SolvingScene data={data} roundName="Finale · Round 3" />
+        <SolvingScene data={data} />
       </div>
     </main>
   );

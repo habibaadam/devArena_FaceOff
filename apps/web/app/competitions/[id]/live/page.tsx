@@ -295,7 +295,6 @@ function Display({ slug }: { slug: string }) {
             {director.scene === 'solving' && stage.solving && (
               <SolvingScene
                 data={stage.solving}
-                roundName={stage.live?.currentRound?.name}
                 receivedAt={stage.solvingAt || undefined}
               />
             )}
