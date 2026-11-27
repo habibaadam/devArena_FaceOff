@@ -17,6 +17,7 @@ import { PARTICIPANT_CHALLENGE_SELECT } from '../challenges/challenge.selectors'
 import { canTransition, scoresAreLocked, SUBMIT_GRACE_MS } from './round-state'
 import { SEGMENT_NAME, SEGMENT_ORDER, durationForSegment } from './challenge-counts'
 import { assertPartOpen } from './ordered-parts'
+import { libraryPool } from './library-pool'
 import { weightedContribution } from '../scoring/scoring'
 import type { CreateRoundDto, SetRoundChallengesDto, UpdateRoundDto } from './dto/round.dto'
 
@@ -93,10 +94,7 @@ export class RoundsService {
     /// created, over something they can fix by hand in the picker. So it takes
     /// what it can and leaves the rest for them.
     ///
-    /// Challenges already used by another round in the SAME competition are
-    /// excluded. Asking the same question twice in one competition is a mistake
-    /// rather than a choice, and it is the one an automatic draw would make
-    /// most often.
+    /// What it may draw is decided by `libraryPool`.
     private async autoFillFromLibrary(
         roundId: string,
         competitionId: string,
@@ -123,11 +121,6 @@ export class RoundsService {
         if (total === 0) return summary()
 
         try {
-            const used = await this.prisma.roundChallenge.findMany({
-                where: { round: { competitionId } },
-                select: { challengeId: true },
-            })
-
             // The tier, ENFORCED here. It used to suggest a duration and
             // nothing else, which made "Hard" a label on a round that could be
             // filled with easy questions. Where it has teeth is the draw: if an
@@ -139,18 +132,13 @@ export class RoundsService {
             // this cannot know — a deliberately gentle opener, a single hard
             // closer. Refusing those would be policing a judgement rather than
             // helping with one.
-            const pool = await this.prisma.challenge.findMany({
-                where: {
-                    isPublished: true,
-                    id: { notIn: used.map((u) => u.challengeId) },
-                    ...(plan.difficulty ? { difficulty: plan.difficulty } : {}),
-                },
-                select: { id: true, type: true },
+            const pool = await libraryPool(this.prisma, competitionId, {
+                difficulty: plan.difficulty,
             })
 
             if (pool.length === 0 && plan.difficulty) {
                 this.logger.warn(
-                    `Round ${roundId}: no unused ${plan.difficulty} challenges in the library, ` +
+                    `Round ${roundId}: no unused ${plan.difficulty} challenges filed under the competition, ` +
                         `so nothing was drawn`
                 )
                 return summary()
@@ -199,6 +187,24 @@ export class RoundsService {
 
             return summary()
         }
+    }
+
+    /// The same pool for the picker's "fill at random", so the button and the
+    /// automatic draw cannot disagree. The round's own challenges do not count
+    /// as used, and its tier applies as it does to the automatic draw.
+    async drawPool(roundId: string) {
+        const round = await this.prisma.round.findUnique({
+            where: { id: roundId },
+            select: { id: true, competitionId: true, difficulty: true },
+        })
+        if (!round) throw new NotFoundException('Round not found')
+
+        const pool = await libraryPool(this.prisma, round.competitionId, {
+            exceptRoundId: round.id,
+            difficulty: round.difficulty,
+        })
+
+        return { challengeIds: pool.map((c) => c.id) }
     }
 
     async update(roundId: string, dto: UpdateRoundDto) {
