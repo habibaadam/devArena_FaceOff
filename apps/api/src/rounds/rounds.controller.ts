@@ -140,6 +140,13 @@ export class RoundsController {
     return this.rounds.previewForOrganizer(id, userId);
   }
 
+  /// What "fill at random" may pick for this round.
+  @Get('rounds/:id/draw-pool')
+  @Roles(Role.ORGANIZER)
+  drawPool(@Param('id', ParseUUIDPipe) id: string) {
+    return this.rounds.drawPool(id);
+  }
+
   /// Trial run from the preview, against the visible cases only.
   @Post('rounds/:id/preview/run')
   @Roles(Role.ORGANIZER)
