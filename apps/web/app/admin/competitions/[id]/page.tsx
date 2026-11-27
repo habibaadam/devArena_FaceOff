@@ -213,7 +213,7 @@ function NewRoundForm({
         // the organizer never sees.
         toast.error(
           'Round created, but short',
-          `${short.join(', ')}. The library had no more to draw, so add them in Challenges.`,
+          `${short.join(', ')}. This competition had no more unused ones to draw, so add them in Challenges.`,
         );
       } else {
         toast.success(
@@ -273,9 +273,9 @@ function NewRoundForm({
               Fill it from the library for me
             </span>
             <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-faint">
-              Draws published challenges at random to the counts above, skipping any already
-              used by another round in this competition. Change them afterwards with
-              Challenges. If the library is short, it takes what it can.
+              Draws at random to the counts above from published challenges filed under
+              this competition, skipping any its rounds already use. Shared library
+              challenges are never drawn. Change them afterwards with Challenges.
             </span>
           </span>
         </label>
@@ -385,6 +385,16 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
       ),
   });
 
+  // The server decides what a random fill may pick: this competition's own
+  // challenges that no other round of it uses.
+  const drawPool = useQuery({
+    queryKey: ['admin-draw-pool', round.id],
+    queryFn: () => api<{ challengeIds: string[] }>(`/rounds/${round.id}/draw-pool`),
+    // Another round may have taken some since this was last open.
+    staleTime: 0,
+  });
+  const drawable = new Set(drawPool.data?.challengeIds ?? []);
+
   const current = (attached.data?.challenges ?? []).map((link) => link.challenge.id);
   const selected = override ?? current;
 
@@ -409,6 +419,7 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
       // The picker reads this on open, so a stale copy would show the previous
       // set the next time it is opened.
       queryClient.invalidateQueries({ queryKey: ['admin-round', round.id] });
+      queryClient.invalidateQueries({ queryKey: ['admin-draw-pool'] });
       onDone();
     },
     onError: (error) =>
@@ -483,6 +494,9 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
               const ofKind = published.filter((c) => c.type === kind);
               const chosen = ofKind.filter((c) => selected.includes(c.id)).length;
               const target = plan[kind]?.count;
+              const spare = ofKind.filter(
+                (c) => drawable.has(c.id) && !selected.includes(c.id),
+              );
 
               return (
                 <section key={kind}>
@@ -494,11 +508,10 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
                       {/* Only when it would change something: a target that is
                           already met needs no button, and one with nothing left
                           in the library cannot be met. */}
-                      {target !== undefined && chosen < target && ofKind.length > chosen && (
+                      {target !== undefined && chosen < target && spare.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
-                            const spare = ofKind.filter((c) => !selected.includes(c.id));
                             const drawn = spare
                               .map((c) => ({ c, k: Math.random() }))
                               .sort((a, b) => a.k - b.k)
@@ -511,6 +524,14 @@ function ChallengePicker({ round, onDone }: { round: RoundSummary; onDone: () =>
                           Fill to {target} at random
                         </button>
                       )}
+                      {target !== undefined &&
+                        chosen < target &&
+                        spare.length === 0 &&
+                        drawPool.isSuccess && (
+                          <span className="text-[12px] text-ink-faint">
+                            Nothing unused in this competition to draw
+                          </span>
+                        )}
                       <span
                         className={cn(
                           'font-mono text-[12px] tabular-nums',
