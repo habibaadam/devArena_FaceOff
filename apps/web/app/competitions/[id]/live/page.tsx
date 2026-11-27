@@ -100,7 +100,7 @@ function Display({ slug }: { slug: string }) {
   const sound = useStageSound();
   const { play, setIntensity, setTheme } = sound;
 
-  // The score follows the round's name ("Under Load" gets its own); `?mood=arena|load` forces one for rehearsal.
+  // The finale score, unless the round is "Under Load"; `?mood=arena|load|finale` forces one for rehearsal.
   const roundName = stage.live?.currentRound?.name;
   useEffect(() => {
     const forced = new URLSearchParams(window.location.search).get('mood');
