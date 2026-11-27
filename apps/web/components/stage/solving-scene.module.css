@@ -141,7 +141,9 @@
 }
 .lane .gates { grid-column: 2 / 4; }
 .race > .lead, .race > .lanes { flex: none; }
-.quiet { opacity: 0.6; }
+/* Dimmed text, not a see-through row, or the corner shape shows through it. */
+.quiet .laneName, .quiet .rank { color: var(--color-ink-faint); }
+.quiet .gates { opacity: 0.6; }
 .rank { font: 800 calc(1.5cqw * var(--fit, 1))/1 var(--sv-display); color: var(--color-ink-dim); font-variant-numeric: tabular-nums; }
 .who { display: flex; align-items: baseline; gap: 0.9cqw; min-width: 0; }
 .laneName { flex: none; max-width: 100%; font: 800 calc(1.45cqw * var(--fit, 1))/1.1 var(--sv-display); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
