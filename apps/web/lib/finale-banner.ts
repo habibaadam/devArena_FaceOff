@@ -10,6 +10,7 @@ import type {
 } from './types';
 
 const FINALE = /\bfinale\b/i;
+const RAN: RoundState[] = ['COMPLETED', 'FINALIZED', 'ARCHIVED'];
 
 export type FinaleStage = { kind: 'teaser' } | { kind: 'round'; round: RoundSummary } | null;
 
@@ -18,7 +19,7 @@ export type FinaleStage = { kind: 'teaser' } | { kind: 'round'; round: RoundSumm
 /// The organizer says so in words: "finale" in the competition's description
 /// brings up the teaser, and "finale" in a round's name or description brings up
 /// that round once it is scheduled. A draft round is never sent to a
-/// participant, so nothing here can give one away.
+/// participant, and the teaser names nothing even for an organizer, who is.
 export function finaleStage(
   competition: Pick<Competition, 'state' | 'description' | 'rounds'>,
 ): FinaleStage {
@@ -31,8 +32,10 @@ export function finaleStage(
   const underWay = inState('LIVE') ?? inState('PAUSED') ?? inState('SCHEDULED');
   if (underWay) return isFinale(underWay) ? { kind: 'round', round: underWay } : null;
 
-  // Nothing is under way, so a finale that can still be seen is one already run.
-  if (competition.rounds.some(isFinale)) return null;
+  // A finale already run ends the teaser. Asked by state, because an organizer
+  // is sent drafts too and a drafted finale has not happened.
+  const hasRun = (r: RoundSummary) => RAN.includes(r.state);
+  if (competition.rounds.some((r) => hasRun(r) && isFinale(r))) return null;
 
   return FINALE.test(competition.description ?? '') ? { kind: 'teaser' } : null;
 }
