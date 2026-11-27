@@ -1,0 +1,98 @@
+/* The finale poster: the two sides of the devArena mark facing off. It keeps
+   one dark look in both themes, so its colours are its own. */
+.banner {
+  --teal: #0c849c;
+  --teal-lit: #35b7cf;
+  --orange: #fc6c0c;
+  --orange-ink: #ff8a3d;
+  --ink: #eef6f7;
+  --dim: #a9c0c5;
+  --ground: #05090b;
+  --panel: #0b1619;
+  --edge: #17292e;
+  container-type: inline-size;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}
+.top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); min-height: 250px; }
+.words { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; padding: 26px 28px 22px; }
+.eyebrow { margin: 0; font-size: 14px; font-weight: 700; color: var(--teal-lit); }
+.title { margin: 0; font: 900 clamp(64px, 15cqw, 128px) / 0.86 var(--font-finale), Impact, sans-serif; text-transform: uppercase; }
+.round { margin: 0; font: 800 clamp(22px, 4cqw, 32px) / 1.05 var(--font-finale), Impact, sans-serif; text-transform: uppercase; overflow-wrap: anywhere; }
+.when { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--dim); }
+.when i { width: 10px; height: 10px; flex: none; background: var(--orange); }
+.when b { font: 800 30px / 1 var(--font-finale), Impact, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: none;
+  border: 1px solid #2f4a52;
+  cursor: pointer;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.button:hover { border-color: var(--teal-lit); }
+.button:active { transform: translateY(1px); }
+.button:focus-visible { outline: 2px solid var(--teal-lit); outline-offset: 2px; }
+.go { color: #140700; background: var(--orange); border-color: var(--orange); }
+.go:hover { border-color: var(--ink); }
+
+.art { position: relative; min-height: 200px; }
+.sideTeal, .sideOrange { position: absolute; inset: 0; }
+/* The two sides must not touch. */
+.sideTeal { background: var(--teal); clip-path: polygon(24% 0, 63% 0, 41% 100%, 2% 100%); }
+.sideOrange { background: var(--orange); clip-path: polygon(66% 0, 100% 0, 100% 100%, 44% 100%); }
+.disc {
+  position: absolute;
+  left: 53%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: min(72%, 176px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ground);
+  transform: translate(-50%, -50%);
+}
+.disc img { width: 90%; height: auto; }
+
+.gates { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 0; padding: 0 14px 14px; list-style: none; }
+.gate { min-width: 0; padding: 14px 16px 15px; background: var(--panel); border: 1px solid var(--edge); border-top: 4px solid #2f4a52; }
+.meta { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 13px; font-weight: 700; color: var(--dim); }
+.name { margin: 6px 0 2px; font: 900 30px / 1 var(--font-finale), Impact, sans-serif; text-transform: uppercase; }
+.status { margin: 12px 0 0; font: 800 21px / 1.1 var(--font-finale), Impact, sans-serif; text-transform: uppercase; }
+.detail { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--dim); font-variant-numeric: tabular-nums; }
+.locked { border-top-style: dashed; }
+.locked .name, .locked .status { color: #85a0a6; }
+.open { border-top-color: var(--orange); }
+.open .status { color: var(--orange-ink); }
+.done { border-top-color: var(--teal-lit); }
+.done .status { color: var(--teal-lit); }
+.wait { border-top-color: var(--orange); background: #1a1009; }
+.wait .status { color: var(--orange-ink); }
+.placeholder { height: 128px; background: var(--panel); border: 1px solid var(--edge); }
+
+.rule { display: flex; margin: 0 14px 14px; color: #07141a; background: var(--ink); }
+.rule b { display: flex; align-items: center; flex: none; padding: 0 14px; background: var(--orange); font: 900 18px var(--font-finale), Impact, sans-serif; text-transform: uppercase; }
+.rule span { padding: 10px 14px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+
+@container (max-width: 620px) {
+  .top { grid-template-columns: 1fr; }
+  .art { order: -1; min-height: 150px; }
+  .disc { width: 128px; }
+  .words { padding: 18px 16px; }
+  .gates { grid-template-columns: 1fr; padding: 0 10px 10px; }
+  .rule { flex-direction: column; margin: 0 10px 10px; }
+  .rule b { padding: 6px 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+}
