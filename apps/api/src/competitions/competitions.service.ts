@@ -21,7 +21,9 @@ import type { CreateCompetitionDto, UpdateCompetitionDto } from './dto/competiti
 const PARTICIPANT_ROUND_STATES = [
   RoundState.SCHEDULED,
   RoundState.LIVE,
+  RoundState.PAUSED,
   RoundState.COMPLETED,
+  RoundState.FINALIZED,
   RoundState.ARCHIVED,
 ];
 

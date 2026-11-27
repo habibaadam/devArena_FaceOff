@@ -9,7 +9,7 @@ import { MyMatchup } from '@/components/my-matchup'
 import { VerifyBanner } from '@/components/verify-banner'
 import { CompetitionRow } from '@/components/competition-card'
 import { CompetitionCarousel } from '@/components/competition-carousel'
-import { CompetitionHero } from '@/components/competition-hero'
+import { FinaleHero } from '@/components/finale-hero'
 import { RoundSchedule } from '@/components/round-schedule'
 import { StandingCard } from '@/components/standing-card'
 import { LiveNow } from '@/components/live-now'
@@ -244,7 +244,7 @@ function DashboardContent() {
                 competition is the reason a participant opened this; the
                 carousel below still carries the rest. Live outranks one
                 merely taking registrations. */}
-            {!isLoading && heroCompetition && <CompetitionHero competition={heroCompetition} />}
+            {!isLoading && heroCompetition && <FinaleHero competition={heroCompetition} />}
 
             {/* One thing to do, then the record behind it. These used to be one
                 section with the next step nested inside its header. */}
