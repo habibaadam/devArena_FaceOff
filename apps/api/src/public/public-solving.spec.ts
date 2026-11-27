@@ -21,7 +21,7 @@ function build({ publicCompetition = true, round = ROUND as object | null } = {}
     competition: { findFirst: jest.fn().mockResolvedValue(publicCompetition ? COMPETITION : null) },
     round: { findFirst: jest.fn().mockResolvedValue(round) },
     roundChallenge: {
-      findMany: jest.fn().mockImplementation((args: { select: { challenge: unknown } }) =>
+      findMany: jest.fn().mockImplementation((_args: { select: { challenge: unknown } }) =>
         Promise.resolve([
           {
             challenge: {
