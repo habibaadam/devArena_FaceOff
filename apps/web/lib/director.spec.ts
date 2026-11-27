@@ -24,6 +24,8 @@ const ctx = (now: number, over: Partial<DirectorContext> = {}): DirectorContext 
   now,
   hasSpotlight: true,
   hasDuels: true,
+  // Off by default so the existing rotation tests describe a round with nothing open.
+  hasSolving: false,
   moments: [],
   ...over,
 });
@@ -175,7 +177,7 @@ describe('sceneAvailable', () => {
     ['spotlight', false, true, false],
     ['spotlight', true, false, true],
   ] as const)('%s with spotlight=%s duels=%s is %s', (scene, hasSpotlight, hasDuels, want) => {
-    expect(sceneAvailable(scene, { hasSpotlight, hasDuels })).toBe(want);
+    expect(sceneAvailable(scene, { hasSpotlight, hasDuels, hasSolving: false })).toBe(want);
   });
 });
 
@@ -302,5 +304,34 @@ describe('round cutaways', () => {
     const q = nextState(c, ctx(200, { round: start }));
     expect(goTo(q, 'duels', 300).queued).toBeNull();
     expect(advance(q, ctx(300), 300).queued).toBeNull();
+  });
+});
+
+describe('the solving scene', () => {
+  it('is skipped while no coding or debugging part is open', () => {
+    expect(sceneAvailable('solving', { hasSpotlight: true, hasDuels: true, hasSolving: false })).toBe(false);
+    expect(nextState(on('arena'), ctx(DWELL_MS.arena)).scene).toBe('standings');
+  });
+
+  it('follows the arena when a part is open', () => {
+    expect(sceneAvailable('solving', { hasSpotlight: false, hasDuels: false, hasSolving: true })).toBe(true);
+    expect(nextState(on('arena'), ctx(DWELL_MS.arena, { hasSolving: true })).scene).toBe('solving');
+  });
+
+  it('hands on to the standings after its own dwell', () => {
+    const c = ctx(DWELL_MS.solving, { hasSolving: true });
+    expect(nextState(on('solving'), c).scene).toBe('standings');
+  });
+
+  it('leaves at once when the part closes under it', () => {
+    expect(nextState(on('solving', 0), ctx(1000, { hasSolving: false })).scene).toBe('standings');
+  });
+
+  it('can be jumped to', () => {
+    expect(goTo(on('arena'), 'solving', 5).scene).toBe('solving');
+  });
+
+  it('gets longer than the other scenes, since there is a whole problem to read', () => {
+    expect(DWELL_MS.solving).toBeGreaterThan(DWELL_MS.arena);
   });
 });

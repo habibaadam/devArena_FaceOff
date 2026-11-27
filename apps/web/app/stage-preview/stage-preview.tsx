@@ -62,7 +62,7 @@ function livePayload(rounds: PublicRound[]): LivePayload {
   };
 }
 
-const CTX = { hasSpotlight: false, hasDuels: false };
+const CTX = { hasSpotlight: false, hasDuels: false, hasSolving: false };
 const silent = () => {};
 const noSound = {
   enabled: false,

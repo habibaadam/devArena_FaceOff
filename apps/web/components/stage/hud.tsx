@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import Image from 'next/image';
 import { Keyboard, Pin, SkipForward } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
-import { BrandMark } from '@/components/brand-mark';
 import { cn } from '@/lib/cn';
 import { sceneAvailable, type Scene } from '@/lib/director';
 import { fieldSegments, nextRound } from '@/lib/hud-model';
@@ -11,16 +11,18 @@ import type { LivePayload } from '@/lib/public-api';
 import { releaseAfterPointer } from './pointer';
 import { SoundControl, type SoundControlProps } from './sound-control';
 
-const SCENES: Scene[] = ['arena', 'standings', 'duels', 'spotlight'];
+const SCENES: Scene[] = ['arena', 'solving', 'standings', 'duels', 'spotlight'];
 
 const SCENE_NAME: Record<Scene, string> = {
   arena: 'Arena',
+  solving: 'Now open',
   standings: 'Standings',
   duels: 'Duels',
   spotlight: 'Spotlight',
 };
 
 const UNAVAILABLE_HINT: Partial<Record<Scene, string>> = {
+  solving: 'No coding part is open',
   duels: 'No pairings set for this round',
   spotlight: 'No spotlight yet',
 };
@@ -94,6 +96,9 @@ function Connection({ connection }: { connection: 'live' | 'polling' }) {
   );
 }
 
+/// The wordmark on the stage's header, for this event.
+const STAGE_TITLE = 'Finale';
+
 const SWATCH = {
   working: 'bg-[var(--stage-signal)]',
   finished: 'bg-[var(--stage-bar-finished)]',
@@ -135,11 +140,11 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
   return (
     <div className="stage-hud-cut flex w-full max-w-full items-stretch bg-surface-1 sm:w-[30rem] xl:w-[36rem] 2xl:w-[44rem]">
       <div className="flex shrink-0 flex-col items-center justify-center bg-surface-2 py-2 pl-3 pr-2 shadow-[inset_3px_0_0_var(--stage-signal)] xl:pl-4 xl:pr-3 xl:shadow-[inset_6px_0_0_var(--stage-signal)] 2xl:pl-5 2xl:shadow-[inset_8px_0_0_var(--stage-signal)]">
-        <BrandMark
-          size={36}
-          className="flex-col gap-1! [&>img]:size-5! xl:[&>img]:size-8! 2xl:[&>img]:size-9!"
-          wordmarkClassName="whitespace-nowrap font-display text-sm font-extrabold leading-[0.9] text-ink xl:text-xl 2xl:text-2xl"
-        />
+        {/* Decorative: the wordmark beside it carries the meaning. */}
+        <Image src="/icon.png" alt="" width={56} height={56} priority className="size-8 xl:size-12 2xl:size-14" />
+        <span className="whitespace-nowrap font-display text-lg font-black uppercase leading-[0.9] tracking-[0.02em] text-ink xl:text-3xl 2xl:text-4xl">
+          {STAGE_TITLE}
+        </span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 py-2 pl-2.5 pr-3 xl:py-2.5 xl:pl-3.5 xl:pr-5 2xl:py-3 2xl:pl-4 2xl:pr-7">
         <p className="break-words font-sans text-xs font-semibold leading-tight text-ink-dim xl:text-base xl:leading-5 2xl:text-lg 2xl:leading-6">
@@ -172,7 +177,7 @@ function Bug({ live, connection }: { live: LivePayload | undefined; connection: 
 export interface HudControls {
   scene: Scene;
   pinned: boolean;
-  available: { hasSpotlight: boolean; hasDuels: boolean };
+  available: { hasSpotlight: boolean; hasDuels: boolean; hasSolving: boolean };
   onPin: () => void;
   onNext: () => void;
   onGoTo: (scene: Scene) => void;
@@ -180,7 +185,7 @@ export interface HudControls {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ['Space', 'Pin or resume rotation'],
+  ['Space', 'Hold this screen, or resume'],
   ['Right arrow', 'Next scene'],
   ['F', 'Fullscreen'],
 ];
@@ -305,19 +310,19 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
               releaseAfterPointer(e);
               onPin();
             }}
-            aria-label="Pin scene"
+            aria-label="Hold screen"
             aria-pressed={pinned}
-            title={pinned ? 'Unpin scene (Space)' : 'Pin scene (Space)'}
+            title={pinned ? 'Resume rotation (Space)' : 'Hold this screen (Space)'}
             className={cn(
               CUT_CONTROL,
               'min-w-8 px-2 xl:min-w-10 xl:px-3 2xl:px-4',
               pinned
                 ? cn(ACTIVE_UNDERLINE, 'text-[var(--stage-signal-ink)]')
-                : 'bg-surface-1 text-ink-dim hover:text-ink',
+                : 'bg-surface-2 text-ink ring-2 ring-inset ring-[#fc6c0c] hover:bg-surface-3',
             )}
           >
             <Pin aria-hidden className={cn('size-4 shrink-0 xl:size-5', pinned && 'fill-current')} />
-            <span className="max-sm:hidden">Pin</span>
+            <span>{pinned ? 'Held' : 'Hold screen'}</span>
           </button>
           <button
             type="button"
@@ -370,9 +375,16 @@ export function Hud({
   connection: 'live' | 'polling';
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pb-4 pt-3 xl:px-10 xl:pb-5 xl:pt-4 2xl:pt-5">
-      <Bug live={live} connection={connection} />
-      <Strip {...controls} />
-    </header>
+    <>
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pb-4 pt-3 xl:px-10 xl:pb-5 xl:pt-4 2xl:pt-5">
+        <Bug live={live} connection={connection} />
+        <Strip {...controls} />
+      </header>
+      {/* The two sides of the mark, facing off. They must not touch. */}
+      <div aria-hidden className="mx-4 flex h-1 shrink-0 gap-2 xl:mx-10 xl:h-1.5">
+        <span className="flex-1 bg-[var(--color-brand-deep)]" />
+        <span className="flex-1 bg-[var(--stage-signal)]" />
+      </div>
+    </>
   );
 }

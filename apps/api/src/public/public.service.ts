@@ -7,6 +7,8 @@ import { toStageItem } from './stage-item';
 import { challengeTitles } from './challenge-titles';
 import { buildSpotlights, type Spotlight } from './spotlights';
 import { buildProgress, type Progress } from './progress';
+import { buildSolving, pickPart, type Solving, type SolvingPart } from './solving';
+import { durationForSegment } from '../rounds/challenge-counts';
 import { buildScoreHistory, HISTORY_WINDOW_MS, type HistoryEvent, type HistoryPoint } from './score-history';
 
 /// How many scoring events the ticker asks for when it has no cursor.
@@ -15,11 +17,31 @@ const EVENT_PAGE = 20;
 const SPOTLIGHT_ROWS = 500;
 const SPOTLIGHT_TTL_MS = 5000;
 const PROGRESS_TTL_MS = 5000;
+const SOLVING_TTL_MS = 5000;
+/// A problem statement is for a screen across a room; beyond this it is not read.
+const STATEMENT_MAX = 4000;
+/// The other text on the scene is capped too. This endpoint is public and polled
+/// by every viewer, so no single field may be unbounded.
+const FORMAT_MAX = 500;
+const SAMPLE_MAX = 1000;
+
+/// Cuts on whole characters, so a long text never ends half way through an emoji.
+const clip = (text: string | null | undefined, max: number): string | null =>
+  text == null ? null : Array.from(text).slice(0, max).join('');
 /// Matches the streak window in spotlights.ts.
 const SPOTLIGHT_PACE_WINDOW_MS = 30 * 60_000;
 
 const HISTORY_ROWS = 5000;
 const HISTORY_TTL_MS = 5000;
+
+export type SolvingPayload = {
+  round: { id: string } | null;
+  part: SolvingPart | null;
+  durationSeconds: number | null;
+  /// When the first participant started the open part, or null before anyone has.
+  startedAt: Date | null;
+  serverNow: Date;
+} & Pick<Solving, 'problems' | 'teams'>;
 
 @Injectable()
 export class PublicService {
@@ -31,6 +53,8 @@ export class PublicService {
 
   private readonly spotlightCache = new Map<string, { at: number; spotlights: Spotlight[] }>();
   private readonly progressCache = new Map<string, { at: number; value: Progress & { round: { id: string } | null } }>();
+
+  private readonly solvingCache = new Map<string, { at: number; value: SolvingPayload }>();
 
   private readonly logger = new Logger(PublicService.name);
   private readonly historyCache = new Map<string, { at: number; points: HistoryPoint[] }>();
@@ -418,6 +442,187 @@ export class PublicService {
     };
     this.progressCache.set(competition.id, { at: Date.now(), value });
     return value;
+  }
+
+  /// The open coding or debugging part as the audience sees it: each problem,
+  /// and for each team how many tests it has passing, how often it has run, and
+  /// how long it has had. Counts only. No source code, no output, no hidden
+  /// test and no person is ever selected, because this is public mid-round.
+  async solving(slug: string): Promise<SolvingPayload> {
+    const competition = await this.requirePublic(slug);
+
+    const cached = this.solvingCache.get(competition.id);
+    // The stage measures its clock against `serverNow`, so a cached copy gets the
+    // time of this response, not the time it was first built.
+    if (cached && Date.now() - cached.at < SOLVING_TTL_MS) {
+      return { ...cached.value, serverNow: new Date() };
+    }
+
+    const store = (value: SolvingPayload) => {
+      this.solvingCache.set(competition.id, { at: Date.now(), value });
+      return value;
+    };
+    const nothing = {
+      round: null,
+      part: null,
+      durationSeconds: null,
+      startedAt: null,
+      serverNow: new Date(),
+      problems: [],
+      teams: [],
+    } satisfies SolvingPayload;
+
+    const round = await this.prisma.round.findFirst({
+      where: {
+        competitionId: competition.id,
+        state: { in: [RoundState.LIVE, RoundState.PAUSED] },
+      },
+      orderBy: { orderIndex: 'asc' },
+      select: {
+        id: true,
+        partsOrdered: true,
+        openSegments: true,
+        mcqDurationSeconds: true,
+        codingDurationSeconds: true,
+        debuggingDurationSeconds: true,
+      },
+    });
+    if (!round) return store(nothing);
+
+    const kinds = await this.prisma.roundChallenge.findMany({
+      where: { roundId: round.id },
+      select: { challenge: { select: { type: true } } },
+    });
+    const part = pickPart(round, [...new Set(kinds.map((k) => k.challenge.type))]);
+    if (!part) return store({ ...nothing, round: { id: round.id } });
+
+    // One visible test per problem, and the total as a count. A hidden test is
+    // excluded in the query itself, so its text is never read into memory.
+    const visibleTest = {
+      where: { isHidden: false },
+      orderBy: { orderIndex: 'asc' as const },
+      take: 1,
+      select: { stdin: true, expectedOutput: true },
+    };
+    const links = await this.prisma.roundChallenge.findMany({
+      // Published only: a challenge unpublished after it was attached must not
+      // keep going out on a public endpoint.
+      where: { roundId: round.id, challenge: { type: part, isPublished: true } },
+      orderBy: { orderIndex: 'asc' },
+      select: {
+        challenge: {
+          select: {
+            id: true,
+            type: true,
+            title: true,
+            codingChallenge: {
+              select: {
+                statement: true,
+                inputFormat: true,
+                outputFormat: true,
+                constraints: true,
+                testCases: visibleTest,
+                _count: { select: { testCases: true } },
+              },
+            },
+            debuggingChallenge: {
+              select: {
+                bugReport: true,
+                testCases: visibleTest,
+                _count: { select: { testCases: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const problems = links.map(({ challenge }) => {
+      const coding = challenge.codingChallenge;
+      const debugging = challenge.debuggingChallenge;
+      const sample = (coding ?? debugging)?.testCases[0];
+      return {
+        id: challenge.id,
+        title: challenge.title,
+        statement: clip(coding?.statement ?? debugging?.bugReport ?? '', STATEMENT_MAX) ?? '',
+        inputFormat: clip(coding?.inputFormat, FORMAT_MAX),
+        outputFormat: clip(coding?.outputFormat, FORMAT_MAX),
+        constraints: clip(coding?.constraints, FORMAT_MAX),
+        sample: sample
+          ? { input: clip(sample.stdin, SAMPLE_MAX) ?? '', output: clip(sample.expectedOutput, SAMPLE_MAX) ?? '' }
+          : null,
+        totalTests: (coding ?? debugging)?._count.testCases ?? 0,
+      };
+    });
+    const ids = problems.map((p) => p.id);
+
+    const [board, stats, submissions, attempts] = await Promise.all([
+      this.leaderboard.teamsForCompetition(competition.id),
+      this.prisma.challengeRunStat.findMany({
+        where: { roundId: round.id, challengeId: { in: ids } },
+        select: { userId: true, challengeId: true, bestPassed: true, runs: true, lastRunAt: true },
+      }),
+      this.prisma.submission.findMany({
+        where: { roundId: round.id, challengeId: { in: ids }, kind: 'SUBMIT', passedTests: { not: null } },
+        select: { userId: true, challengeId: true, passedTests: true, totalTests: true, submittedAt: true },
+      }),
+      this.prisma.roundAttempt.findMany({
+        where: { roundId: round.id, segment: part },
+        select: { userId: true, startedAt: true },
+      }),
+    ]);
+
+    // People are folded into their teams here and go no further.
+    const userIds = [
+      ...new Set([...stats.map((s) => s.userId), ...submissions.map((s) => s.userId), ...attempts.map((a) => a.userId)]),
+    ];
+    const members = userIds.length
+      ? await this.prisma.teamMember.findMany({
+          where: { userId: { in: userIds } },
+          select: { userId: true, teamId: true },
+        })
+      : [];
+    const teamOf = new Map(members.map((m) => [m.userId, m.teamId]));
+    const onTeam = <T extends { userId: string }>(rows: T[]) =>
+      rows.flatMap((row) => {
+        const teamId = teamOf.get(row.userId);
+        return teamId ? [{ ...row, teamId }] : [];
+      });
+
+    const now = new Date();
+    const solving: Solving = buildSolving({
+      part,
+      problems,
+      teams: board.rows.map((t) => ({ id: t.teamId, name: t.name, avatarUrl: t.avatarUrl })),
+      stats: onTeam(stats).map((s) => ({
+        teamId: s.teamId,
+        challengeId: s.challengeId,
+        bestPassed: s.bestPassed,
+        runs: s.runs,
+        lastRunAt: s.lastRunAt,
+      })),
+      submissions: onTeam(submissions).map((s) => ({
+        teamId: s.teamId,
+        challengeId: s.challengeId,
+        passedTests: s.passedTests ?? 0,
+        totalTests: s.totalTests ?? 0,
+        submittedAt: s.submittedAt,
+      })),
+      starts: onTeam(attempts).map((a) => ({ teamId: a.teamId, startedAt: a.startedAt })),
+      now,
+    });
+
+    const firstStart = attempts.length ? new Date(Math.min(...attempts.map((a) => a.startedAt.getTime()))) : null;
+
+    return store({
+      round: { id: round.id },
+      part,
+      durationSeconds: durationForSegment(round, part),
+      startedAt: firstStart,
+      serverNow: now,
+      problems: solving.problems,
+      teams: solving.teams,
+    });
   }
 
   /// Per-team score over the last 40 minutes, for the stage's trend lines.

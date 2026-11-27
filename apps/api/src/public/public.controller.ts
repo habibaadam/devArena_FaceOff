@@ -95,6 +95,13 @@ export class PublicController {
 
   @Public()
   @Throttle(room(300))
+  @Get(':slug/solving')
+  solving(@Param('slug') slug: string) {
+    return this.publicData.solving(slug);
+  }
+
+  @Public()
+  @Throttle(room(300))
   @Get(':slug/history')
   history(@Param('slug') slug: string) {
     return this.publicData.history(slug);

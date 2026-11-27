@@ -469,58 +469,58 @@
 
 /*
   The live stage's own theme, scoped to the page root so nothing else moves.
-  Dark surfaces, lines and ink are the platform's own dark theme so the stage
-  sits with the rest of the app; brass is the signal, terracotta the live
-  accent. The hub teal and orange appear only in the logo.
+  The finale palette is the two sides of the devArena mark: teal (#0c849c) for
+  structure and progress, orange (#fc6c0c) for whoever is ahead and whatever is
+  happening now. Neutrals lean teal.
   It re-points the same --color-* properties the stage's utilities read, so no
   component asks which theme is active. Dark is the base and daylight overrides
   it under [data-theme='light'], the same way the app's own theme works.
 
   `brand` / `brand-bright` and `live` serve both as fills and as small text, so
-  the daylight text values are the text-safe ones; the exact mark brass and
-  terracotta live in --stage-signal and --stage-live-mark for bars and dots only.
+  the daylight values are the text-safe ones; the exact mark orange lives in
+  --stage-signal for bars and fills.
 */
 .stage-theme {
   --font-display: var(--font-big-shoulders), 'Arial Narrow', Impact, sans-serif;
   --font-sans: var(--font-barlow), 'Arial Narrow', system-ui, sans-serif;
   font-family: var(--font-sans);
 
-  --color-surface-0: #000000;
-  --color-surface-1: #070b0b;
-  --color-surface-2: #0e1515;
-  --color-surface-3: #192322;
-  --color-surface-4: #24302f;
-  --color-line: #1c2726;
-  --color-line-bright: #2b3938;
+  --color-surface-0: #05090b;
+  --color-surface-1: #0b1619;
+  --color-surface-2: #101f23;
+  --color-surface-3: #17292e;
+  --color-surface-4: #213a41;
+  --color-line: #17292e;
+  --color-line-bright: #274249;
 
-  --color-ink: #e9efed;
-  --color-ink-dim: #99a5a3;
-  --color-ink-faint: #7e8a88;
+  --color-ink: #eef6f7;
+  --color-ink-dim: #a9c0c5;
+  --color-ink-faint: #85a0a6;
 
-  --color-brand: #c9a24b;
-  --color-brand-bright: #c9a24b;
-  --color-brand-deep: #a8873a;
-  --color-brand-dim: #86692b;
+  --color-brand: #35b7cf;
+  --color-brand-bright: #35b7cf;
+  --color-brand-deep: #0c849c;
+  --color-brand-dim: #0a6275;
 
-  --color-live: #dc7358;
-  --color-live-soft: #e0836a;
+  --color-live: #ff8a3d;
+  --color-live-soft: #ffa062;
 
   --color-medal-gold: #e0b252;
 
-  --stage-signal: #c9a24b;
-  --stage-signal-ink: #c9a24b;
-  --stage-live-mark: #c4573c;
-  --stage-field: #c9a24b;
-  --stage-bar-finished: #e6d3a0;
-  --stage-bar-idle: #5d6b69;
-  --stage-on-field: #070b0b;
-  --stage-cel-bg: #0e1515;
-  --stage-cel-ghost: #192322;
-  --stage-cel-ink: #e9efed;
-  --stage-cel-dim: #99a5a3;
-  --stage-cel-faint: #7e8a88;
-  --stage-cel-accent: #c9a24b;
-  --stage-cel-live: #e0836a;
+  --stage-signal: #fc6c0c;
+  --stage-signal-ink: #ff8a3d;
+  --stage-live-mark: #fc6c0c;
+  --stage-field: #fc6c0c;
+  --stage-bar-finished: #35b7cf;
+  --stage-bar-idle: #46636a;
+  --stage-on-field: #140700;
+  --stage-cel-bg: #101f23;
+  --stage-cel-ghost: #17292e;
+  --stage-cel-ink: #eef6f7;
+  --stage-cel-dim: #a9c0c5;
+  --stage-cel-faint: #85a0a6;
+  --stage-cel-accent: #ff8a3d;
+  --stage-cel-live: #35b7cf;
   /* Letters on team fills, per teamColor() palette slot: inkOn() of the fill.
      team-color.spec.ts checks them against the fills in both themes. */
   --team-ink-0: #000000;
@@ -534,43 +534,43 @@
 }
 
 [data-theme='light'] .stage-theme {
-  --color-surface-0: #f2f0eb;
-  --color-surface-1: #e7e4dd;
-  --color-surface-2: #ddd9d0;
-  --color-surface-3: #d2cec4;
-  --color-surface-4: #c7c2b7;
-  --color-line: #cbc6bb;
-  --color-line-bright: #b3ad9f;
+  --color-surface-0: #eef4f5;
+  --color-surface-1: #e2ebed;
+  --color-surface-2: #d7e3e6;
+  --color-surface-3: #cbd9dd;
+  --color-surface-4: #bed0d5;
+  --color-line: #c4d4d8;
+  --color-line-bright: #a6bcc2;
 
-  --color-ink: #151b26;
-  --color-ink-dim: #4a5160;
-  --color-ink-faint: #4f596b;
+  --color-ink: #0c1a1e;
+  --color-ink-dim: #35494f;
+  --color-ink-faint: #3f555b;
 
-  --color-brand: #a8873a;
-  --color-brand-bright: #6e5414;
-  --color-brand-deep: #54400f;
-  --color-brand-dim: #d8bf82;
+  --color-brand: #0c849c;
+  --color-brand-bright: #065a6b;
+  --color-brand-deep: #053f4b;
+  --color-brand-dim: #8cc9d6;
 
-  --color-live: #9c3f26;
-  --color-live-soft: #b04a30;
+  --color-live: #8f3c00;
+  --color-live-soft: #a64700;
 
   --color-medal-gold: #6e5414;
 
-  --stage-signal: #a8873a;
-  --stage-signal-ink: #6e5414;
-  --stage-live-mark: #b04a30;
-  --stage-field: #d8bf82;
-  --stage-bar-finished: #4d3a0e;
-  --stage-bar-idle: #6f788a;
-  --stage-on-field: #151b26;
-  --stage-cel-bg: #0e1515;
-  --stage-cel-ghost: #192322;
+  --stage-signal: #e85f00;
+  --stage-signal-ink: #8f3c00;
+  --stage-live-mark: #e85f00;
+  --stage-field: #ffc79e;
+  --stage-bar-finished: #065a6b;
+  --stage-bar-idle: #6d858b;
+  --stage-on-field: #0c1a1e;
+  --stage-cel-bg: #101f23;
+  --stage-cel-ghost: #17292e;
   /* The slab stays dark in both themes, so its text is light in both. */
-  --stage-cel-ink: #e9efed;
-  --stage-cel-dim: #99a5a3;
-  --stage-cel-faint: #7e8a88;
-  --stage-cel-accent: #c9a24b;
-  --stage-cel-live: #e0836a;
+  --stage-cel-ink: #eef6f7;
+  --stage-cel-dim: #a9c0c5;
+  --stage-cel-faint: #85a0a6;
+  --stage-cel-accent: #ff8a3d;
+  --stage-cel-live: #35b7cf;
   --team-ink-0: #ffffff;
   --team-ink-1: #ffffff;
   --team-ink-2: #ffffff;

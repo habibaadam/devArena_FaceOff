@@ -122,6 +122,43 @@ export interface ProgressPayload {
   participation: { mcq: number; coding: number; debugging: number };
 }
 
+export interface SolvingProblem {
+  id: string;
+  title: string;
+  statement: string;
+  inputFormat: string | null;
+  outputFormat: string | null;
+  constraints: string | null;
+  sample: { input: string; output: string } | null;
+  totalTests: number;
+}
+
+export interface SolvingCell {
+  problemId: string;
+  passed: number;
+  attempts: number;
+  lastRunSecondsAgo: number | null;
+  solved: boolean;
+}
+
+/// The open coding or debugging part. Counts only: the server never sends code,
+/// output, hidden tests or a person.
+export interface SolvingPayload {
+  round: { id: string } | null;
+  part: 'CODING' | 'DEBUGGING' | null;
+  durationSeconds: number | null;
+  startedAt: string | null;
+  serverNow: string;
+  problems: SolvingProblem[];
+  teams: {
+    teamId: string;
+    name: string;
+    avatarUrl: string | null;
+    minutesUsed: number | null;
+    problems: SolvingCell[];
+  }[];
+}
+
 export interface SpotlightPayload {
   spotlights: Spotlight[];
 }

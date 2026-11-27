@@ -4,12 +4,14 @@ import { coalesceMoments, type Moment } from './stage-model';
 /// What a cutaway shows: a standings moment or a round opening or closing.
 export type Cutaway = Moment | RoundCue;
 
-export type Scene = 'arena' | 'standings' | 'duels' | 'spotlight';
+export type Scene = 'arena' | 'solving' | 'standings' | 'duels' | 'spotlight';
 
-const ORDER: Scene[] = ['arena', 'standings', 'duels', 'spotlight'];
+const ORDER: Scene[] = ['arena', 'solving', 'standings', 'duels', 'spotlight'];
 
 export const DWELL_MS: Record<Scene, number> = {
   arena: 20000,
+  // The main thing to watch while a part is open: two problems at 45s each.
+  solving: 90000,
   standings: 12000,
   duels: 12000,
   spotlight: 10000,
@@ -23,6 +25,8 @@ export interface DirectorContext {
   now: number;
   hasSpotlight: boolean;
   hasDuels: boolean;
+  /// A coding or debugging part is open, so there is a problem to put on screen.
+  hasSolving: boolean;
   /// Fresh moments for this tick only; they are consumed, never remembered.
   moments: Moment[];
   /// A round that opened or closed on this tick.
@@ -57,8 +61,9 @@ export function initialDirector(now: number): DirectorState {
 /// Whether a scene has anything to show; arena and standings always do.
 export function sceneAvailable(
   scene: Scene,
-  ctx: { hasSpotlight: boolean; hasDuels: boolean },
+  ctx: { hasSpotlight: boolean; hasDuels: boolean; hasSolving: boolean },
 ): boolean {
+  if (scene === 'solving') return ctx.hasSolving;
   if (scene === 'spotlight') return ctx.hasSpotlight;
   if (scene === 'duels') return ctx.hasDuels;
   return true;

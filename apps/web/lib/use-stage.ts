@@ -10,6 +10,7 @@ import {
   type LivePayload,
   type Spotlight,
   type ProgressPayload,
+  type SolvingPayload,
   type SpotlightPayload,
   type StageEventsPayload,
   type StageItem,
@@ -34,6 +35,7 @@ import {
 export const POLL_FAST_MS = 4000;
 export const POLL_SAFETY_MS = 15000;
 const SPOTLIGHT_MS = 15000;
+const SOLVING_MS = 6000;
 const HISTORY_MS = 15000;
 const FRESH_CAP = 30;
 
@@ -43,6 +45,10 @@ export interface StageState {
   feed: StageItem[];
   spotlights: Spotlight[];
   progress: ProgressPayload | undefined;
+  solving: SolvingPayload | undefined;
+  /// When the solving payload last arrived, so the stage clock is measured from
+  /// the response and not from when a scene happened to mount.
+  solvingAt: number;
   moments: { seq: number; list: Moment[] };
   connection: 'live' | 'polling';
   error: boolean;
@@ -101,6 +107,15 @@ export function useStage(slug: string): StageState {
     queryKey: ['public-progress', slug],
     queryFn: ({ signal }) => publicApi<ProgressPayload>(`/competitions/${slug}/progress`, signal),
     refetchInterval: SPOTLIGHT_MS,
+    ...poll,
+  });
+
+  // The open coding part, for the "Now open" scene. Cheap when nothing is open,
+  // and the server caches it for 5 seconds.
+  const solving = useQuery({
+    queryKey: ['public-solving', slug],
+    queryFn: ({ signal }) => publicApi<SolvingPayload>(`/competitions/${slug}/solving`, signal),
+    refetchInterval: SOLVING_MS,
     ...poll,
   });
 
@@ -252,6 +267,8 @@ export function useStage(slug: string): StageState {
     feed,
     spotlights: spotlight.data?.spotlights ?? NO_SPOTLIGHTS,
     progress: progress.data,
+    solving: solving.data,
+    solvingAt: solving.dataUpdatedAt,
     moments,
     connection,
     error: stageError(live.isError, live.data !== undefined, live.error?.message),

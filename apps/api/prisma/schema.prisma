@@ -194,6 +194,7 @@ model User {
   joinRequestsAnswered TeamJoinRequest[]        @relation("TeamJoinRequestResponder")
 
   @@index([role])
+  runStats ChallengeRunStat[]
   @@map("users")
 }
 
@@ -554,6 +555,7 @@ model Round {
 
   @@unique([competitionId, orderIndex])
   @@index([competitionId, state])
+  runStats ChallengeRunStat[]
   @@map("rounds")
 }
 
@@ -610,6 +612,7 @@ model Challenge {
   @@index([category, difficulty])
   /// The library is browsed per competition and per kind, which is this index.
   @@index([competitionId, type])
+  runStats ChallengeRunStat[]
   @@map("challenges")
 }
 
@@ -1180,4 +1183,31 @@ model ScoreAdjustment {
 
   @@index([competitionId, teamId])
   @@map("score_adjustments")
+}
+
+/// What a trial Run told the audience: how many of the visible tests passed, and
+/// how many times somebody ran. Counts only. No code and no output is stored
+/// here, which is what lets the stage show live progress without ever showing
+/// anything a team wrote.
+///
+/// One row per person per problem. `bestPassed` only ever goes up, so a team's
+/// bar does not fall when somebody breaks their own solution mid-edit.
+model ChallengeRunStat {
+  id          String   @id @default(uuid()) @db.Uuid
+  roundId     String   @db.Uuid
+  userId      String   @db.Uuid
+  challengeId String   @db.Uuid
+  bestPassed  Int
+  /// Visible tests at the time of the run.
+  total       Int
+  runs        Int      @default(1)
+  lastRunAt   DateTime @default(now())
+
+  round     Round     @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([roundId, userId, challengeId])
+  @@index([roundId, challengeId])
+  @@map("challenge_run_stats")
 }
