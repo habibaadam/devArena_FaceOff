@@ -24,16 +24,19 @@ const PROBLEM_MS = 45000;
 const CALLOUT_MS = 3200;
 const MAX_GATES = 16;
 
-const PART_NAME = { CODING: 'Coding problems', DEBUGGING: 'Bug hunts' } as const;
+const PART_TAG = { CODING: 'Coding', DEBUGGING: 'Bug hunt' } as const;
+const PROBLEM_NOUN = { CODING: 'Problem', DEBUGGING: 'Bug' } as const;
 
 /// A statement is read from across a room, so a long one gets smaller type
 /// rather than being cut off.
 function statementSize(length: number): string {
-  if (length < 420) return '1.34cqw';
+  if (length < 420) return '1.38cqw';
   if (length < 800) return '1.16cqw';
   if (length < 1400) return '1cqw';
   return '0.86cqw';
 }
+
+const attemptsLabel = (n: number) => `${n} ${n === 1 ? 'attempt' : 'attempts'}`;
 
 function Gates({ passed, total, solved, active }: { passed: number; total: number; solved: boolean; active: boolean }) {
   const gates = Math.max(1, Math.min(total, MAX_GATES));
@@ -62,7 +65,7 @@ function Lead({ row, total, flash }: { row: SolvingRow; total: number; flash: bo
       </div>
       <Gates passed={row.passed} total={total} solved={row.solved} active />
       <div className={styles.leadMeta}>
-        <span>{row.attempts} attempts</span>
+        <span>{attemptsLabel(row.attempts)}</span>
         <span>{row.minutesUsed === null ? '-' : `${row.minutesUsed} min used`}</span>
         <span>{lastRunLabel(row.lastRunSecondsAgo, row.solved)}</span>
       </div>
@@ -78,7 +81,14 @@ function Lane({ row, total, flash, reduceMotion }: { row: SolvingRow; total: num
       className={cn(styles.lane, !row.started && styles.quiet, row.solved && styles.done, flash && styles.flash)}
     >
       <span className={styles.rank}>{row.rank ?? '-'}</span>
-      <span className={styles.laneName}>{row.name}</span>
+      <span className={styles.who}>
+        <span className={styles.laneName}>{row.name}</span>
+        {row.started && (
+          <span className={styles.laneMeta}>
+            {attemptsLabel(row.attempts)} · {lastRunLabel(row.lastRunSecondsAgo, row.solved)}
+          </span>
+        )}
+      </span>
       {row.started ? (
         <span className={styles.count}>
           {row.passed}
@@ -88,13 +98,6 @@ function Lane({ row, total, flash, reduceMotion }: { row: SolvingRow; total: num
         <span className={cn(styles.count, styles.idle)}>Not started</span>
       )}
       <Gates passed={row.passed} total={total} solved={row.solved} active={row.started} />
-      {row.started && (
-        <div className={styles.laneMeta}>
-          <span>{row.attempts} attempts</span>
-          <span>{row.minutesUsed === null ? '-' : `${row.minutesUsed} min used`}</span>
-          <span>{lastRunLabel(row.lastRunSecondsAgo, row.solved)}</span>
-        </div>
-      )}
     </motion.div>
   );
 }
@@ -167,23 +170,16 @@ export function SolvingScene({
   const duration = data.durationSeconds;
   const lead = leaderRow(rows);
   const rest = lead ? rows.filter((r) => r.teamId !== lead.teamId) : rows;
-  const words = problem.title.split(' ');
-  const split = Math.ceil(words.length / 2);
   const paragraphs = statementParagraphs(problem.statement);
-  const partName = data.part ? PART_NAME[data.part] : 'Coding problems';
+  const noun = PROBLEM_NOUN[data.part ?? 'CODING'];
 
   return (
     <div className={styles.root} role="region" aria-label="The open problem and each team's progress">
       <div className={styles.band}>
-        <div className={styles.slab}>
-          <i />
-          Now open
-        </div>
+        <div className={styles.slab}>{PART_TAG[data.part ?? 'CODING']}</div>
         <div className={styles.context}>
           <b>{roundName ?? 'Current round'}</b>
-          <small>
-            {partName} · problem {index + 1} of {problems.length}
-          </small>
+          <small>Now open</small>
         </div>
         <div className={styles.timer}>
           <em>Open for</em>
@@ -201,11 +197,8 @@ export function SolvingScene({
 
       <div className={styles.body}>
         <div className={styles.problem}>
-          <div className={styles.ghost} aria-hidden>
-            {String(index + 1).padStart(2, '0')}
-          </div>
           <p className={styles.kicker}>
-            Problem {index + 1} of {problems.length}
+            {noun} {index + 1} of {problems.length}
             {problem.totalTests > 0 ? ` · ${problem.totalTests} tests` : ''}
           </p>
           <AnimatePresence mode="wait" initial={false}>
@@ -217,11 +210,7 @@ export function SolvingScene({
               transition={{ duration: reduceMotion ? 0.1 : 0.3 }}
               className="relative flex min-h-0 flex-1 flex-col gap-[1cqw]"
             >
-              <h2 className={styles.title}>
-                {words.slice(0, split).join(' ')}
-                {words.length > 1 ? ' ' : ''}
-                <span>{words.slice(split).join(' ')}</span>
-              </h2>
+              <h2 className={styles.title}>{problem.title}</h2>
               <div className={styles.statement} style={{ fontSize: statementSize(problem.statement.length) }}>
                 {paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
