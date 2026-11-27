@@ -1,4 +1,5 @@
 import type { SolvingPayload } from './public-api';
+import { reflowProse } from './reflow-prose';
 
 export interface SolvingRow {
   teamId: string;
@@ -100,6 +101,13 @@ export function splitParagraphs(text: string): string[] {
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
+}
+
+/// A statement as the screen shows it. Question banks wrap their lines at a
+/// fixed width, which would otherwise break the text mid-sentence on a wide
+/// screen, so it is reflowed the way the participant's view reflows it.
+export function statementParagraphs(text: string): string[] {
+  return splitParagraphs(reflowProse(text));
 }
 
 /// Which problem to show, from the clock alone. Each period moves to the next,

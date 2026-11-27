@@ -11,7 +11,7 @@ import {
   leaderRow,
   problemIndex,
   rankTeams,
-  splitParagraphs,
+  statementParagraphs,
   type Callout,
   type SolvingRow,
 } from '@/lib/solving-model';
@@ -19,9 +19,8 @@ import { cn } from '@/lib/cn';
 import styles from './solving-scene.module.css';
 
 /// How long each problem stays on screen before the next one, when a part holds
-/// several. The scene's own dwell is longer, so a part of three problems shows
-/// each of them at least once.
-const PROBLEM_MS = 11000;
+/// several. Long enough to read a whole statement from across a room.
+const PROBLEM_MS = 45000;
 const CALLOUT_MS = 3200;
 const MAX_GATES = 16;
 
@@ -170,7 +169,7 @@ export function SolvingScene({
   const rest = lead ? rows.filter((r) => r.teamId !== lead.teamId) : rows;
   const words = problem.title.split(' ');
   const split = Math.ceil(words.length / 2);
-  const paragraphs = splitParagraphs(problem.statement);
+  const paragraphs = statementParagraphs(problem.statement);
   const partName = data.part ? PART_NAME[data.part] : 'Coding problems';
 
   return (

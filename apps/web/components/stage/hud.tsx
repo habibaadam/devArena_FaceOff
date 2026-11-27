@@ -182,7 +182,7 @@ export interface HudControls {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ['Space', 'Pin or resume rotation'],
+  ['Space', 'Hold this screen, or resume'],
   ['Right arrow', 'Next scene'],
   ['F', 'Fullscreen'],
 ];
@@ -307,19 +307,19 @@ function Strip({ scene, pinned, available, onPin, onNext, onGoTo, sound }: HudCo
               releaseAfterPointer(e);
               onPin();
             }}
-            aria-label="Pin scene"
+            aria-label="Hold screen"
             aria-pressed={pinned}
-            title={pinned ? 'Unpin scene (Space)' : 'Pin scene (Space)'}
+            title={pinned ? 'Resume rotation (Space)' : 'Hold this screen (Space)'}
             className={cn(
               CUT_CONTROL,
               'min-w-8 px-2 xl:min-w-10 xl:px-3 2xl:px-4',
               pinned
                 ? cn(ACTIVE_UNDERLINE, 'text-[var(--stage-signal-ink)]')
-                : 'bg-surface-1 text-ink-dim hover:text-ink',
+                : 'bg-surface-2 text-ink ring-2 ring-inset ring-[#fc6c0c] hover:bg-surface-3',
             )}
           >
             <Pin aria-hidden className={cn('size-4 shrink-0 xl:size-5', pinned && 'fill-current')} />
-            <span className="max-sm:hidden">Pin</span>
+            <span>{pinned ? 'Held' : 'Hold screen'}</span>
           </button>
           <button
             type="button"

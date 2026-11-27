@@ -1,4 +1,5 @@
 import {
+  statementParagraphs,
   calloutFor,
   elapsedSeconds,
   formatClock,
@@ -175,5 +176,25 @@ describe('leaderRow', () => {
       'p',
     );
     expect(leaderRow(rows)).toBeNull();
+  });
+});
+
+describe('statementParagraphs', () => {
+  it('joins a hard-wrapped bug report into flowing paragraphs', () => {
+    const wrapped =
+      'After signing out, a user can press Back and still see their account page. The\n' +
+      'application sends Cache-Control: private, max-age=0 on that page, which means\n' +
+      'the copy is already stale.\n\n' +
+      'Pages sent with no-store are never kept, which is correct. Pages sent with\n' +
+      'public, max-age=300 are kept for five minutes.';
+
+    expect(statementParagraphs(wrapped)).toEqual([
+      'After signing out, a user can press Back and still see their account page. The application sends Cache-Control: private, max-age=0 on that page, which means the copy is already stale.',
+      'Pages sent with no-store are never kept, which is correct. Pages sent with public, max-age=300 are kept for five minutes.',
+    ]);
+  });
+
+  it('keeps the lines of a list apart', () => {
+    expect(statementParagraphs('Rules:\n\n- one\n- two')).toEqual(['Rules:\n- one\n- two']);
   });
 });

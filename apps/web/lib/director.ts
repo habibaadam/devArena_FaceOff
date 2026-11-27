@@ -10,8 +10,8 @@ const ORDER: Scene[] = ['arena', 'solving', 'standings', 'duels', 'spotlight'];
 
 export const DWELL_MS: Record<Scene, number> = {
   arena: 20000,
-  // A whole problem to read, and several of them to cycle through.
-  solving: 30000,
+  // The main thing to watch while a part is open: two problems at 45s each.
+  solving: 90000,
   standings: 12000,
   duels: 12000,
   spotlight: 10000,
