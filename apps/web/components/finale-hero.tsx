@@ -91,8 +91,14 @@ function Banner({
   return (
     <section aria-labelledby={titleId} className={cn(display.variable, 'mb-10')}>
       <div className={styles.banner}>
-        <div className={styles.top}>
-          <div className={styles.words}>
+        <div className={styles.poster}>
+          <div className={styles.sideTeal} aria-hidden />
+          <div className={styles.sideOrange} aria-hidden />
+          <div className={styles.disc} aria-hidden>
+            <Image src="/icon.png" alt="" width={230} height={230} priority />
+          </div>
+
+          <div className={styles.slab}>
             <p className={styles.eyebrow}>{competition.name}</p>
             <h2 id={titleId} className={styles.title}>
               Finale
@@ -103,26 +109,20 @@ function Banner({
               <span>{when.text}</span>
               {when.clock && <b>{when.clock}</b>}
             </p>
-            <div className={styles.actions}>
-              {round?.state === 'LIVE' && (
-                <Link
-                  href={competition.joined ? `/rounds/${round.id}` : `/competitions/${competition.id}`}
-                  className={cn(styles.button, styles.go)}
-                >
-                  {competition.joined ? 'Enter the round' : 'View competition'}
-                </Link>
-              )}
-              <button type="button" onClick={() => setRulesOpen(true)} className={styles.button}>
-                Read the rules
-              </button>
-            </div>
           </div>
-          <div className={styles.art} aria-hidden>
-            <div className={styles.sideTeal} />
-            <div className={styles.sideOrange} />
-            <div className={styles.disc}>
-              <Image src="/icon.png" alt="" width={176} height={176} priority />
-            </div>
+
+          <div className={styles.actions}>
+            {round?.state === 'LIVE' && (
+              <Link
+                href={competition.joined ? `/rounds/${round.id}` : `/competitions/${competition.id}`}
+                className={cn(styles.button, styles.go)}
+              >
+                {competition.joined ? 'Enter the round' : 'View competition'}
+              </Link>
+            )}
+            <button type="button" onClick={() => setRulesOpen(true)} className={styles.button}>
+              Read the rules
+            </button>
           </div>
         </div>
         {round && <Gates round={round} />}
