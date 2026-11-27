@@ -45,6 +45,17 @@ describe('finaleStage', () => {
     expect(finaleStage(competition([past, round({ name: 'The finale', state })]))).toBeNull();
   });
 
+  // An organizer is sent every round, drafts included. A drafted finale has not
+  // run, so they see what participants see.
+  it('shows the organizer the teaser while the finale is still a draft', () => {
+    const rounds = [
+      round({ id: 'r1', state: 'DRAFT', name: 'Round One - Fundamentals' }),
+      round({ id: 'r2', state: 'COMPLETED', name: 'Networking And Security', orderIndex: 1 }),
+      round({ id: 'r3', state: 'DRAFT', name: 'Round 3', description: 'It is the finale', orderIndex: 2 }),
+    ];
+    expect(finaleStage(competition(rounds))).toEqual({ kind: 'teaser' });
+  });
+
   it('does not take "finally" for the finale', () => {
     expect(finaleStage(competition([past], 'Finally, a finalists list.'))).toBeNull();
   });
