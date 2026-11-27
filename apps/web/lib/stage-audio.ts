@@ -1,9 +1,11 @@
 import { cinematicArena } from './stage-audio-events';
+import { FINALE_CUE_SECONDS, finaleCues } from './stage-audio-finale';
 import {
   buildNoise, buildReverbImpulse, createToolbox, type ReverbPreset, type Toolbox,
 } from './stage-audio-toolbox';
 import { createMusic, type MusicEngine, type MusicInfo } from './stage-music';
 import { createLoadMusic } from './stage-music-load';
+import { createFinaleMusic } from './stage-music-finale';
 import type { Intensity, SectionKind } from './stage-score';
 import type { StageTheme } from './stage-theme';
 import {
@@ -45,7 +47,9 @@ export function createStageAudio(): StageAudio | null {
   let duck: GainNode;
   let master: GainNode;
   let noiseBuf: AudioBuffer;
-  let events: Record<SoundEvent, (t: number, o: { size: 0 | 1 | 2; lvl: number }) => void>;
+  type Cues = Record<SoundEvent, (t: number, o: { size: 0 | 1 | 2; lvl: number }) => void>;
+  let events: Cues;
+  let finaleEvents: Cues;
   let tb: Toolbox;
   const dip = { until: 0, level: 1 };
   let settings: SoundSettings | null = null;
@@ -96,6 +100,7 @@ export function createStageAudio(): StageAudio | null {
 
   function buildMusic(): MusicEngine | null {
     if (!musicDeps) return null;
+    if (theme === 'finale') return createFinaleMusic(musicDeps);
     return theme === 'load' ? createLoadMusic(musicDeps) : createMusic(musicDeps, musicSeed);
   }
 
@@ -218,6 +223,7 @@ export function createStageAudio(): StageAudio | null {
           musicDeps = { ctx: c, out: musicBus, noise: noiseBuf, level };
           music = buildMusic();
           events = cinematicArena(tb);
+          finaleEvents = finaleCues(tb);
           dip.until = 0;
           dip.level = 1;
           applyVolumes();
@@ -245,8 +251,10 @@ export function createStageAudio(): StageAudio | null {
       const t = ctx.currentTime + 0.03;
       const size = opts?.size ?? 1;
       const meta = eventDuck(event, size);
-      duckFor(t, meta.len, meta.duck);
-      tb.collect(() => events[event](t, { size, lvl: tickLevel(current().tick) }));
+      const finale = theme === 'finale';
+      duckFor(t, (finale ? FINALE_CUE_SECONDS[event] : undefined) ?? meta.len, meta.duck);
+      const cues = finale ? finaleEvents : events;
+      tb.collect(() => cues[event](t, { size, lvl: tickLevel(current().tick) }));
     },
     suspend() {
       ctx?.suspend().catch(() => undefined);
